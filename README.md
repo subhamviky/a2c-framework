@@ -97,6 +97,20 @@ The generator agent is governed by E2A. The output artifact is governed by E2A. 
 
 ---
 
+## What the NFR check proves, and what it does not
+
+Two different things are called "NFR enforcement" here, and they have different strength.
+
+| Layer | What it is | What it proves |
+|---|---|---|
+| **The NFR presence check** (`nfr_pattern_report` in `a2c_base.py`) | A deterministic quality gate on model-written code. For Python it reads the **syntax tree** (since v1.6.0), so an NFR named only in a comment, docstring or log message does not count; other languages use patterns with comments removed. | That a requested NFR **appears as code** (for example an idempotency or retry construct). It catches **omission**. It does **not** prove the code is correct: a `retry` function could still retry a non-idempotent operation. |
+| **Inheritance and verification** (E2A) | Most NFRs are not written by the model at all: the generated service subclasses E2A's classes, which carry the idempotency claim, the one retry rule (`is_retryable`), the governance stages and identity at ingress. Strict conformance (R1 to R3) fails a build that bypasses them; the port contract kit and the release gate run in CI. | That the control is the framework's, and that it was not overridden or bypassed. |
+| **Executable evidence in the projects** | Failure-injection tests and drills in the services built this way: a replayed or concurrent approval posts once; a settlement or reconciliation outage leaves nothing half-posted; a crash inside a saga is recovered with the same keys; the ledger VM stopped and recovered in 38 to 40 s; a paused Pub/Sub feed drained without loss; a bad release was rolled back in 16 s. | That the behaviour holds under the failures named. |
+
+**Known gap.** A2C does not yet **generate** executable NFR contract tests for each service it generates. The executable evidence above was written by hand in each project. What a generated contract suite would assert: an idempotency key replayed once and concurrently produces one effect; only operations marked idempotent are retried, with a bounded budget and jitter; the health endpoint answers 200 and fails closed when its dependency is down; a SIGTERM drains in-flight work; a stopped dependency produces a typed, quick failure and nothing partial. Until then the presence check should be read as the first line of defence for generated code, not as proof (ADR 0009 in `docs/engineering/adr`).
+
+---
+
 ## 🔄 Multi-Agent SDLC Workflow
 
 ```

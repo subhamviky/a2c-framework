@@ -14,3 +14,4 @@ Template: [`0000-template.md`](0000-template.md).
 | [0006](0006-generated-services-bind-their-model-from.md) | Generated services bind their model from a profile | Accepted |
 | [0007](0007-critic-checks-generated-output-including.md) | A critic checks generated output (including syntax of generated Node code) | Accepted |
 | [0008](0008-generated-delivery-workflows-resolve-their-own.md) | Generated delivery workflows resolve their own image scanner | Accepted |
+| [0009](0009-nfr-presence-check-is-structural-behaviour.md) | The NFR presence check is structural; behaviour is proved by executable tests | Accepted (with a known gap) |

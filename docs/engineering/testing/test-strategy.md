@@ -9,4 +9,4 @@
 | Output validity | generated YAML and Node code parse (`tsc`, YAML tests added after findings) |
 | Real runs | consuming projects (settlement, reconciliation, O2C, the assistant) were scaffolded with it; the first live run of each feature fed the CHANGELOG |
 
-Gaps: generated infrastructure is validated by Terraform's own checks in the generated project, not by A2C's tests; critics are heuristics.
+Gaps: generated infrastructure is validated by Terraform's own checks in the generated project, not by A2C's tests; critics are heuristics; **A2C does not yet generate executable NFR contract tests** (idempotent replay and concurrency, retry only on idempotent operations, health fails closed, graceful drain, typed fast failure): the NFR presence check proves that a construct appears, not that it is correct (ADR 0009).
