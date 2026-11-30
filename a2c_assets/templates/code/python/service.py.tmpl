@@ -31,8 +31,9 @@ class {{class_prefix}}Service:
         with traced("{{project_slug}}.handle"):
             return run_idempotent(
                 self._store, request_id, tenant_id,
+                # idempotent=False: _process runs once. Set True only if repeating it is safe.
                 lambda: call_with_resilience(lambda: self._process(payload),
-                                             self._breaker, self._budget))
+                                             self._breaker, self._budget, idempotent=False))
 
     def health(self) -> Dict[str, str]:
         return {"path": HEALTH_PATH, "status": "UP" if self._accepting else "DRAINING",

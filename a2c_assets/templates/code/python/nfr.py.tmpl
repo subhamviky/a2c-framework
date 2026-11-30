@@ -9,6 +9,7 @@ import signal
 import time
 from typing import Any, Callable, Dict, Optional, TypeVar
 
+from e2a.core import is_retryable
 from e2a_base import BaseIdempotencyStore, CircuitBreaker, ClaimStatus, RetryBudget
 
 T = TypeVar("T")
@@ -25,9 +26,16 @@ class DuplicateInFlightError(RuntimeError):
 
 def call_with_resilience(action: Callable[[], T], breaker: CircuitBreaker,
                          budget: Optional[RetryBudget] = None, retries: int = 3,
-                         base_delay: float = 0.05) -> T:
-    """Run `action` behind a circuit breaker with jittered exponential backoff
-    retry. Retries are bounded by `retries` and by the shared retry budget."""
+                         base_delay: float = 0.05, *, idempotent: bool = False,
+                         sleep: Callable[[float], None] = time.sleep) -> T:
+    """Run `action` behind a circuit breaker.
+
+    Safe by contract: an action is retried only when the caller declares it
+    `idempotent=True` AND the error is retryable (e2a is_retryable: validation,
+    type and permission errors are final). A non-idempotent action runs once; its
+    failure is recorded on the breaker and re-raised. Retries use jittered
+    exponential backoff and are bounded by `retries` and the shared retry budget.
+    """
     budget = budget or RetryBudget()
     budget.deposit()
     attempt = 0
@@ -38,12 +46,13 @@ def call_with_resilience(action: Callable[[], T], breaker: CircuitBreaker,
             result = action()
             breaker.record_success()
             return result
-        except Exception:
+        except Exception as error:
             breaker.record_failure()
             attempt += 1
-            if attempt > retries or not budget.withdraw():
+            if not idempotent or not is_retryable(error) or attempt > retries \
+                    or not budget.withdraw():
                 raise
-            time.sleep(base_delay * (2 ** (attempt - 1)) * (0.5 + random.random()))
+            sleep(base_delay * (2 ** (attempt - 1)) * (0.5 + random.random()))
 
 
 def run_idempotent(store: BaseIdempotencyStore, request_id: str, tenant_id: str,

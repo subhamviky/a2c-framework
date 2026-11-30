@@ -66,7 +66,7 @@ check('Phase A: P0 ran inline and the class is inside the scaffold',
       gr['generated_files'][-1].endswith('settlement_engine/agents/settlement_agent.py'))
 check('Phase A: P0 claim does not collide with the orchestrator claim', gr['scaffold_result']['status'] == 'scaffolded')
 check('Phase B: A2C SDLCWorkflow generated and wrote artifacts',
-      sr.get('status') == 'GENERATED' and len(sr.get('artifacts') or {}) == 5)
+      sr.get('status') == 'GENERATED' and len(sr.get('artifacts') or {}) == 6)  # +1: tests/test_nfr_contract.py (v1.7.0)
 root = gr['scaffold_result']['project_root']
 check('Phase B artifacts are in the P0 workspace', os.path.isfile(os.path.join(root, 'infra', 'main.tf'))
       and os.path.isfile(os.path.join(root, '.github', 'workflows', 'a2c-ci.yml')))
