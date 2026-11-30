@@ -96,6 +96,7 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
     if request.get('context', {}).get('project_name') != project:
         raise UpgradeError(f"the request builds {request.get('context', {}).get('project_name')!r}, not {project!r}")
     old = manifest['files'] if manifest else generated_files(Path(baseline), project)
+    dispositions = (manifest or {}).get('dispositions', {})   # v1.7: kept across upgrades
     origins = (manifest or {}).get('origins', {})      # v1.5 (AD-01): files aidlc-change changed are yours
 
     report = {'from': (manifest or {}).get('version', 'baseline'), 'to': a2c_version(), 'replaced': [],
@@ -146,15 +147,18 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
             report['patch'] = str(patch)
         elif patch.exists():
             patch.unlink()
-        write_manifest_from(project_dir, request, new, origins)
+        write_manifest_from(project_dir, request, new, origins, dispositions)
     return report
 
 
 def write_manifest_from(project_dir: Path, request: Dict[str, Any], files: Dict[str, str],
-                        origins: Optional[Dict[str, Any]] = None) -> None:
+                        origins: Optional[Dict[str, Any]] = None,
+                        dispositions: Optional[Dict[str, Any]] = None) -> None:
     path = Path(project_dir) / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {'generator': 'a2c-framework', 'version': a2c_version(), 'request': clean_request(request), 'files': files}
     if origins:
         data['origins'] = origins                   # v1.5 (AD-01): kept across upgrades
+    if dispositions:
+        data['dispositions'] = dispositions         # v1.7: completed / corrected, kept across upgrades
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + '\n', encoding='utf-8')

@@ -110,6 +110,7 @@ class DevRequest(TypedDict, total=False):
     spec: str                  # RequirementsAgent
     generated_observability: str
     generated_nfr_module: str
+    generated_nfr_tests: str   # Python only: deterministic NFR contract tests (v1.7.0)
     generated_code: str        # CodeGenAgent business mode (not run by either order since v1.2)
     generated_iac: str         # IaCAgent
     generated_cicd: str        # CICDAgent
@@ -436,10 +437,20 @@ def artifact_paths(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, s
     paths = {'spec': 'docs/a2c/spec.md',
              'generated_observability': f'src/generated/observability.{ext}',
              'generated_nfr_module': f'src/generated/nfr.{ext}',
+             'generated_nfr_tests': 'tests/test_nfr_contract.py',
              'generated_iac': 'infra/main.tf',
              'generated_cicd': '.github/workflows/a2c-ci.yml'}
     paths.update((config or {}).get('a2c_artifact_paths') or {})
     return paths
+
+
+def nfr_contract_tests(project_name: str, nfr_module_path: str) -> str:
+    """v1.7.0: executable NFR contract tests for the generated Python nfr module (retry only
+    idempotent work, bounded retries, breaker opens, idempotency claim runs once). Deterministic:
+    rendered from a template, never from a model. `nfr_module_path` is relative to the repo root."""
+    from a2c_assets import read_template
+    text = read_template('code/python/test_nfr_contract.py.tmpl')
+    return text.replace('{{project}}', project_name).replace('{{nfr_module_path}}', nfr_module_path)
 
 
 # ═══════════════════════════════════════════════════════════════ workflow
@@ -517,6 +528,10 @@ class SDLCAgentChain:
                 f"{regen} regenerations; missing {state['critic_report'].get('missing')}")
             return self._fail(state, failed_keys, base_key, 'CRITIC_THRESHOLD_NOT_MET')
 
+        if state.get('language', 'python') == 'python' and state.get('generated_nfr_module'):
+            state['generated_nfr_tests'] = nfr_contract_tests(
+                state.get('project_name', 'service'),
+                artifact_paths(state, config)['generated_nfr_module'])
         if root and cfg['a2c_write_artifacts']:
             self._write(state, config, root, versions, failed_keys, base_key)
         if not state.get('errors'):
@@ -551,8 +566,8 @@ class SDLCAgentChain:
     @staticmethod
     def _summary(state):
         keys = ('generation_key', 'mandatory_nfrs', 'spec', 'generated_observability',
-                'generated_nfr_module', 'generated_code', 'generated_iac', 'generated_cicd',
-                'critic_report', 'artifacts', 'agent_scores', 'status', 'errors')
+                'generated_nfr_module', 'generated_nfr_tests', 'generated_code', 'generated_iac',
+                'generated_cicd', 'critic_report', 'artifacts', 'agent_scores', 'status', 'errors')
         return {k: state[k] for k in keys if k in state}
 
 

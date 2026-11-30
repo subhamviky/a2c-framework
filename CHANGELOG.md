@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.7.0 — Generated NFR contract tests, and a record of what was done to generated files
+
+### Added
+- **`tests/test_nfr_contract.py` in every generated Python service** (ADR 0009, option C). Deterministic, from a template, written as the `generated_nfr_tests` artifact (in the response and the manifest). It tests the generated `nfr.py`: no retry of non-idempotent actions, retry only of retryable errors, bounded retries and backoff, retry budget, open breaker fails fast, idempotency claim runs once / replays / per tenant / reclaimable after failure. `smoke_test_nfr_contract.py` builds a service, runs the suite, and proves it fails against the old unsafe module.
+- **`aidlc-provenance report | mark`** (`a2c_dispositions.py`). Per generated file a person changed: *completed* or *corrected*, with reason, who, when and the file's hash. Kept in the manifest under `dispositions` and across `--upgrade`; a file edited again after classification is unclassified again. `report --require-disposition` exits 1 while any modified file is unclassified (an optional CI gate). A "completed by hand" line near the top of a file is shown as a suggestion only; the tool never records a disposition itself.
+
+### Changed
+- **`call_with_resilience` is safe by default.** New keyword-only `idempotent=False` and `sleep`: a non-idempotent action runs once; an idempotent one is retried only when `e2a.is_retryable(error)`. Before, every action was retried, including ones that are not safe to repeat. The generated service passes `idempotent=False` explicitly. **Callers that relied on retries must now pass `idempotent=True`** (the reconciliation ledger and settlement clients, and the same call in the O2C service).
+- The generated artifact count for Python is 6 (was 5).
+
 ## Seen in the cloud (25 November 2026, no release)
 
 The generated delivery workflow (v1.6.2) and release-gate step (v1.6.1) ran in the GenAI assistant's CI, and the assistant (scaffolded by `aidlc-build`) was deployed and exercised on Google Cloud. Two follow-ups for the generator, recorded as design observations O-14 and O-15 in the A2C design document: patch the base image's OS packages in the generated Dockerfiles, and generate tolerant JSON extraction (and a deterministic repair) in model-reading agents. Neither is implemented yet.

@@ -56,7 +56,8 @@ def code_artifact_paths(language: str, project_name: str, package_name: str = No
     if language == 'python' and package_name:
         base = f'src/{package_name}/generated'
         return {'generated_observability': f'{base}/observability.py',
-                'generated_nfr_module': f'{base}/nfr.py'}
+                'generated_nfr_module': f'{base}/nfr.py',
+                'generated_nfr_tests': 'tests/test_nfr_contract.py'}
     return {}
 
 
