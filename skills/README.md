@@ -28,3 +28,7 @@ for d in skills/*/; do ln -sfn "$(pwd)/$d" ~/.claude/skills/"$(basename "$d")"; 
 
 ## Checks
 `python tools/validate_skills.py` verifies structure only (metadata, required sections, resolving links and anchors, no secrets, no copied amounts). `smoke_test_skills.py` runs it in CI. It does not show that an agent activates or follows a skill.
+
+## Evaluation
+
+Activation results from a first matrix run (n=1, one host and model) are in [EVALUATION.md](EVALUATION.md). Answer quality is still unvalidated.
