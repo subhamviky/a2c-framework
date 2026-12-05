@@ -16,7 +16,7 @@ Related skills in other repositories: [`design-governed-agent` and `design-repla
 - These skills are advisory: they plan and review, and never generate, deploy or act. They hold no credentials, call no services and ship no scripts.
 
 ## Evidence labels
-Each skill states its evidence kind. All are currently **proposed skill behaviour (unvalidated)**: the activation checks have not been run yet and will be recorded in `skills/EVALUATION.md`.
+Each skill states its evidence kind. All are currently **proposed skill behaviour (unvalidated)**: an initial activation check has been run and is recorded in [EVALUATION.md](EVALUATION.md); the quality of the advice has not been validated.
 
 ## Install on Claude Code
 Claude Code reads skills from `.claude/skills/<name>/SKILL.md` (project) or `~/.claude/skills/<name>/SKILL.md` (personal), not from a repository-root `skills/` folder. Keep this folder as the single source and link it:

@@ -40,6 +40,6 @@ description: Turn business requirements into an implementation plan that traces 
 - [E2A NFR-first sequence](https://github.com/subhamviky/e2a-framework/blob/main/reference/nfr-first-sequence.md)
 
 ## Evidence
-Proposed skill behavior (unvalidated). The guidance rests on documented A2C design, on the generator smoke tests and CI, and on the reference applications built with it; the skill itself has not yet been evaluated on an agent host.
+Proposed skill behavior (unvalidated). The guidance rests on documented A2C design, on the generator smoke tests and CI, and on the reference applications built with it; an initial activation check on one host and model has been run (see [the evaluation](../EVALUATION.md)), but the quality of the advice has not been validated.
 
 Example prompts that should activate it: "Plan the implementation for a new settlement service from these requirements."; "What should we generate and what should we write by hand?" Prompts that should not: "Fix this failing test."; "Which cloud is cheaper?"

@@ -16,7 +16,7 @@ description: Decide whether recurring code should be abstracted, and if so what 
 - Turning requirements into a delivery plan: use `architecture-to-implementation`.
 
 ## Procedure
-1. **List the real consumers.** Name each service that already has the logic. One consumer, or consumers that are only expected, is not enough: keep it local until a second real one exists.
+1. **List the real consumers.** Name each service that already has the logic. As a default, one consumer, or consumers that are only expected, is not enough: keep it local until a second real one exists. Exceptions need a written justification: a security or compliance control that must not vary between services, a platform contract other teams will depend on, or a requirement that is already known and fixed. Even then, extract only what the exception covers.
 2. **Compare them and sort each piece into three groups.** *Invariants* are identical in every consumer and must stay identical (idempotent claim, retry rule, identity at ingress). *Variation* differs by domain (the business step, the policy, the tool). *Accident* only looks shared (similar code with different meaning). Abstract the invariants. Leave accident alone.
 3. **Pick one outcome per piece:** keep local, extract into a shared base or library, or expose as configuration. If you cannot say which invariant an extraction protects, do not extract.
 4. **State the contract the abstraction publishes** and what it keeps protected: a stable public entry point that owns sequencing, and bounded hooks for the variation. Say what a subclass may not do (skip the lifecycle, redefine an invariant). Hand the details to the base-class and configuration skills.
@@ -26,7 +26,7 @@ description: Decide whether recurring code should be abstracted, and if so what 
 8. **Write down the decision and its exit.** Record what would make you undo or split the abstraction.
 
 ## Boundaries
-- Do not abstract speculative duplication, or because two pieces of code look similar.
+- Do not abstract speculative duplication, or because two pieces of code look similar. The two-consumer default is a heuristic, not a law; an exception is a decision to record, not a shortcut.
 - Do not rely on private instructions to keep an abstraction honest. Enforce it with conformance checks and tests in code.
 - This skill gives a decision and a plan. It does not change code, and it cannot show that a given abstraction is correct; the consumers' tests and the conformance check do that.
 
