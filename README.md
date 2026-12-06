@@ -402,7 +402,7 @@ aidlc-change --project orders --prompt "Refuse orders above the customer's credi
 
 ## Agent skills
 
-Two advisory, read-only [agent skills](skills/README.md), `decide-abstraction-boundary` and `architecture-to-implementation`, turn A2C's design rules into reusable procedures. They change no code and call no live system. An initial activation check (one run per prompt, one host and model) is recorded in [skills/EVALUATION.md](skills/EVALUATION.md); the quality of their advice is not validated. The generator's checks and tests, not the skills, enforce the rules.
+Two advisory, read-only [agent skills](skills/README.md), `decide-abstraction-boundary` and `architecture-to-implementation`, turn A2C's design rules into reusable procedures. They change no code and call no live system. An initial activation check (two runs per prompt, one host and model) is recorded in [skills/EVALUATION.md](skills/EVALUATION.md); the quality of their advice is not validated. The generator's checks and tests, not the skills, enforce the rules.
 
 ## 🔗 The Framework Ecosystem
 
