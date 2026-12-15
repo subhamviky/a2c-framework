@@ -1,5 +1,7 @@
 # A2C: Architecture-to-Code Developer Platform Framework
 
+[A2C v1.8.0 adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.13.0 and orchestration v0.1.1. Existing structured generation continues to use the standalone entry points.
+
 ![A2C — Architecture-to-Code](docs/assets/a2c-banner.png)
 
 > **An AI-governed software factory framework designed to programmatically enforce enterprise-grade architectural discipline, Infrastructure-as-Code (IaC), and secure CI/CD pipelines at generation time.**
