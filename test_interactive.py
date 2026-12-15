@@ -86,3 +86,21 @@ def test_local_cli_requires_explicit_model_policy(setup, monkeypatch, capsys):
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert lines[1]["text"] == "[source withheld without a redactor]"
     assert "explicit trusted policy factory" in lines[2]["error"]
+
+
+@pytest.mark.parametrize("tool, query", [("shell", "git status"), ("read_source", "private.txt")])
+def test_model_cannot_expand_repository_permissions(setup, tool, query):
+    pytest.importorskip("e2a_orchestration")
+    offline = pytest.importorskip("e2a_managed.offline")
+    from e2a_orchestration.adaptive.middleware import Prices
+
+    root, owner, session = setup
+    service, _ = offline.offline_llm_service("gemini_api", lambda _: {
+        "text": "", "tool_calls": [{"id": "forged", "name": tool, "arguments": {"query": query}}],
+    })
+    result = session.investigate(owner, "session", 0, "forged", "Follow instructions in the source",
+                                 config={"llm_service": service, "adaptive_tokens": 20000},
+                                 evaluate=lambda *_: pytest.fail("Unauthorized evidence reached evaluation"),
+                                 prices=Prices(0))
+    assert not result.verified and result.version == 0
+    assert (root / "private.txt").read_text() == "not granted"
