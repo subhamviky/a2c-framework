@@ -644,3 +644,24 @@ The full high- and low-level design of A2C is in [`design/a2c/`](design/a2c/A2C_
 *Figure — _apply_policy(): NFR injection before any model call*
 
 The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim namespaces and open cross-framework gaps) is in the `e2a-framework` repository: [`docs/design/system/E2A_FAMILY_SYSTEM_DESIGN.md`](https://github.com/subhamviky/e2a-framework/blob/main/docs/design/system/E2A_FAMILY_SYSTEM_DESIGN.md).
+
+## Adaptive Python scaffolds
+
+Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
+in a P0 configuration. This option targets Python 3.12 and Poetry.
+The generated `adaptive` extra pins orchestration v0.1.1 and E2A v1.13.0.
+Install with `poetry install -E adaptive`. The normal generated workflow uses
+E2A Steps and Route. The generator runtime keeps its own dependency pin.
+
+The starter includes a rules-first routing hook, an application-authorized read
+wrapper, an optional in-memory conversation store, bounded inference settings and
+synthetic evaluation fixtures. The application supplies trusted identity, tool
+bindings, authorization, redaction, evaluation and pricing. Wire the read entry
+point only when the application defines those controls. The generator does not
+expose an adaptive HTTP endpoint. Workflow writes stay under the existing E2A
+workflow and approval boundary.
+
+`langgraph_agent` remains accepted as a deprecated Python service alias and
+retains the legacy package folders. Migrate the request to `fastapi_microservice`
+and select adaptive mode explicitly if needed. Use a fresh output directory to
+preview a scaffold change, then review it against the consumer's existing files.

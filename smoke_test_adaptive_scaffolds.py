@@ -1,0 +1,39 @@
+"""Default, deprecated alias and opted-in scaffold contracts."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import tomllib
+
+from base_project_bootstrapper import PythonPoetryBootstrapper
+
+
+def test_adaptive_scaffolds():
+    with TemporaryDirectory() as directory:
+        for kind, project_type, adaptive in [
+            ("fixed", "fastapi_microservice", False),
+            ("legacy", "langgraph_agent", False),
+            ("adaptive", "fastapi_microservice", True),
+        ]:
+            request = dict(runtime="python", platform="standalone", build_tool="poetry",
+                           project_name=kind, package_name="sample", output_path=directory,
+                           project_type=project_type, adaptive=adaptive)
+            result = PythonPoetryBootstrapper().bootstrap(request)
+            assert result["success"], result
+            root = Path(result["project_root"])
+            module = root / "src/sample/adaptive_runtime.py"
+            assert module.exists() == adaptive
+            assert (root / "src/sample/main.py").exists()
+            manifest = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["poetry"]
+            if adaptive:
+                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.13.0"
+                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.1.1"
+                assert manifest["extras"]["adaptive"] == ["e2a-orchestration"]
+            else:
+                assert "e2a-orchestration" not in manifest["dependencies"]
+            (root / "src/sample/main.py").write_text("# consumer-owned\n", encoding="utf-8")
+            replay = PythonPoetryBootstrapper().bootstrap(request)
+            assert replay["success"] and replay["replayed"]
+            assert (root / "src/sample/main.py").read_text() == "# consumer-owned\n"
+
+
+if __name__ == "__main__":
+    test_adaptive_scaffolds()

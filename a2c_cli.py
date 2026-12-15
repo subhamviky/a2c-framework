@@ -67,13 +67,14 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def __init__(self, project_root: Path, language: str, cloud: str, run_tests: bool = False,
                  settings: List[Dict[str, Any]] = (), e2a_contract: str = '1.1',
-                 evaluation: Dict[str, Any] = None):
+                 evaluation: Dict[str, Any] = None, *, adaptive: bool = False):
         super().__init__()
         self.project_root, self.language, self.cloud = Path(project_root), language, cloud
         self.settings = list(settings)
         self.e2a_contract, self.evaluation = e2a_contract, evaluation
         self.evaluation_cases: Dict[str, int] = {}
         self.run_tests = run_tests
+        self.adaptive = adaptive
         self.findings: List[str] = []
 
     def _add_iac_tests(self) -> None:
@@ -153,7 +154,8 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
         if not self.run_tests:
             return True
         if self.language == 'python':
-            cmd = 'poetry install --no-interaction -q && poetry run pytest -q'
+            extra = ' -E adaptive' if self.adaptive else ''
+            cmd = f'poetry install{extra} --no-interaction -q && poetry run pytest -q'
         else:
             cmd = 'mvn -B -q verify'
         proc = subprocess.run(cmd, shell=True, cwd=self.project_root, capture_output=True, text=True)
@@ -174,6 +176,8 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
     cloud = a2c.get('target_cloud') or ctx.get('platform', 'aws')
     ctx.setdefault('platform', cloud)
     harness.setdefault('platform', cloud)
+    from base_project_bootstrapper import ADAPTIVE_CORE, validate_adaptive
+    validate_adaptive(ctx)
     # v1.3: an E2A agent (Python or Java, e2a-java) targets the E2A v1.2 contract; "1.1" was removed
     e2a_agent = harness.get('generator_type', 'e2a_inherited') == 'e2a_inherited'
     harness.setdefault('e2a_contract', '1.2' if e2a_agent and runtime in ('python', 'java') else '1.1')
@@ -198,7 +202,8 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
         harness['project_package'] = ctx.get('package_name')
         deps = ctx.setdefault('dependencies', [])   # the generated code and tests import e2a
         if not any(str(d).replace('_', '-').startswith('e2a-framework') for d in deps):
-            deps.append(f'e2a-framework @ git+https://github.com/subhamviky/e2a-framework.git@{E2A_REF}')
+            deps.append(ADAPTIVE_CORE if ctx.get('adaptive') else
+                        f'e2a-framework @ git+https://github.com/subhamviky/e2a-framework.git@{E2A_REF}')
         # v1.4 (MP-03, P27): the service binds its model from a profile; "simulated" ships with E2A.
         # A profile of a provider package needs that package: a2c_sdlc.provider_requirement adds it
         harness['provider_profile'] = a2c.get('provider_profile') or harness.get('provider_profile') or 'simulated'
@@ -240,7 +245,8 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     ctx = request['context']
     llm = build_template_llm()
     pipeline = ProjectStaticPipeline(root, runtime, cloud, run_tests, request['context'].get('settings', []),
-                                     request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'))
+                                     request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'),
+                                     adaptive=ctx.get('adaptive', False))
     config = {
         'llm_service': llm,
         'idempotency_store': InMemoryIdempotencyStore(),

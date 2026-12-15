@@ -52,7 +52,7 @@ jobs:
         env:
           E2A_REFERENCE_PATH: ${{ github.workspace }}/e2a-framework/reference
         run: |
-          for t in smoke_test_generator_concurrency smoke_test_g2c_contract smoke_test_a2c smoke_test_aidlc_integration smoke_test_template_mode smoke_test_declarations smoke_test_g2c_v12 smoke_test_evaluation smoke_test_java12 smoke_test_profile_binding smoke_test_provenance smoke_test_change smoke_test_change_java smoke_test_critic_v160 smoke_test_nfr_contract smoke_test_dispositions smoke_test_skills; do
+          for t in smoke_test_adaptive_scaffolds smoke_test_generator_concurrency smoke_test_g2c_contract smoke_test_a2c smoke_test_aidlc_integration smoke_test_template_mode smoke_test_declarations smoke_test_g2c_v12 smoke_test_evaluation smoke_test_java12 smoke_test_profile_binding smoke_test_provenance smoke_test_change smoke_test_change_java smoke_test_critic_v160 smoke_test_nfr_contract smoke_test_dispositions smoke_test_skills; do
             echo "== $t"
             rc=0; python -W always "$t.py" > "$RUNNER_TEMP/$t.log" 2>&1 || rc=$?   # keep going: the log is shown below
             tail -1 "$RUNNER_TEMP/$t.log"
@@ -147,6 +147,18 @@ jobs:
         run: |
           aidlc-build --request "${{ github.workspace }}/examples/requests/agents-python.json" --output .
           cd agents-service && PYTHONPATH=src python -m pytest -q
+      - name: Generate, install and gate the adaptive scaffold
+        if: matrix.cloud == 'gcp'
+        working-directory: ${{ runner.temp }}
+        env:
+          SAMPLE_REQUEST: ${{ github.workspace }}/examples/requests/agents-python.json
+        run: |
+          pipx install "poetry>=2.0,<3"
+          python -c 'import json, os; request = json.load(open(os.environ["SAMPLE_REQUEST"])); request["context"]["adaptive"] = True; print(json.dumps(request))' > adaptive.json
+          aidlc-build --request adaptive.json --output adaptive --run-tests
+          cd adaptive/agents-service
+          poetry run python -m pip check
+          poetry run python -m e2a.release --skip-tests --report release-gate-report.json
       - name: Monorepo layout - root workflows pass actionlint
         if: matrix.cloud == 'aws'
         working-directory: ${{ runner.temp }}
