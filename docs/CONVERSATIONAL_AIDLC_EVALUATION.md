@@ -1,0 +1,60 @@
+# Conversational AI-DLC offline comparison
+
+The fixture is a disposable Git repository with a Python fee function, a
+committed specification and a passing baseline test. Both paths implement the
+same approved fee change and add the same deterministic acceptance test.
+Both exercise the real `aidlc-change` verification and provenance path.
+
+The standalone command plans and edits through offline Gemini replay. The
+conversation variant first investigates the source through the governed
+adaptive loop, submits a locally reviewed plan, then retrieves the committed
+status in a fresh session. The evaluation operator supplies the reviewed plan
+and approval. Each pair gets fresh repositories and alternates execution order.
+No remote push, live provider, cloud service or paid resource is used.
+
+## Reproduce
+
+From the repository root on Python 3.12, install A2C with its interactive extra,
+pytest and the released managed provider Gemini extra.
+
+```bash
+python -m pip install '.[interactive]' pytest \
+  'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.2.3'
+PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --pairs 5
+PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --pairs 5 --retry
+```
+
+The second command seeds the same incorrect first edit in each path. Each
+must fail verification, revert the attempted edit and reach the expected
+result with one correction. CI runs one pair per scenario.
+
+## Recorded result
+
+Five pairs per scenario on the local Python 3.12 environment. Counts are per
+run and were identical within each scenario. Times are medians covering the
+command sequence after fixture creation, including local tests and commits.
+
+| Scenario | Mode | Correct and verified | Model calls | Replay input / output tokens | Governed source reads | Edit-context builds | Workflow invocations | Median ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Approved edit | Standalone | 5/5 | 2 | 648 / 138 | 0 | 1 | 1 | 1649.88 |
+| Approved edit | Conversation | 5/5 | 4 | 551 / 90 | 1 | 1 | 1 | 1727.66 |
+| Seeded wrong edit | Standalone | 5/5 | 3 | 1151 / 203 | 0 | 2 | 1 | 2706.98 |
+| Seeded wrong edit | Conversation | 5/5 | 5 | 1025 / 155 | 1 | 2 | 1 | 2999.63 |
+
+Each run passed all five verification checks and used one scripted operator
+review gate. Each conversational run retrieved committed status from a fresh
+session. The local status read used zero model calls. The standalone variant
+did not exercise session status.
+
+The reviewed handoff avoids one planning call. The investigation and synthesis
+add three calls in this fixture, so the full conversational sequence takes two
+more. Correction rebuilds edit context once in either path. The source-read
+column counts adaptive tool reads. It excludes internal indexing and verification
+filesystem reads. Replay token values describe the fixture transport's
+accounting. They do not establish provider prices or production token usage.
+No paid inference cost or real human effort was measured.
+
+This evaluation verifies a narrow, reproducible reference task. It does not
+score open-ended specification quality, multi-turn requirement discovery or
+live-model grounding. A larger paired dataset is needed before generalizing
+performance or changing synthesis behavior.

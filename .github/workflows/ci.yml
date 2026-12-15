@@ -80,6 +80,12 @@ jobs:
           python -m pip check
           python -I -c 'import e2a_orchestration, e2a_managed.offline'
           python -m pytest -q test_interactive.py
+      - name: Compare governed change paths on a disposable fixture
+        env:
+          PYTHONPATH: .
+        run: |
+          python tools/evaluate_conversational_aidlc.py --pairs 1
+          python tools/evaluate_conversational_aidlc.py --pairs 1 --retry
 
   images:
     # P-4 (v1.1.2): the generated Dockerfiles are built AND started, so a container
