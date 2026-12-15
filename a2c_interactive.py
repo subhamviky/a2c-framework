@@ -106,3 +106,59 @@ class EngineeringSession:
                                                 for path in self.snapshot.allowed_files))
 
         return converse(self.store, conversation_id, expected_version, turn_id, question, agent, visible=visible)
+
+
+def main(argv=None):
+    """Start a local, single-user session over a committed snapshot."""
+    import argparse
+    from getpass import getuser
+    from importlib import import_module
+    import json
+    import sys
+    from uuid import uuid4
+
+    from e2a import ConversationConflict, Identity
+
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("repository")
+    parser.add_argument("--allow", action="append", required=True, metavar="PATH",
+                        help="Grant reads of this committed repository-relative file")
+    parser.add_argument("--policy-factory", metavar="MODULE:CALLABLE",
+                        help="Trusted local factory for redact, config, evaluate and prices")
+    args = parser.parse_args(argv)
+    owner = Identity("local", getuser())
+    snapshot = RepositorySnapshot(args.repository, args.allow)
+    policy = {}
+    if args.policy_factory:
+        module, sep, name = args.policy_factory.partition(":")
+        if not sep or not module or not name:
+            parser.error("--policy-factory needs MODULE:CALLABLE")
+        policy = getattr(import_module(module), name)()
+    redact = policy.get("redact", lambda _: "[source withheld without a redactor]")
+    session = EngineeringSession(snapshot, owner, redact=redact,
+                                 authorize=lambda who, root, path: root == snapshot.root)
+    conversation_id = uuid4().hex
+    session.create(conversation_id)
+    version = 0
+    print(json.dumps({"commit": snapshot.commit, "conversation_id": conversation_id}))
+    for line in sys.stdin:
+        request = line.strip()
+        if not request:
+            continue
+        if request == "/quit":
+            break
+        try:
+            if request.startswith("/read "):
+                output = {"text": session.read(owner, request[6:].strip()), "version": version}
+            elif not policy:
+                output = {"error": "Investigation requires an explicit trusted policy factory"}
+            else:
+                application_policy = {key: policy[key] for key in ("config", "evaluate", "prices")}
+                answer = session.investigate(owner, conversation_id, version, uuid4().hex,
+                                             request, **application_policy)
+                version = answer.version
+                output = {"text": answer.text, "version": version, "verified": answer.verified}
+        except (PermissionError, ValueError, ConversationConflict, subprocess.SubprocessError) as exc:
+            output = {"error": str(exc)}
+        print(json.dumps(output))
+    return 0

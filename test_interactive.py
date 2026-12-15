@@ -72,3 +72,17 @@ def test_adaptive_turn_and_follow_up_with_offline_transport(setup):
             assert "What does this repository do?" in str(replay.requests)
         with pytest.raises(ConversationConflict):
             session.investigate(owner, "session", version, str(version), question, **kwargs)
+
+
+def test_local_cli_requires_explicit_model_policy(setup, monkeypatch, capsys):
+    from io import StringIO
+    import json
+
+    from a2c_interactive import main
+
+    root, _, _ = setup
+    monkeypatch.setattr("sys.stdin", StringIO("/read README.md\nExplain it\n/quit\n"))
+    assert main([str(root), "--allow", "README.md"]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert lines[1]["text"] == "[source withheld without a redactor]"
+    assert "explicit trusted policy factory" in lines[2]["error"]

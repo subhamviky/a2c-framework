@@ -686,3 +686,12 @@ structured build or change entry points for implementation.
 The package trial aligns A2C's host dependency with E2A v1.13.0. Standalone
 generated projects retain their existing pin. Adaptive generated projects
 retain the released E2A and orchestration pins from v1.8.0.
+
+Run `aidlc-session /path/to/repo --allow README.md --policy-factory my_policy:build`
+to start a single-user session. The operator chooses the trusted factory at
+startup. The factory returns the model configuration, evidence evaluator,
+redactor and price ceilings. Use `/read README.md` for a direct read, plain
+text for investigation, and `/quit` to finish. Each response is a JSON line.
+The session does not load cloud credentials or choose a provider on its own.
+Without an explicit factory the command exposes only direct reads with source
+text withheld.

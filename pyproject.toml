@@ -20,6 +20,7 @@ interactive = ["e2a-orchestration[adaptive] @ git+https://github.com/subhamviky/
 
 [project.scripts]
 aidlc-build = "a2c_cli:main"
+aidlc-session = "a2c_interactive:main"
 aidlc-change = "a2c_change:main"
 aidlc-provenance = "a2c_dispositions:main"
 
