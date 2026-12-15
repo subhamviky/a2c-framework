@@ -35,6 +35,11 @@
             "go"
           ]
         },
+        "adaptive": {
+          "type": "boolean",
+          "default": false,
+          "description": "Generate the optional adaptive starter for Python 3.12 and Poetry."
+        },
         "runtime_version": {
           "type": "string",
           "examples": [

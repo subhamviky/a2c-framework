@@ -1,0 +1,33 @@
+"""Optional adaptive entry point. The application owns identity and evidence policy."""
+from e2a.conversation import InMemoryConversationStore
+
+MAX_TOKENS = 6000
+
+
+def route(text, known_operation):
+    """Resolve registered operations before invoking the read-only agent."""
+    return known_operation(text) or "adaptive_read"
+
+
+def conversations(redact):
+    """Create an opt-in, process-local store. Supply a trusted redactor."""
+    return InMemoryConversationStore(retention_seconds=1800, redact=redact)
+
+
+def investigate(question, *, identity, config, reads, authorize, redact, evaluate, prices):
+    """Use application-registered reads and require authorization and output evaluation."""
+    from e2a_orchestration.adaptive.agents import AdaptiveEvidenceAgent
+    from e2a_orchestration.tools.governed_tools import Read
+
+    tools = config.get("tools", {})
+    if any(name not in tools or getattr(tools[name], "material", True) is not False for name in reads):
+        raise ValueError("adaptive tools must be explicitly registered reads")
+    agent = AdaptiveEvidenceAgent(
+        identity=identity,
+        config=dict(config, tools={name: tools[name] for name in reads}, scopes={},
+                    adaptive_tokens=MAX_TOKENS, adaptive_model_calls=4,
+                    adaptive_tool_calls=4, adaptive_seconds=15, adaptive_concurrency=1),
+        reads={name: Read(description, project) for name, (description, project) in reads.items()},
+        authorize=authorize, redact=redact, evaluate=evaluate, prices=prices,
+    )
+    return agent.investigate(question)

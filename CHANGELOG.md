@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · v1.8.0 candidate
+
+- Add opt-in adaptive Python scaffolding with released E2A and orchestration pins. Document the deprecated legacy project type and preserve scaffold replay.
+
 ## v1.7.0 — Generated NFR contract tests, and a record of what was done to generated files
 
 ### Added

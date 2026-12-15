@@ -80,6 +80,7 @@ class ScaffoldRequest(TypedDict, total=False):
     packaging: str             # 'jar' | 'war'
 
     # ── Python-specific ──────────────────────────────────────────────────────
+    adaptive: bool            # opt in to the Python adaptive starter
     python_requires: str       # '>=3.12'
 
     # ── Output options ───────────────────────────────────────────────────────
@@ -312,6 +313,7 @@ class BaseProjectBootstrapper(ABC):
                 request = self._resolve_config(request, config, **kwargs)
 
             # Step 2 — validate
+            validate_adaptive(request)
             if not self._validate_request(request, config, **kwargs):
                 raise ValueError(
                     f'[{self.bootstrapper_name}] Validation failed — check required '
@@ -351,6 +353,7 @@ class BaseProjectBootstrapper(ABC):
                         request, a2c_cfg, config, str(root.resolve()))
                 guard.succeed(dict(result))
                 return result
+
 
             # Step 4 — plan
             request['scaffold_plan'] = self._plan_scaffold(request, config, **kwargs)
@@ -865,6 +868,29 @@ def _poetry_dependency(spec: str) -> str:
 # ║  Concrete Implementation — PythonPoetryBootstrapper                     ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
+ADAPTIVE_CORE = 'e2a-framework @ git+https://github.com/subhamviky/e2a-framework.git@v1.13.0'
+ADAPTIVE_EXTRA = (
+    '"e2a-orchestration" = { git = "https://github.com/subhamviky/e2a-orchestration.git", '
+    'tag = "v0.1.1", python = "<4.0", extras = ["adaptive"], optional = true }'
+)
+
+
+def validate_adaptive(request):
+    enabled = request.get('adaptive', False)
+    if type(enabled) is not bool:
+        raise ValueError('adaptive must be a boolean')
+    if not enabled:
+        return
+    if (request.get('runtime') != 'python' or request.get('build_tool') != 'poetry'
+            or request.get('runtime_version', '3.12') != '3.12'):
+        raise ValueError('adaptive scaffolds require Python 3.12 and Poetry')
+    for spec in request.get('dependencies', []):
+        if re.sub(r'[-_.]+', '-', _dependency_name(spec)) == 'e2a-orchestration':
+            raise ValueError('the adaptive scaffold manages the orchestration dependency')
+        if re.sub(r'[-_.]+', '-', _dependency_name(spec)) == 'e2a-framework' and spec != ADAPTIVE_CORE:
+            raise ValueError('adaptive scaffolds require the released E2A v1.13.0 source')
+
+
 class PythonPoetryBootstrapper(BaseProjectBootstrapper):
     """
     Bootstrapper for Python + Poetry projects.
@@ -884,6 +910,9 @@ class PythonPoetryBootstrapper(BaseProjectBootstrapper):
         if request['platform'] not in self.APPROVED_PLATFORMS:
             logging.error(f'[{self.bootstrapper_name}] Platform not approved: {request["platform"]}')
             return False
+        validate_adaptive(request)
+        if request.get('project_type') == 'langgraph_agent':
+            logging.warning('langgraph_agent is deprecated. Use fastapi_microservice and adaptive explicitly.')
         if 'project_type' not in request:
             logging.info(f'[{self.bootstrapper_name}] project_type not given — '
                          'using fastapi_microservice')
@@ -934,13 +963,18 @@ class PythonPoetryBootstrapper(BaseProjectBootstrapper):
         version = request.get('runtime_version', '3.12')
         deps    = request.get('dependencies', [])
         dev     = request.get('dev_dependencies', [])
-        if request.get('project_type', 'fastapi_microservice') == 'fastapi_microservice':
+        if request.get('project_type', 'fastapi_microservice') in ('fastapi_microservice', 'langgraph_agent'):
             defaults = ['fastapi>=0.111', 'uvicorn[standard]>=0.30']
             if request.get('platform') == 'aws':
                 defaults.append('mangum>=0.17')            # Lambda adapter for lambda_entry.py
             deps = _with_defaults(deps, defaults)
             dev = _with_defaults(dev, ['pytest>=8.2', 'httpx>=0.27'])
+        if request.get('adaptive'):
+            deps = _with_defaults(deps, [ADAPTIVE_CORE])
+            dev = _with_defaults(dev, ['pytest>=8.2'])
         deps_toml = '\n'.join(_poetry_dependency(d) for d in deps)
+        if request.get('adaptive'):
+            deps_toml += '\n' + ADAPTIVE_EXTRA + '\n\n[tool.poetry.extras]\nadaptive = ["e2a-orchestration"]'
         dev_toml  = '\n'.join(_poetry_dependency(d) for d in dev)
         authors   = ', '.join(json.dumps(a) for a in request.get('authors', []))   # v1.1.2: from the request
         return f'''[tool.poetry]
@@ -1149,7 +1183,7 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
         name = request.get('project_name', 'App')
         version = request.get('runtime_version', '3.12')
         files: Dict[str, str] = {}
-        if request.get('project_type', 'fastapi_microservice') == 'fastapi_microservice':
+        if request.get('project_type', 'fastapi_microservice') in ('fastapi_microservice', 'langgraph_agent'):
             files[f'src/{pkg}/main.py'] = (
                 f'"""{name} - FastAPI entry point (scaffolded by P0)."""\n'
                 'import logging\n\n'
@@ -1184,6 +1218,24 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
             '      - run: pipx install "poetry>=2.0,<3"\n'
             '      - run: poetry install --no-interaction\n'
             '      - run: poetry run pytest -q\n')
+        if request.get('adaptive'):
+            from a2c_assets import read_template
+            files[f'src/{pkg}/adaptive_runtime.py'] = read_template('adaptive/runtime.py.txt')
+            files['evals/adaptive.example.json'] = json.dumps({
+                'synthetic': True, 'cases': [
+                    {'input': 'Status for example record', 'expected_route': 'known_status'},
+                    {'input': 'Investigate the discrepancy', 'expected_route': 'adaptive_read'},
+                ],
+            }, indent=2) + '\n'
+            files['tests/test_adaptive_scaffold.py'] = (
+                f'from {pkg}.adaptive_runtime import conversations, route\n\n'
+                'def test_rule_before_adaptive():\n'
+                '    assert route("status", lambda _: "known_status") == "known_status"\n'
+                '    assert route("investigate", lambda _: None) == "adaptive_read"\n'
+                '    assert conversations(lambda _: "") is not None\n'
+            )
+            files['.github/workflows/ci.yml'] = files['.github/workflows/ci.yml'].replace(
+                'poetry install --no-interaction', 'poetry install -E adaptive --no-interaction')
         evaluation = normalize_evaluation(request.get('evaluation'))
         if request.get('release_gate') or evaluation:   # v1.2.1 (C-04): E2A's release gate in the CI
             files['.github/workflows/ci.yml'] += ci_step(pkg, evaluation)
