@@ -51,7 +51,17 @@ def test_adaptive_turn_and_follow_up_with_offline_transport(setup):
 
     root, owner, session = setup
     answer = "The service verifies receipts."
-    for version in range(2):
+    for version in range(3):
+        identity = ("-c", "user.name=Test", "-c", "user.email=test@example.invalid")
+        if version == 1:
+            git(root, *identity, "commit", "--allow-empty", "-m", "unrelated change")
+            assert session.refresh(owner)["retained_context"]
+        if version == 2:
+            (root / "README.md").write_text("The revised service verifies ledger receipts.")
+            git(root, "add", "README.md")
+            git(root, *identity, "commit", "-m", "change visible evidence")
+            refreshed = session.refresh(owner)
+            assert not refreshed["retained_context"] and refreshed["changed_evidence_count"] == 1
         next_call = iter([True, False, False])
 
         def respond(messages):
@@ -69,7 +79,9 @@ def test_adaptive_turn_and_follow_up_with_offline_transport(setup):
         assert result.verified and result.text == answer and result.version == version + 1
         assert len(replay.requests) == 3
         if version:
-            assert "What does this repository do?" in str(replay.requests)
+            assert ("What does this repository do?" in str(replay.requests)) == (version == 1)
+        if version == 2:
+            assert "revised service verifies ledger receipts" in str(replay.requests)
         with pytest.raises(ConversationConflict):
             session.investigate(owner, "session", version, str(version), question, **kwargs)
 
@@ -211,3 +223,15 @@ def test_refinement_is_scoped_versioned_and_never_updates_approved_source(setup,
     git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "advance")
     with pytest.raises(ValueError, match="commit changed"):
         session.specification(owner, path)
+    with pytest.raises(PermissionError):
+        session.refresh(Identity("another-tenant", "developer"))
+    assert session.refresh(owner)["retained_context"]
+    assert session.specification(owner, path)["version"] == 1
+    spec["requirements"][0]["text"] = "Review the new receipt."
+    (root / path).write_text(json.dumps(spec))
+    git(root, "add", path)
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "new spec")
+    assert not session.refresh(owner)["retained_context"]
+    with pytest.raises(ValueError, match="Specification version changed"):
+        session.refine_specification(owner, path, 1, "R1", "Stale refinement")
+    assert session.specification(owner, path)["specification"] == spec

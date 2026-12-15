@@ -1,10 +1,11 @@
 """Read-only engineering sessions over an explicitly authorized Git snapshot."""
 
 import asyncio
+from collections import deque
 import json
 from hashlib import sha256
-from threading import Lock
-from pathlib import Path, PurePosixPath
+from threading import Lock, RLock
+from pathlib import Path
 import re
 import subprocess
 
@@ -17,6 +18,12 @@ PROJECT_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 SOURCE_PATH = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*")
 
 
+
+def _source_path(path):
+    return (isinstance(path, str) and SOURCE_PATH.fullmatch(path)
+            and not any(part in {".", "..", ".git"} for part in path.split("/")))
+
+
 class RepositorySnapshot:
     """Only named, regular files from the selected commit are visible."""
 
@@ -25,11 +32,11 @@ class RepositorySnapshot:
         if Path(self._git("rev-parse", "--show-toplevel").decode().strip()).resolve() != self.root:
             raise ValueError("Select the repository root")
         self.commit = self.head()
-        self.allowed_files = frozenset(allowed_files)
+        self.allowed_files = frozenset(path for path in allowed_files if _source_path(path))
 
     def _git(self, *args):
         return subprocess.check_output(
-            ["git", "--no-optional-locks", "--no-replace-objects", "-C", str(self.root), *args],
+            ["git", "--no-optional-locks", "--no-replace-objects", "--literal-pathspecs", "-C", str(self.root), *args],
             timeout=5, stderr=subprocess.DEVNULL,
         )
 
@@ -42,8 +49,7 @@ class RepositorySnapshot:
 
     def read(self, path):
         self.validate()
-        if (path not in self.allowed_files or not SOURCE_PATH.fullmatch(path)
-                or any(part in {".", "..", ".git"} for part in PurePosixPath(path).parts)):
+        if not _source_path(path) or path not in self.allowed_files:
             raise PermissionError("Source path is unavailable")
         tree_entry = self._git("ls-tree", self.commit, "--", path)
         if not tree_entry.startswith((b"100644 blob ", b"100755 blob ")):
@@ -57,7 +63,7 @@ class RepositorySnapshot:
 class SpecificationDraft:
     """A versioned in-memory proposal based on an approved Git document."""
 
-    def __init__(self, source, path):
+    def __init__(self, source, path, *, start_version=0):
         document = json.loads(source)
         if type(document) is not dict or type(document.get("requirements")) is not list:
             raise ValueError("Expected a specification object with a requirements list")
@@ -73,7 +79,7 @@ class SpecificationDraft:
         self.path = path
         self.base_sha256 = sha256(source.encode("utf-8")).hexdigest()
         self._document = document
-        self._version = 0
+        self._version = start_version
         self._lock = Lock()
 
     def _report(self, affected=()):
@@ -123,12 +129,14 @@ class EngineeringSession:
         self.snapshot, self.owner, self.redact, self.authorize = snapshot, owner, redact, authorize
         self.allowed_changes = frozenset(allowed_changes)
         self.specifications = {}
-        self._specification_lock = Lock()
+        self._lock = RLock()
+        self._history = {}
+        self._next_draft_version = {}
         self.store = InMemoryConversationStore(retention_seconds=retention_seconds, redact=redact)
         self.router = IntentRouter({
             "read_source": RouteBinding("direct", "read", {"path": str},
                                         lambda who, args: self._allowed(who, args["path"]),
-                                        lambda who, args: self.redact(snapshot.read(args["path"]))),
+                                        lambda who, args: self.redact(self.snapshot.read(args["path"]))),
         }, lambda _: None)
 
     def _allowed(self, who, path):
@@ -136,29 +144,61 @@ class EngineeringSession:
                 and self.authorize(who, self.snapshot.root, path) is True)
 
     def create(self, conversation_id):
-        return self.store.create(self.owner, conversation_id, participants={self.owner.subject})
+        with self._lock:
+            return self.store.create(self.owner, conversation_id, participants={self.owner.subject})
+
+    def refresh(self, who):
+        """Pin the current HEAD after comparing all granted evidence paths."""
+        if who != self.owner:
+            raise PermissionError("Session unavailable")
+        with self._lock:
+            previous = self.snapshot
+            if not all(self._allowed(who, path) for path in previous.allowed_files):
+                raise PermissionError("Repository evidence unavailable")
+            current = RepositorySnapshot(previous.root, previous.allowed_files)
+            changed = [
+                path for path in sorted(previous.allowed_files)
+                if previous._git("ls-tree", previous.commit, "--", path)
+                != current._git("ls-tree", current.commit, "--", path)
+            ]
+            current.validate()
+            if changed:
+                # The existing conversation helper stores dialogue without per-answer dependencies.
+                # Any change in visible evidence invalidates the whole previous evidence context.
+                self._history.clear()
+                for path, draft in self.specifications.items():
+                    self._next_draft_version[path] = draft.read()["version"] + 1
+                self.specifications.clear()
+            self.snapshot = current
+            return {
+                "commit": current.commit, "retained_context": not changed,
+                "changed_evidence_count": len(changed),
+            }
 
     def read(self, who, path):
-        return self.router.dispatch(RouteDecision("read_source", {"path": path}, "direct"), who,
-                                    allowed={"read_source"})
+        with self._lock:
+            return self.router.dispatch(RouteDecision("read_source", {"path": path}, "direct"), who,
+                                        allowed={"read_source"})
 
     def specification(self, who, path):
-        if not self._allowed(who, path):
-            raise PermissionError("Specification unavailable")
-        self.snapshot.validate()
-        with self._specification_lock:
+        with self._lock:
+            if not self._allowed(who, path):
+                raise PermissionError("Specification unavailable")
+            self.snapshot.validate()
             if path not in self.specifications:
                 source = self.snapshot.read(path)
                 if self.redact(source) != source:
                     raise PermissionError("Specification cannot be shown under the current redaction policy")
-                self.specifications[path] = SpecificationDraft(source, path)
+                self.specifications[path] = SpecificationDraft(
+                    source, path, start_version=self._next_draft_version.get(path, 0))
             return self.specifications[path].read()
 
     def refine_specification(self, who, path, expected_version, requirement_id, text):
-        self.specification(who, path)
-        if isinstance(text, str) and self.redact(text) != text:
-            raise PermissionError("Proposed requirement contains redacted content")
-        return self.specifications[path].refine(expected_version, requirement_id, text)
+        with self._lock:
+            self.specification(who, path)
+            if isinstance(text, str) and self.redact(text) != text:
+                raise PermissionError("Proposed requirement contains redacted content")
+            return self.specifications[path].refine(expected_version, requirement_id, text)
 
     def change_status(self, who, project, change_id):
         """Read only explicitly granted change records at a fixed local branch tip."""
@@ -198,27 +238,33 @@ class EngineeringSession:
 
     def investigate(self, who, conversation_id, expected_version, turn_id, question, *,
                     config, evaluate, prices):
-        from e2a_orchestration.adaptive.agents import AdaptiveEvidenceAgent
-        from e2a_orchestration.conversation import converse
-        from e2a_orchestration.tools.governed_tools import Read
+        with self._lock:
+            from e2a_orchestration.adaptive.agents import AdaptiveEvidenceAgent
+            from e2a_orchestration.conversation import converse
+            from e2a_orchestration.tools.governed_tools import Read
 
-        if who != self.owner:
-            raise PermissionError("Conversation unavailable")
-        self.snapshot.validate()
-        # Project the exact authorized path and content. Evidence remains untrusted.
-        agent = AdaptiveEvidenceAgent(
-            identity=who, config=dict(config, tools={"read_source": SourceRead(self.snapshot)}, scopes={}),
-            reads={"read_source": Read("Read one authorized repository file by relative path",
-                                       lambda result: result["body"])},
-            authorize=lambda actor, name, args: self._allowed(actor, args["query"]),
-            redact=self.redact, evaluate=evaluate, prices=prices,
-        )
-        # Scope the turn to the same repository snapshot. Invalidate the whole session on a new commit.
-        def visible(actor, message: ConversationMessage):
-            return (actor == self.owner and all(self._allowed(actor, path)
-                                                for path in self.snapshot.allowed_files))
+            if who != self.owner:
+                raise PermissionError("Conversation unavailable")
+            self.snapshot.validate()
+            # Project the exact authorized path and content. Evidence remains untrusted.
+            agent = AdaptiveEvidenceAgent(
+                identity=who, config=dict(config, tools={"read_source": SourceRead(self.snapshot)}, scopes={}),
+                reads={"read_source": Read("Read one authorized repository file by relative path",
+                                           lambda result: result["body"])},
+                authorize=lambda actor, name, args: self._allowed(actor, args["query"]),
+                redact=self.redact, evaluate=evaluate, prices=prices,
+            )
+            history = self._history.get(conversation_id, ())
 
-        return converse(self.store, conversation_id, expected_version, turn_id, question, agent, visible=visible)
+            def visible(actor, message: ConversationMessage):
+                return (message.message_id in history
+                        and all(self._allowed(actor, path) for path in self.snapshot.allowed_files))
+
+            result = converse(self.store, conversation_id, expected_version, turn_id,
+                              question, agent, visible=visible)
+            if result.verified:
+                self._history.setdefault(conversation_id, deque(maxlen=4)).append(turn_id)
+            return result
 
 
 def main(argv=None):
@@ -269,7 +315,9 @@ def main(argv=None):
         if request == "/quit":
             break
         try:
-            if request.startswith("/read "):
+            if request == "/refresh":
+                output = session.refresh(owner)
+            elif request.startswith("/read "):
                 output = {"text": session.read(owner, request[6:].strip()), "version": version}
             elif request.startswith("/status "):
                 fields = request.split()
