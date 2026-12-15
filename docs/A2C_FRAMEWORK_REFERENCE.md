@@ -665,3 +665,33 @@ workflow and approval boundary.
 retains the legacy package folders. Migrate the request to `fastapi_microservice`
 and select adaptive mode explicitly if needed. Use a fresh output directory to
 preview a scaffold change, then review it against the consumer's existing files.
+
+## Read-only engineering session preview
+
+The optional `interactive` extra targets Python 3.12 and later Python 3
+versions. An embedding host constructs `RepositorySnapshot` with an explicit
+local repository root and a small list of allowed files, then creates an
+`EngineeringSession` with a verified owner, authorization and redaction
+callbacks. The session can read a known file directly or investigate a
+question through a caller-provided governed model and output evaluator.
+The repository content is untrusted evidence.
+
+Reads use committed regular text files and have a 2 KiB limit. Reads ignore
+working-tree edits. A changed HEAD invalidates the session. The in-memory
+conversation store uses versioned turns and expires after 30 minutes by
+default. The orchestration helper bounds the history passed to the model.
+No material actions are exposed through this preview. Run the existing
+structured build or change entry points for implementation.
+
+The package trial aligns A2C's host dependency with E2A v1.13.0. Standalone
+generated projects retain their existing pin. Adaptive generated projects
+retain the released E2A and orchestration pins from v1.8.0.
+
+Run `aidlc-session /path/to/repo --allow README.md --policy-factory my_policy:build`
+to start a single-user session. The operator chooses the trusted factory at
+startup. The factory returns the model configuration, evidence evaluator,
+redactor and price ceilings. Use `/read README.md` for a direct read, plain
+text for investigation, and `/quit` to finish. Each response is a JSON line.
+The session does not load cloud credentials or choose a provider on its own.
+Without an explicit factory the command exposes only direct reads with source
+text withheld.

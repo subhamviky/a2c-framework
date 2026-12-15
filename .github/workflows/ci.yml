@@ -62,6 +62,25 @@ jobs:
             if grep "uses the v1.1 keyword signature" "$RUNNER_TEMP/$t.log"; then echo "::error::$t uses E2A's v1.1 adapters"; exit 1; fi
           done
 
+  interactive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Verify the standalone install
+        run: |
+          python -m pip install . pytest
+          python -I -c 'import importlib.util; import a2c_cli; assert importlib.util.find_spec("langchain") is None'
+          python -m pytest -q test_interactive.py -rs
+      - name: Verify conversational reads with offline Gemini replay
+        run: |
+          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.2.3'
+          python -m pip check
+          python -I -c 'import e2a_orchestration, e2a_managed.offline'
+          python -m pytest -q test_interactive.py
+
   images:
     # P-4 (v1.1.2): the generated Dockerfiles are built AND started, so a container
     # that cannot run (like the v1.1.0 venv path) fails here, not in a project.
