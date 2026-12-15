@@ -208,6 +208,6 @@ def test_refinement_is_scoped_versioned_and_never_updates_approved_source(setup,
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert lines[1]["version"] == 0 and lines[2]["affected"] == ["R1"]
     assert (root / path).read_text() == source
-    git(root, "commit", "--allow-empty", "-m", "advance")
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "advance")
     with pytest.raises(ValueError, match="commit changed"):
         session.specification(owner, path)
