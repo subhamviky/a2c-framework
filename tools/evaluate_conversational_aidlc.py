@@ -119,7 +119,8 @@ def evaluate(root, interactive, retry):
         metrics["workflow_invocations"] += 1
         report = change.change(change.parser().parse_args(args), out=lambda _: None, ask=lambda _: "yes")
         metrics["edit_context_builds"] = contexts.call_count
-    assert report["success"] and all(value == "passed" for value in report["checks"].values())
+    if not report["success"] or any(value != "passed" for value in report["checks"].values()):
+        raise RuntimeError(f"Fixture verification failed: {report['checks']}")
     assert (project / SOURCE).read_text().strip() == EDIT["edits"][0]["code"]
     assert report["attempts"] == (2 if retry else 1)
     if interactive:
@@ -144,6 +145,8 @@ def main():
 
     results = {"standalone": [], "conversation": []}
     local = {key: value for key, value in os.environ.items() if not key.startswith("GITHUB_")}
+    # Rapid same-length edits can otherwise reuse timestamp-based Python bytecode.
+    local["PYTHONDONTWRITEBYTECODE"] = "1"
     with patch.dict(os.environ, local, clear=True), TemporaryDirectory() as directory:
         work = Path(directory).resolve()
         for i in range(args.pairs):

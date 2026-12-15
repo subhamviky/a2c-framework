@@ -10,6 +10,8 @@ conversation variant first investigates the source through the governed
 adaptive loop, submits a locally reviewed plan, then retrieves the committed
 status in a fresh session. The evaluation operator supplies the reviewed plan
 and approval. Each pair gets fresh repositories and alternates execution order.
+The runner disables Python bytecode writes in its fresh fixtures so a rapid,
+same-length edit cannot reuse a timestamp-based cache from an earlier attempt.
 No remote push, live provider, cloud service or paid resource is used.
 
 ## Reproduce
@@ -36,10 +38,10 @@ command sequence after fixture creation, including local tests and commits.
 
 | Scenario | Mode | Correct and verified | Model calls | Replay input / output tokens | Governed source reads | Edit-context builds | Workflow invocations | Median ms |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| Approved edit | Standalone | 5/5 | 2 | 648 / 138 | 0 | 1 | 1 | 1649.88 |
-| Approved edit | Conversation | 5/5 | 4 | 551 / 90 | 1 | 1 | 1 | 1727.66 |
-| Seeded wrong edit | Standalone | 5/5 | 3 | 1151 / 203 | 0 | 2 | 1 | 2706.98 |
-| Seeded wrong edit | Conversation | 5/5 | 5 | 1025 / 155 | 1 | 2 | 1 | 2999.63 |
+| Approved edit | Standalone | 5/5 | 2 | 648 / 138 | 0 | 1 | 1 | 1808.19 |
+| Approved edit | Conversation | 5/5 | 4 | 551 / 90 | 1 | 1 | 1 | 2102.02 |
+| Seeded wrong edit | Standalone | 5/5 | 3 | 1151 / 203 | 0 | 2 | 1 | 2973.71 |
+| Seeded wrong edit | Conversation | 5/5 | 5 | 1025 / 155 | 1 | 2 | 1 | 3110.07 |
 
 Each run passed all five verification checks and used one scripted operator
 review gate. Each conversational run retrieved committed status from a fresh
