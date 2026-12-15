@@ -673,6 +673,76 @@ def _sources(index: CodeIndex, plan: Dict[str, Any]) -> str:
     return '\n\n'.join(out)
 
 
+_REVIEWED_PATH = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*")
+
+
+def reviewed_plan(args, run, prompt):
+    """Verify the operator's exact local review before entering the edit loop."""
+    source = getattr(args, 'reviewed_plan', None)
+    digest = getattr(args, 'reviewed_digest', None)
+    if source is None and digest is None:
+        return None
+    if not source or not digest or args.pr or args.allow_infra or args.no_tests or args.test_command:
+        raise ChangeError('reviewed changes require a plan and digest, normal tests and local execution')
+    if args.target or args.kind or not 1 <= args.max_attempts <= MAX_ATTEMPTS:
+        raise ChangeError('reviewed changes use the reviewed targets and kind with bounded attempts')
+    try:
+        raw = Path(source).read_bytes()
+        if len(raw) > 65536:
+            raise ValueError('reviewed plan is too large')
+        content = raw.decode('utf-8')
+        if sha256(content) != digest:
+            raise ValueError('reviewed plan digest changed')
+        review = json.loads(content)
+        if type(review) is not dict:
+            raise ValueError('expected a reviewed plan object')
+        if (review['base_commit'] != run.base_commit or review['project'] != run.rel(run.project_dir)
+                or review['repository'] != str(run.repo_root)
+                or review['reviewer'] != run.developer.email or review['prompt_sha256'] != sha256(prompt)):
+            raise ValueError('review no longer matches the repository, developer or request')
+        spec = review['spec_path']
+        if not isinstance(spec, str) or not _REVIEWED_PATH.fullmatch(spec):
+            raise ValueError('invalid specification path')
+        if any(part in {'.', '..', '.git'} for part in spec.split('/')):
+            raise ValueError('invalid specification path')
+        entry = run.git.run('ls-tree', run.base_commit, '--', spec)
+        if not entry.startswith(('100644 blob ', '100755 blob ')):
+            raise ValueError('specification must be a committed regular file')
+        specification = run.repo_root / spec
+        if (not specification.is_file() or specification.is_symlink()
+                or not specification.resolve().is_relative_to(run.repo_root)
+                or file_hash(specification) != review['spec_sha256']
+                or run.git.run('hash-object', '--no-filters', '--', str(specification))
+                != run.git.run('rev-parse', f'{run.base_commit}:{spec}')):
+            raise ValueError('specification changed since review')
+        plan = review['plan']
+        if (type(plan) is not dict or plan.get('kind') not in CHANGE_KINDS
+                or not isinstance(plan.get('subject'), str) or not plan['subject'].strip()
+                or not isinstance(plan.get('targets'), list) or not plan['targets']):
+            raise ValueError('invalid reviewed change plan')
+        for target in plan['targets']:
+            if type(target) is not dict or any(not isinstance(target.get(key), str) for key in ('file', 'region')):
+                raise ValueError('invalid reviewed target')
+        for key in ('new_files', 'declaration_changes'):
+            if not isinstance(plan.get(key, []), list) or any(not isinstance(x, str) for x in plan.get(key, [])):
+                raise ValueError('invalid reviewed plan file list')
+            plan.setdefault(key, [])
+        for relative in [target['file'] for target in plan['targets']] + plan['new_files']:
+            if not _REVIEWED_PATH.fullmatch(relative) or any(
+                    part in {'.', '..', '.git'} for part in relative.split('/')):
+                raise ValueError('invalid reviewed target path')
+            target_path = run.project_dir / relative
+            if (target_path.resolve() != target_path
+                    or target_path == specification):
+                raise ValueError('reviewed targets cannot use symlinks or revise the approved specification')
+        for key in ('summary', 'body', 'changelog'):
+            if key in plan and not isinstance(plan[key], str):
+                raise ValueError('invalid reviewed plan text')
+        return plan
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise ChangeError(f'invalid review: {error}') from error
+
+
 # ------------------------------------------------------------------ the command
 def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
     project = Path(args.project).resolve()
@@ -685,19 +755,24 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
         raise ChangeError(f'--kind must be one of {CHANGE_KINDS}')
     run = start_run(project, kind=args.kind or 'feature', author=args.author, reuse_branch=True,
                     change_parts=[project.name, prompt], branch=f'aidlc-change/{project.name}/{{change}}')
+    exact_plan = reviewed_plan(args, run, prompt)
     if run.git.branch_exists(run.branch):
+        if exact_plan is not None:
+            raise ChangeError(f'a branch already exists at {run.branch}. Inspect its change record before retrying.')
         return {'success': True, 'reused': True, 'change_id': run.change, 'branch': run.branch,
                 'message': f'this change was already made on {run.branch}; review or merge it there'}
     service, label = bind_llm(args.llm)
     model = Model(service, args.model_id or label, Path(args.record) if args.record else None)
     test_cmd = None if args.no_tests else _test_command(project, args.test_command)
+    if exact_plan is not None and test_cmd is None:
+        raise ChangeError('reviewed changes require an existing supported test suite')
     if test_cmd is not None:
         ok, output = run_tests(project, test_cmd)
         if ok is False:
             raise ChangeError('the project\'s tests already fail on the base commit; fix them first:\n' + output)
     baseline = _conformance(project)
     index = index_for(project)
-    plan = make_plan(model, index, prompt, args.target, args.kind)
+    plan = exact_plan if exact_plan is not None else make_plan(model, index, prompt, args.target, args.kind)
     run.kind = plan['kind']
     problems = check_plan(plan, index, args.allow_infra)
     if problems:
@@ -706,7 +781,7 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
                 'run aidlc-change for the logic.' if plan.get('declaration_changes') else '')
         raise ChangeError('the plan cannot be carried out: ' + '; '.join(problems) + hint)
     out(show_plan(plan, run.change))
-    if not args.yes:
+    if exact_plan is None and not args.yes:
         if not sys.stdin.isatty() and ask is input:
             raise ChangeError('confirm the plan interactively, or pass --yes (the workflow does; the pull request '
                               'review is the confirmation there)')
@@ -714,6 +789,11 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
             abandon_run(run, model=model.label, outcome='declined', reason='the developer declined the plan',
                         stream=_stderr)
             return {'success': False, 'declined': True, 'change_id': run.change}
+    if exact_plan is not None:
+        if run.git.head() != run.base_commit or not run.git.is_clean():
+            raise ChangeError('repository changed after verification. Review a new plan.')
+        if reviewed_plan(args, run, prompt) != exact_plan:
+            raise ChangeError('reviewed plan changed after verification')
     run.git.switch_new(run.branch)
     failures: List[str] = []
     attempts: List[Dict[str, Any]] = []
@@ -754,7 +834,8 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
     committed = finish_run(
         run, subject=plan['subject'], body=plan.get('body', ''), model=model.label, files=changed, before=before,
         prompt=prompt, plan={k: plan[k] for k in ('summary', 'kind', 'targets', 'new_files') if k in plan},
-        verification={'checks': result['checks'], 'attempts': attempts}, changelog_line=plan.get('changelog', ''),
+        verification={'checks': result['checks'], 'attempts': attempts,
+                      **({'reviewed_plan_sha256': args.reviewed_digest} if exact_plan is not None else {})}, changelog_line=plan.get('changelog', ''),
         origin='changed', signoff=args.signoff, stream=_stderr)
     report = {'success': True, **committed, 'plan': plan['subject'], 'checks': result['checks'],
               'attempts': len(attempts)}
@@ -802,6 +883,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--project', required=True, help='the project folder (with src/ and tests/)')
     p.add_argument('--prompt', help='the change request')
     p.add_argument('--prompt-file', help='the change request, from a file')
+    p.add_argument('--reviewed-plan', help='JSON plan envelope from a trusted local reviewer')
+    p.add_argument('--reviewed-digest', help='SHA-256 of the exact reviewed plan envelope')
     p.add_argument('--target', help='path::Class.method (relative to the project) to change')
     p.add_argument('--kind', choices=CHANGE_KINDS, help='feature | fix | refactor | breaking (else the plan proposes)')
     p.add_argument('--llm', help='profile:<E2A provider profile> or replay:<answers.json> (default: E2A_PROVIDER_PROFILE)')

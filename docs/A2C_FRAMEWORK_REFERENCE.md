@@ -695,3 +695,31 @@ text for investigation, and `/quit` to finish. Each response is a JSON line.
 The session does not load cloud credentials or choose a provider on its own.
 Without an explicit factory the command exposes only direct reads with source
 text withheld.
+
+### Hand an exact local review to AI-DLC
+
+Use `aidlc-change --reviewed-plan <file> --reviewed-digest <sha256>` with the
+original `--prompt` or `--prompt-file` and a selected local project. The trusted
+operator supplies the SHA-256 of the exact UTF-8 JSON bytes after reviewing them.
+The envelope contains:
+
+| Field | Value |
+|---|---|
+| `repository` and `project` | Absolute Git root and project path relative to that root |
+| `base_commit` | Reviewed full Git commit SHA |
+| `reviewer` | Verified local Git developer email |
+| `prompt_sha256` | SHA-256 of the original request text |
+| `spec_path` and `spec_sha256` | Repository-relative committed specification path and SHA-256 of its bytes |
+| `plan` | Existing AI-DLC plan object with `kind`, `subject`, `targets` and optional plan metadata |
+
+A local digest is an integrity check at the operator boundary. Remote approval
+or signed identity would need its own trusted record. Keep the envelope outside
+the target working tree. The command checks it again immediately before creating
+a branch. It uses the approved targets, existing edit verification and bounded
+correction. It records the envelope digest in the change evidence. Test overrides,
+infrastructure changes and remote PR operations are disallowed in this mode.
+An existing branch for the request blocks redispatch and requires inspection
+of the change record. Use a disposable checkout for the reference scenario.
+
+The interactive evidence session remains read-only. The operator invokes this
+handoff explicitly through the existing change command.

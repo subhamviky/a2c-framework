@@ -116,6 +116,47 @@ with tempfile.TemporaryDirectory() as tmp:
           C.check_plan(plan(targets=[{'file': 'infra/main.tf', 'region': '', 'why': ''}], new_files=[]),
                        index, True) == [])
 
+    # Reviewed path consumes one replay response for edits, with no planning call.
+    reviewed_prompt = 'Use the separately reviewed degraded answer plan'
+    spec = 'image-py-service/README.md'
+    envelope = {
+        'base_commit': git(repo, 'rev-parse', 'HEAD'),
+        'repository': str(repo.resolve()),
+        'project': 'image-py-service',
+        'reviewer': 'jane@example.com',
+        'prompt_sha256': C.sha256(reviewed_prompt),
+        'spec_path': spec,
+        'spec_sha256': C.file_hash(repo / spec),
+        'plan': plan(),
+    }
+    review_file = Path(tmp) / 'reviewed.json'
+    contents = json.dumps(envelope)
+    review_file.write_text(contents)
+    flags = ('--reviewed-plan', str(review_file), '--reviewed-digest', C.sha256(contents))
+    rc, rep, _ = run(repo, tmp, [], *flags, prompt=reviewed_prompt + ' changed')
+    check('reviewed changes reject a revised request before dispatch', rc != 0 and
+          'no longer matches' in rep['error'] and git(repo, 'rev-parse', 'HEAD') == envelope['base_commit'])
+    review_file.write_text(contents + '\n')
+    rc, rep, _ = run(repo, tmp, [], *flags, prompt=reviewed_prompt)
+    check('reviewed changes reject an altered envelope', rc != 0 and 'digest changed' in rep['error'])
+    wrong_spec = json.dumps({**envelope, 'spec_sha256': '0' * 64})
+    review_file.write_text(wrong_spec)
+    mismatched = ('--reviewed-plan', str(review_file), '--reviewed-digest', C.sha256(wrong_spec))
+    rc, rep, _ = run(repo, tmp, [], *mismatched, prompt=reviewed_prompt)
+    check('reviewed change refuses a mismatched specification', rc != 0 and
+          'specification changed' in rep['error'])
+    review_file.write_text(contents)
+    rc, rep, _ = run(repo, tmp, [{'edits': [fallback('MODEL_OUTPUT_INVALID'), TEST]}], *flags,
+                     prompt=reviewed_prompt)
+    check('approved plan delegates to the existing edit and verify path', rc == 0 and rep['success'])
+    git(repo, 'switch', '-q', scaffold)
+    rc, retry, _ = run(repo, tmp, [], *flags, prompt=reviewed_prompt)
+    check('duplicate reviewed dispatch requires authoritative inspection', rc != 0 and
+          'already exists' in retry['error'])
+    git(repo, 'commit', '--allow-empty', '-qm', 'advance base')
+    rc, stale, _ = run(repo, tmp, [], *flags, prompt=reviewed_prompt)
+    check('reviewed change refuses a stale base commit', rc != 0 and 'no longer matches' in stale['error'])
+
     # ---------------------------------------------------------------- a change, committed as the developer
     rc, rep, err = run(repo, tmp, [plan(), {'edits': [fallback('MODEL_OUTPUT_INVALID'), TEST]}], '--signoff')
     check('the change passes every check and is committed', rc == 0 and rep['success']
