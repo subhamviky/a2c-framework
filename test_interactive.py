@@ -104,3 +104,47 @@ def test_model_cannot_expand_repository_permissions(setup, tool, query):
                                  prices=Prices(0))
     assert not result.verified and result.version == 0
     assert (root / "private.txt").read_text() == "not granted"
+
+
+def test_status_reads_only_a_granted_change_and_does_not_resume(setup, monkeypatch, capsys):
+    import json
+    from io import StringIO
+    from a2c_interactive import main
+
+    root, owner, original = setup
+    change_id = "chg-12345678"
+    path = f"sample/.a2c/changes/{change_id}.json"
+    branch = f"aidlc-change/sample/{change_id}"
+    base = original.snapshot.commit
+    session = EngineeringSession(original.snapshot, owner, redact=str,
+                                 authorize=lambda *_: True, allowed_changes={path})
+    assert session.change_status(owner, "sample", change_id)["status"] == "unresolved"
+    git(root, "switch", "-c", branch)
+    assert session.change_status(owner, "sample", change_id)["status"] == "unresolved"
+
+    record = root / path
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"id": change_id, "base_commit": base,
+                                  "prompt": "secret text",
+                                  "verification": {"checks": {"tests": "passed"}}}))
+    # Only committed provenance is visible.
+    assert session.change_status(owner, "sample", change_id)["status"] == "unresolved"
+    git(root, "add", path)
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture change")
+    status = session.change_status(owner, "sample", change_id)
+    assert status["status"] == "committed" and status["checks_passed"] == 1
+    assert "secret" not in str(status)
+    assert status["commit"] != base
+    with pytest.raises(PermissionError):
+        session.change_status(Identity("another-tenant", "developer"), "sample", change_id)
+    with pytest.raises(PermissionError):
+        session.read(owner, path)
+    with pytest.raises(PermissionError):
+        session.change_status(owner, "sample", "chg-00000000")
+    with pytest.raises(ValueError):
+        session.change_status(owner, "../sample", change_id)
+
+    # A fresh process can retrieve status without access to the old conversation.
+    monkeypatch.setattr("sys.stdin", StringIO(f"/status sample {change_id}\n/quit\n"))
+    assert main([str(root), "--allow", "README.md", "--allow-change", f"sample:{change_id}"]) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[1]) == status

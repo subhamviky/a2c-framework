@@ -149,6 +149,18 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, rep, _ = run(repo, tmp, [{'edits': [fallback('MODEL_OUTPUT_INVALID'), TEST]}], *flags,
                      prompt=reviewed_prompt)
     check('approved plan delegates to the existing edit and verify path', rc == 0 and rep['success'])
+    from a2c_interactive import EngineeringSession, RepositorySnapshot
+    from e2a import Identity
+
+    owner = Identity('fixture-tenant', 'fixture-developer')
+    record = rep['change_record']
+    status_session = EngineeringSession(RepositorySnapshot(repo, set()), owner, redact=str,
+                                        authorize=lambda *_: True, allowed_changes={record})
+    status = status_session.change_status(owner, project.name, rep['change_id'])
+    check('a new session recovers committed verification without running the workflow',
+          status['status'] == 'committed' and status['commit'] == rep['commit']
+          and status['checks_passed'] == status['checks_total'])
+
     git(repo, 'switch', '-q', scaffold)
     rc, retry, _ = run(repo, tmp, [], *flags, prompt=reviewed_prompt)
     check('duplicate reviewed dispatch requires authoritative inspection', rc != 0 and

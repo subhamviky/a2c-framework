@@ -723,3 +723,20 @@ of the change record. Use a disposable checkout for the reference scenario.
 
 The interactive evidence session remains read-only. The operator invokes this
 handoff explicitly through the existing change command.
+
+### Recover local change status
+
+Start a fresh session with a grant for a known change in a named top-level
+project. For example, add `--allow-change sample:chg-12345678` and enter
+`/status sample chg-12345678`. Status uses the exact local AI-DLC branch ref
+and its committed provenance and works after a session restart or a HEAD
+change. It returns the commit and recorded check counts. Status is a direct
+read with zero inference calls. The grant is separate from model-visible
+source grants.
+
+A missing branch, an uncommitted run, or a branch tip that does not match the
+recorded base produces `unresolved`. The command never retries execution.
+It reads local Git evidence and does not establish whether a branch was
+merged, pushed, or deployed. Preserve the branch until review if this status
+lookup is needed. The dispatcher still requires explicit operator review and
+remains outside the adaptive evidence loop.
