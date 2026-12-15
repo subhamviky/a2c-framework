@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+from hashlib import sha256
+from threading import Lock
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -52,6 +54,56 @@ class RepositorySnapshot:
         return self._git("cat-file", "blob", object_name).decode("utf-8")
 
 
+class SpecificationDraft:
+    """A versioned in-memory proposal based on an approved Git document."""
+
+    def __init__(self, source, path):
+        document = json.loads(source)
+        if type(document) is not dict or type(document.get("requirements")) is not list:
+            raise ValueError("Expected a specification object with a requirements list")
+        seen = set()
+        for requirement in document["requirements"]:
+            if (type(requirement) is not dict or not isinstance(requirement.get("id"), str)
+                    or not requirement["id"].strip() or requirement["id"] in seen
+                    or not isinstance(requirement.get("text"), str)):
+                raise ValueError("Requirements need unique IDs and text")
+            seen.add(requirement["id"])
+        if not seen:
+            raise ValueError("Specification has no requirements")
+        self.path = path
+        self.base_sha256 = sha256(source.encode("utf-8")).hexdigest()
+        self._document = document
+        self._version = 0
+        self._lock = Lock()
+
+    def _report(self, affected=()):
+        return {
+            "status": "proposed", "path": self.path, "base_sha256": self.base_sha256,
+            "version": self._version, "affected": list(affected),
+            "specification": json.loads(json.dumps(self._document)),
+        }
+
+    def read(self):
+        with self._lock:
+            return self._report()
+
+    def refine(self, expected_version, requirement_id, text):
+        if (type(expected_version) is not int or not isinstance(requirement_id, str)
+                or not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 1024):
+            raise ValueError("Expected a version, requirement ID and bounded replacement text")
+        with self._lock:
+            if expected_version != self._version:
+                raise ValueError("Specification version changed")
+            for requirement in self._document["requirements"]:
+                if requirement["id"] == requirement_id:
+                    if requirement["text"] == text:
+                        return self._report()
+                    requirement["text"] = text
+                    self._version += 1
+                    return self._report((requirement_id,))
+            raise ValueError("Unknown requirement ID")
+
+
 class SourceRead:
     material = False
 
@@ -70,6 +122,8 @@ class EngineeringSession:
                  allowed_changes=()):
         self.snapshot, self.owner, self.redact, self.authorize = snapshot, owner, redact, authorize
         self.allowed_changes = frozenset(allowed_changes)
+        self.specifications = {}
+        self._specification_lock = Lock()
         self.store = InMemoryConversationStore(retention_seconds=retention_seconds, redact=redact)
         self.router = IntentRouter({
             "read_source": RouteBinding("direct", "read", {"path": str},
@@ -87,6 +141,24 @@ class EngineeringSession:
     def read(self, who, path):
         return self.router.dispatch(RouteDecision("read_source", {"path": path}, "direct"), who,
                                     allowed={"read_source"})
+
+    def specification(self, who, path):
+        if not self._allowed(who, path):
+            raise PermissionError("Specification unavailable")
+        self.snapshot.validate()
+        with self._specification_lock:
+            if path not in self.specifications:
+                source = self.snapshot.read(path)
+                if self.redact(source) != source:
+                    raise PermissionError("Specification cannot be shown under the current redaction policy")
+                self.specifications[path] = SpecificationDraft(source, path)
+            return self.specifications[path].read()
+
+    def refine_specification(self, who, path, expected_version, requirement_id, text):
+        self.specification(who, path)
+        if isinstance(text, str) and self.redact(text) != text:
+            raise PermissionError("Proposed requirement contains redacted content")
+        return self.specifications[path].refine(expected_version, requirement_id, text)
 
     def change_status(self, who, project, change_id):
         """Read only explicitly granted change records at a fixed local branch tip."""
@@ -204,6 +276,16 @@ def main(argv=None):
                 if len(fields) != 3:
                     raise ValueError("Expected /status PROJECT CHANGE_ID")
                 output = session.change_status(owner, fields[1], fields[2])
+            elif request.startswith("/spec "):
+                output = session.specification(owner, request[6:].strip())
+            elif request.startswith("/refine "):
+                change = json.loads(request[8:])
+                if type(change) is not dict or set(change) != {"path", "version", "id", "text"}:
+                    raise ValueError("Refinement requires path, version, id and text")
+                if not isinstance(change["path"], str):
+                    raise ValueError("Expected a specification path")
+                output = session.refine_specification(owner, change["path"], change["version"],
+                                                      change["id"], change["text"])
             elif not policy:
                 output = {"error": "Investigation requires an explicit trusted policy factory"}
             else:

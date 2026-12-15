@@ -148,3 +148,66 @@ def test_status_reads_only_a_granted_change_and_does_not_resume(setup, monkeypat
     monkeypatch.setattr("sys.stdin", StringIO(f"/status sample {change_id}\n/quit\n"))
     assert main([str(root), "--allow", "README.md", "--allow-change", f"sample:{change_id}"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[1]) == status
+
+
+def test_refinement_is_scoped_versioned_and_never_updates_approved_source(setup, monkeypatch, capsys):
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+
+    root, owner, _ = setup
+    spec = {
+        "purpose": "Verify settlement receipts.",
+        "requirements": [
+            {"id": "R1", "text": "Read the receipt.", "acceptance": ["Find the receipt."]},
+            {"id": "R2", "text": "Record the result.", "acceptance": ["Record is visible."]},
+        ],
+    }
+    path = "spec.json"
+    source = json.dumps(spec)
+    (root / path).write_text(source)
+    git(root, "add", path)
+    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "spec")
+    session = EngineeringSession(RepositorySnapshot(root, {path}), owner, redact=str,
+                                 authorize=lambda *_: True)
+
+    def refine(text):
+        try:
+            return session.refine_specification(owner, path, 0, "R1", text)
+        except ValueError:
+            return None
+
+    original = session.specification(owner, path)
+    with ThreadPoolExecutor() as pool:
+        results = list(pool.map(refine, ["Verify the receipt.", "Read the current receipt."]))
+    assert results.count(None) == 1
+    result = session.specification(owner, path)
+    assert result["version"] == 1 and result["status"] == "proposed"
+    assert result["base_sha256"] == original["base_sha256"]
+    assert result["specification"]["purpose"] == spec["purpose"]
+    assert result["specification"]["requirements"][1] == spec["requirements"][1]
+    assert result["specification"]["requirements"][0]["acceptance"] == spec["requirements"][0]["acceptance"]
+    assert (root / path).read_text() == source
+    unchanged = session.refine_specification(
+        owner, path, 1, "R1", result["specification"]["requirements"][0]["text"])
+    assert unchanged["version"] == 1
+    with pytest.raises(PermissionError):
+        session.specification(Identity("another-tenant", "developer"), path)
+    with pytest.raises(ValueError, match="Unknown requirement"):
+        session.refine_specification(owner, path, 1, "R3", "Unapproved addition")
+    from io import StringIO
+    from types import ModuleType
+    import sys
+    from a2c_interactive import main
+
+    policy = ModuleType("fixture_policy")
+    policy.build = lambda: {"redact": str}
+    monkeypatch.setitem(sys.modules, policy.__name__, policy)
+    request = {"path": path, "version": 0, "id": "R1", "text": "Verify the receipt."}
+    monkeypatch.setattr("sys.stdin", StringIO(f"/spec {path}\n/refine {json.dumps(request)}\n/quit\n"))
+    assert main([str(root), "--allow", path, "--policy-factory", "fixture_policy:build"]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert lines[1]["version"] == 0 and lines[2]["affected"] == ["R1"]
+    assert (root / path).read_text() == source
+    git(root, "commit", "--allow-empty", "-m", "advance")
+    with pytest.raises(ValueError, match="commit changed"):
+        session.specification(owner, path)

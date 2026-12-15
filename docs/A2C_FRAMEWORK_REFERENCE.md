@@ -740,3 +740,24 @@ It reads local Git evidence and does not establish whether a branch was
 merged, pushed, or deployed. Preserve the branch until review if this status
 lookup is needed. The dispatcher still requires explicit operator review and
 remains outside the adaptive evidence loop.
+
+### Refine a requirement in a local session
+
+Grant a committed UTF-8 JSON specification with `--allow spec.json`. The
+specification must have a `requirements` array with unique string IDs and
+text. It can also include purpose, non-functional requirements and acceptance
+criteria. The session applies the operator's redaction policy before exposing
+the specification.
+
+- `/spec spec.json` opens the proposed draft at version zero.
+- `/refine {"path":"spec.json","version":0,"id":"R1","text":"Verify the receipt."}`
+  revises one requirement's text. The result reports the affected ID, draft
+  version and hash of the original approved specification.
+- A competing edit at the same version fails. Reload the draft before
+  refining again. A change of Git HEAD invalidates the session.
+
+These commands use direct execution with zero inference calls. Operators can
+discuss requirements with the adaptive read path and apply a specific edit
+explicitly. Drafts are session-local and do not overwrite source files or grant
+approval. Commit the reviewed specification through the normal repository
+process before reviewing a new `aidlc-change` envelope.
