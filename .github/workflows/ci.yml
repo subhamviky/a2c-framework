@@ -76,7 +76,7 @@ jobs:
           python -m pytest -q test_interactive.py -rs
       - name: Verify conversational reads with offline Gemini replay
         run: |
-          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.2.4'
+          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.2.5'
           python -m pip check
           python -I -c 'import e2a_orchestration, e2a_managed.offline'
           python -m pytest -q test_interactive.py
@@ -86,7 +86,7 @@ jobs:
         run: |
           python tools/evaluate_conversational_aidlc.py --pairs 1
           python tools/evaluate_conversational_aidlc.py --pairs 1 --retry
-          python tools/evaluate_conversational_aidlc.py --scenario inclusive-boundary --pairs 1 --retry
+          python tools/evaluate_conversational_aidlc.py --scenario inclusive-boundary --pairs 1 --retry --specialist-reads
 
   images:
     # P-4 (v1.1.2): the generated Dockerfiles are built AND started, so a container

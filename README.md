@@ -1,6 +1,6 @@
 # A2C: Architecture-to-Code Developer Platform Framework
 
-[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.14.0 and orchestration v0.2.0. Existing structured generation continues to use the standalone entry points.
+[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.15.0 and orchestration v0.3.0. Existing structured generation continues to use the standalone entry points.
 
 ![A2C — Architecture-to-Code](docs/assets/a2c-banner.png)
 

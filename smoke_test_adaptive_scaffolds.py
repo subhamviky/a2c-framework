@@ -24,15 +24,20 @@ def test_adaptive_scaffolds():
             assert (root / "src/sample/main.py").exists()
             manifest = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["poetry"]
             if adaptive:
-                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.14.0"
-                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.2.0"
+                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.15.0"
+                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.3.0"
                 assert manifest["extras"]["adaptive"] == ["e2a-orchestration"]
             else:
                 assert "e2a-orchestration" not in manifest["dependencies"]
             (root / "src/sample/main.py").write_text("# consumer-owned\n", encoding="utf-8")
+            if adaptive:
+                assert "LogicalRead" in module.read_text()
+                module.write_text("# application logical bindings\n", encoding="utf-8")
             replay = PythonPoetryBootstrapper().bootstrap(request)
             assert replay["success"] and replay["replayed"]
             assert (root / "src/sample/main.py").read_text() == "# consumer-owned\n"
+            if adaptive:
+                assert module.read_text() == "# application logical bindings\n"
 
 
 if __name__ == "__main__":

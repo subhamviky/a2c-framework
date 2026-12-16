@@ -9,7 +9,10 @@ from pathlib import Path
 import re
 import subprocess
 
-from e2a import ConversationMessage, InMemoryConversationStore, IntentRouter, RouteBinding, RouteDecision
+from e2a import (BaseAgent, CapabilityReadTool, CapabilityRegistry, CapabilitySpec, ConversationMessage,
+                 ImplementationBinding, InMemoryConversationStore, IntentRouter, LocalAgentDelegate,
+                 LocalAgentExecutor, RouteBinding, RouteDecision, ToolDenied)
+from pydantic import BaseModel, ConfigDict, Field
 
 
 MAX_SOURCE_BYTES = 2048
@@ -121,13 +124,79 @@ class SourceRead:
         return {"physical_success": True, "body": body}
 
 
+class RepositoryReadInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=256)
+
+
+class RepositoryReadOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str
+
+
+_SOURCE_WORKERS = LocalAgentExecutor(max_workers=2)
+
+
+class RepositorySourceSpecialist(BaseAgent):
+    """Read one file using the same snapshot and grants as direct investigation."""
+
+    def _prepare(self, state, ctx, io_read):
+        result = io_read.call("snapshot_source", state["arguments"])
+        if not result["physical_success"]:
+            raise ToolDenied("repository evidence unavailable")
+        state["response"] = result["body"]
+
+    def _build_messages(self, state, ctx):
+        return None
+
+
+def _repository_read(snapshot, identity, authorize, specialist, *, capability_name="read_source"):
+    from e2a_orchestration.tools.governed_tools import LogicalRead
+
+    reader = SourceRead(snapshot)
+
+    async def direct(args, ctx):
+        result = await reader.execute(args.model_dump(), {}, ctx)
+        return {"text": result["body"]}
+
+    def binding(name, handler, priority, *, kind="service"):
+        return ImplementationBinding(f"engineering.{name}", 1, (1,), kind, "local", "read", priority,
+                                     handler, authorize, cost_micros=0)
+
+    description = ("Read one committed specification by its authorized relative path."
+                   if capability_name == "read_spec" else "Read one authorized repository file by relative path.")
+
+    def spec(name, bindings):
+        return CapabilitySpec(f"engineering.{name}", 1, description,
+                              RepositoryReadInput, RepositoryReadOutput, "read", authorize, bindings)
+
+    candidates = [binding("direct_source", direct, 10)]
+    if specialist:
+        leaf = spec("snapshot_source", (binding("snapshot_source", direct, 0),))
+        tool = CapabilityReadTool(CapabilityRegistry([leaf]), leaf.capability_id, leaf.version,
+                                  identity=identity, granted_implementations={"engineering.snapshot_source"})
+        delegate = LocalAgentDelegate(
+            _SOURCE_WORKERS, RepositorySourceSpecialist, lambda response: response,
+            config={"tools": {"snapshot_source": tool}}, granted_tools={"snapshot_source"},
+        )
+        candidates.append(binding("source_specialist", delegate, 0, kind="agent"))
+    capability = spec(capability_name, tuple(candidates))
+    return LogicalRead(CapabilityRegistry([capability]), capability.capability_id, capability.version,
+                       frozenset(candidate.implementation_id for candidate in candidates),
+                       lambda body: body["text"])
+
+
 class EngineeringSession:
     """Trusted local host supplies identity, repository grants and model policy."""
 
     def __init__(self, snapshot, owner, *, redact, authorize, retention_seconds=1800,
-                 allowed_changes=()):
+                 allowed_changes=(), specialist_reads=False, allowed_specs=()):
         self.snapshot, self.owner, self.redact, self.authorize = snapshot, owner, redact, authorize
         self.allowed_changes = frozenset(allowed_changes)
+        self.specialist_reads = specialist_reads
+        self.allowed_specs = frozenset(allowed_specs)
+        if not self.allowed_specs <= snapshot.allowed_files:
+            raise ValueError("specification grants must belong to the authorized snapshot")
         self.specifications = {}
         self._lock = RLock()
         self._history = {}
@@ -241,16 +310,22 @@ class EngineeringSession:
         with self._lock:
             from e2a_orchestration.adaptive.agents import AdaptiveEvidenceAgent
             from e2a_orchestration.conversation import converse
-            from e2a_orchestration.tools.governed_tools import Read
 
             if who != self.owner:
                 raise PermissionError("Conversation unavailable")
             self.snapshot.validate()
-            # Project the exact authorized path and content. Evidence remains untrusted.
+            def may_read(actor, args):
+                return self._allowed(actor, args.query)
+
+            def may_read_spec(actor, args):
+                return args.query in self.allowed_specs and may_read(actor, args)
+
+            reads = {"read_source": _repository_read(self.snapshot, who, may_read, self.specialist_reads)}
+            if self.allowed_specs:
+                reads["read_spec"] = _repository_read(self.snapshot, who, may_read_spec, False,
+                                                      capability_name="read_spec")
             agent = AdaptiveEvidenceAgent(
-                identity=who, config=dict(config, tools={"read_source": SourceRead(self.snapshot)}, scopes={}),
-                reads={"read_source": Read("Read one authorized repository file by relative path",
-                                           lambda result: result["body"])},
+                identity=who, config=dict(config, tools={}, scopes={}), reads=reads,
                 authorize=lambda actor, name, args: self._allowed(actor, args["query"]),
                 redact=self.redact, evaluate=evaluate, prices=prices, reuse_prepared_answer=True,
             )
@@ -281,8 +356,12 @@ def main(argv=None):
     parser.add_argument("repository")
     parser.add_argument("--allow", action="append", required=True, metavar="PATH",
                         help="Grant reads of this committed repository-relative file")
+    parser.add_argument("--allow-spec", action="append", default=[], metavar="PATH",
+                        help="Grant deterministic reads of a committed specification")
     parser.add_argument("--allow-change", action="append", default=[], metavar="PROJECT:CHANGE_ID",
                         help="Grant read-only access to this local change record")
+    parser.add_argument("--specialist-reads", action="store_true",
+                        help="Delegate adaptive snapshot reads to the bounded local specialist")
     parser.add_argument("--policy-factory", metavar="MODULE:CALLABLE",
                         help="Trusted local factory for redact, config, evaluate and prices")
     args = parser.parse_args(argv)
@@ -293,7 +372,7 @@ def main(argv=None):
         if not PROJECT_PATH.fullmatch(project) or not CHANGE_ID.fullmatch(change_id):
             parser.error("--allow-change needs PROJECT:CHANGE_ID")
         change_paths.add(f"{project}/.a2c/changes/{change_id}.json")
-    snapshot = RepositorySnapshot(args.repository, args.allow)
+    snapshot = RepositorySnapshot(args.repository, [*args.allow, *args.allow_spec])
     policy = {}
     if args.policy_factory:
         module, sep, name = args.policy_factory.partition(":")
@@ -303,7 +382,7 @@ def main(argv=None):
     redact = policy.get("redact", lambda _: "[source withheld without a redactor]")
     session = EngineeringSession(snapshot, owner, redact=redact,
                                  authorize=lambda who, root, path: root == snapshot.root,
-                                 allowed_changes=change_paths)
+                                 allowed_changes=change_paths, specialist_reads=args.specialist_reads, allowed_specs=args.allow_spec)
     conversation_id = uuid4().hex
     session.create(conversation_id)
     version = 0

@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased · v1.8.0 candidate
+## v1.9.0 · Logical engineering capabilities
+
+- Register authorized repository and specification reads behind typed E2A capability contracts.
+- Add opt-in deterministic specialist reads with a shared budget and immutable Git snapshot.
+- Update the optional adaptive scaffold and interactive package pins. Preserve existing review, change and verification entry points.
+
+## v1.8.1
+
+- Evaluate prepared answers in the read-only local interactive session using the released E2A lifecycle.
+
+## v1.8.0
 
 - Add opt-in adaptive Python scaffolding with released E2A and orchestration pins. Document the deprecated legacy project type and preserve scaffold replay.
 
