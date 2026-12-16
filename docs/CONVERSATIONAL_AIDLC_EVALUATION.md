@@ -16,7 +16,8 @@ No remote push, live provider, cloud service or paid resource is used.
 
 ## Reproduce
 
-From the repository root on Python 3.12, install A2C with its interactive extra,
+For the original fee results below, use the historical checkout at
+`3b5b125baddbaf53bdefef7ac5ca061d88cae75d`. On Python 3.12, install A2C with its interactive extra,
 pytest and the released managed provider Gemini extra.
 
 ```bash
@@ -81,3 +82,42 @@ seeded failure with one retry. The conversation recovered committed status
 on every run. The newer sample includes isolated pytest bytecode caches.
 Compare modes within each paired scenario. These timings do not establish a
 speedup over the older fee measurements.
+
+
+## Released A2C v1.8.1 comparison
+
+Use A2C v1.8.1 at `59e8820eaad96426f55720e27a4ee94456b24985` with
+Python 3.12, E2A v1.14.0, orchestration v0.2.0 and managed providers v0.2.4.
+
+```bash
+python -m pip install '.[interactive]' pytest \
+  'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.2.4'
+for scenario in fee inclusive-boundary; do
+  PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --scenario "$scenario" --pairs 5
+  PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --scenario "$scenario" --pairs 5 --retry
+done
+```
+
+Each scenario ran five pairs in fresh disposable repositories. All 40
+implementations passed all five checks. All 20 conversational runs
+recovered committed status in a new session. Both modes required one
+scripted operator review per run and one correction in each seeded case.
+
+| Scenario | Mode | Correct | Model calls | Replay input / output tokens | Governed source reads | Edit-context builds | Workflow invocations | Median ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Fee edit | Standalone | 5/5 | 2 | 648 / 138 | 0 | 1 | 1 | 4938.87 |
+| Fee edit | Conversation | 5/5 | 3 | 469 / 78 | 1 | 1 | 1 | 5002.91 |
+| Seeded fee correction | Standalone | 5/5 | 3 | 1151 / 203 | 0 | 2 | 1 | 6765.96 |
+| Seeded fee correction | Conversation | 5/5 | 4 | 943 / 143 | 1 | 2 | 1 | 6960.87 |
+| Boundary edit | Standalone | 5/5 | 2 | 694 / 177 | 0 | 1 | 1 | 4882.56 |
+| Boundary edit | Conversation | 5/5 | 3 | 506 / 103 | 1 | 1 | 1 | 5266.95 |
+| Seeded boundary correction | Standalone | 5/5 | 3 | 1237 / 266 | 0 | 2 | 1 | 6967.44 |
+| Seeded boundary correction | Conversation | 5/5 | 4 | 1010 / 192 | 1 | 2 | 1 | 7111.99 |
+
+The verified release uses one fewer model request per conversational run than
+the recorded pre-reuse counts above. The conversational runs in this release
+still use one additional model request compared with the standalone path.
+Compare timings within each paired scenario. These timings include local tests
+and commits, and the replay token counts are transport estimates. Live latency,
+provider pricing, open-ended specification quality and real human effort
+remain unmeasured.
