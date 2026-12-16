@@ -762,6 +762,13 @@ explicitly. Drafts are session-local and do not overwrite source files or grant
 approval. Commit the reviewed specification through the normal repository
 process before reviewing a new `aidlc-change` envelope.
 
+### Python change verification
+
+The default pytest command uses a fresh temporary Python bytecode cache for
+each verification run. This ensures rapid edits of the same size and file
+timestamp are tested from the current source. The temporary cache is removed
+after the test process exits. Custom test commands manage their own caches.
+
 ### Refresh the repository snapshot within a session
 
 Use `/refresh` after inspecting a new local Git commit. It keeps the

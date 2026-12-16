@@ -6,6 +6,7 @@ framework-owned methods, declarations, infrastructure and records; commit nothin
 import io
 import json
 import os
+import py_compile
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,23 @@ def run(repo, tmp, answers, *extra, prompt='Give the degraded answer a reason'):
         os.chdir(cwd)
     text = out.getvalue()
     return rc, json.loads(text), err.getvalue()      # stdout is the JSON result only (v1.5.3): the workflow parses it
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    project = Path(tmp)
+    source = project / 'fee.py'
+    source.write_text('def fee():\n    return 2\n', encoding='utf-8')
+    timestamp = 1700000000
+    os.utime(source, (timestamp, timestamp))
+    cached = Path(py_compile.compile(str(source), invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP))
+    cached_bytes = cached.read_bytes()
+    source.write_text('def fee():\n    return 3\n', encoding='utf-8')
+    os.utime(source, (timestamp, timestamp))
+    (project / 'test_fee.py').write_text(
+        'from fee import fee\n\ndef test_fee():\n    assert fee() == 3\n', encoding='utf-8')
+    ok, output = C.run_tests(project, C._test_command(project, None))
+    check('default pytest verifies edited source even with a same-size, same-mtime cached import', ok)
+    check('verification leaves existing project bytecode intact', cached.read_bytes() == cached_bytes)
 
 
 with tempfile.TemporaryDirectory() as tmp:
