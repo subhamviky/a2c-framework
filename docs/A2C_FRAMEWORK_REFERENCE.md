@@ -649,7 +649,7 @@ The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim na
 
 Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
 in a P0 configuration. This option targets Python 3.12 and Poetry.
-The generated `adaptive` extra pins orchestration v0.1.1 and E2A v1.13.0.
+The generated `adaptive` extra pins orchestration v0.2.0 and E2A v1.14.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
 Install with `poetry install -E adaptive`. The normal generated workflow uses
 E2A Steps and Route. The generator runtime keeps its own dependency pin.
 

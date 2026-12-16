@@ -24,8 +24,8 @@ def test_adaptive_scaffolds():
             assert (root / "src/sample/main.py").exists()
             manifest = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["poetry"]
             if adaptive:
-                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.13.0"
-                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.1.1"
+                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.14.0"
+                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.2.0"
                 assert manifest["extras"]["adaptive"] == ["e2a-orchestration"]
             else:
                 assert "e2a-orchestration" not in manifest["dependencies"]

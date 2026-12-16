@@ -252,7 +252,7 @@ class EngineeringSession:
                 reads={"read_source": Read("Read one authorized repository file by relative path",
                                            lambda result: result["body"])},
                 authorize=lambda actor, name, args: self._allowed(actor, args["query"]),
-                redact=self.redact, evaluate=evaluate, prices=prices,
+                redact=self.redact, evaluate=evaluate, prices=prices, reuse_prepared_answer=True,
             )
             history = self._history.get(conversation_id, ())
 
