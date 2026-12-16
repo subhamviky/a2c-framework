@@ -38,6 +38,8 @@ import shutil
 import subprocess
 import sys
 import textwrap
+from contextlib import nullcontext
+from tempfile import TemporaryDirectory
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -470,8 +472,14 @@ def run_tests(project: Path, command: Optional[List[str]], timeout: int = 900) -
     src = project / 'src'
     env['PYTHONPATH'] = os.pathsep.join([p for p in (str(src) if src.is_dir() else str(project),
                                                      env.get('PYTHONPATH', '')) if p])
+    # Timestamp-based bytecode can survive a rapid source edit of the same size.
+    default_pytest = command[:3] == [sys.executable, '-m', 'pytest']
+    cache = TemporaryDirectory(prefix='aidlc-pycache-') if default_pytest else nullcontext()
     try:
-        proc = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=timeout, env=env)
+        with cache as cache_path:
+            if cache_path is not None:
+                env['PYTHONPYCACHEPREFIX'] = cache_path
+            proc = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return False, f'tests timed out after {timeout} s'
     out = (proc.stdout + proc.stderr).strip()
