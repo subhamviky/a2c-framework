@@ -677,7 +677,7 @@ question through a caller-provided governed model and output evaluator.
 The repository content is untrusted evidence.
 
 Reads use committed regular text files and have a 2 KiB limit. Reads ignore
-working-tree edits. A changed HEAD invalidates the session. The in-memory
+working-tree edits. A changed HEAD blocks snapshot reads until an explicit refresh. The in-memory
 conversation store uses versioned turns and expires after 30 minutes by
 default. The orchestration helper bounds the history passed to the model.
 No material actions are exposed through this preview. Run the existing
@@ -754,7 +754,7 @@ the specification.
   revises one requirement's text. The result reports the affected ID, draft
   version and hash of the original approved specification.
 - A competing edit at the same version fails. Reload the draft before
-  refining again. A change of Git HEAD invalidates the session.
+  refining again. A change of Git HEAD requires an explicit refresh.
 
 These commands use direct execution with zero inference calls. Operators can
 discuss requirements with the adaptive read path and apply a specific edit
@@ -768,3 +768,20 @@ The default pytest command uses a fresh temporary Python bytecode cache for
 each verification run. This ensures rapid edits of the same size and file
 timestamp are tested from the current source. The temporary cache is removed
 after the test process exits. Custom test commands manage their own caches.
+
+### Refresh the repository snapshot within a session
+
+Use `/refresh` after inspecting a new local Git commit. It keeps the
+conversation ID and turn version and checks the currently granted file set
+against the previous snapshot. If the granted file entries are identical,
+prior authorized context and draft versions remain usable. If any entry
+changes, the session excludes earlier evidence turns from future prompts and
+invalidates draft versions. Reload the specification before refining again.
+
+This comparison covers the granted committed files. Include relevant specs
+and dependency declarations in the grant when they matter. The current
+conversation helper tracks no per-answer dependencies, so a change to any
+granted file invalidates all prior evidence context in that session. Existing
+approval and change-status commands still verify their own authoritative
+Git and specification state. Refresh never updates files, reruns a change
+or extends an approval to a new commit.
