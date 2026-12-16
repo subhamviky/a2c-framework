@@ -109,7 +109,7 @@ def service(responses, metrics):
     return native
 
 
-def evaluate(root, interactive, retry, *, scenario="fee"):
+def evaluate(root, interactive, retry, *, scenario="fee", specialist_reads=False):
     case = CASES[scenario]
     project = fixture(root, scenario=scenario)
     prompt, plan, edit, answer = (case[key] for key in ("prompt", "plan", "edit", "answer"))
@@ -119,7 +119,8 @@ def evaluate(root, interactive, retry, *, scenario="fee"):
     owner = Identity("synthetic", "evaluation")
     relative = f"sample/{case['source']}"
     snapshot = RepositorySnapshot(root, {relative})
-    session = EngineeringSession(snapshot, owner, redact=str, authorize=lambda *_: True)
+    session = EngineeringSession(snapshot, owner, redact=str, authorize=lambda *_: True,
+                                 specialist_reads=specialist_reads)
     args = ["--project", str(project), "--prompt", prompt]
     edits = [json.dumps(edit)]
     if retry:
@@ -171,6 +172,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pairs", type=int, default=5)
     parser.add_argument("--retry", action="store_true", help="Seed a wrong edit and verify bounded correction")
+    parser.add_argument("--specialist-reads", action="store_true",
+                        help="Use the deterministic local specialist in the conversation arm")
     parser.add_argument("--scenario", choices=CASES, default="fee")
     args = parser.parse_args()
     if not 1 <= args.pairs <= 20:
@@ -188,7 +191,8 @@ def main():
             for adaptive in (bool(i % 2), not bool(i % 2)):
                 key = "conversation" if adaptive else "standalone"
                 with redirect_stderr(StringIO()):
-                    observed = evaluate(work / f"{key}-{i}", adaptive, args.retry, scenario=args.scenario)
+                    observed = evaluate(work / f"{key}-{i}", adaptive, args.retry, scenario=args.scenario,
+                                        specialist_reads=args.specialist_reads)
                 results[key].append(observed)
     summary = {key: {"median_ms": statistics.median(row["elapsed_ms"] for row in rows), "samples": rows}
                for key, rows in results.items()}

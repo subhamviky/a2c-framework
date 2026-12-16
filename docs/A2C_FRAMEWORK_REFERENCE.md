@@ -649,9 +649,9 @@ The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim na
 
 Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
 in a P0 configuration. This option targets Python 3.12 and Poetry.
-The generated `adaptive` extra pins orchestration v0.2.0 and E2A v1.14.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
+The generated `adaptive` extra pins orchestration v0.3.0 and E2A v1.15.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
 Install with `poetry install -E adaptive`. The normal generated workflow uses
-E2A Steps and Route. The generator runtime keeps its own dependency pin.
+E2A Steps and Route. The generator and adaptive scaffold use the same released core source for this version.
 
 The starter includes a rules-first routing hook, an application-authorized read
 wrapper, an optional in-memory conversation store, bounded inference settings and
@@ -660,6 +660,12 @@ bindings, authorization, redaction, evaluation and pricing. Wire the read entry
 point only when the application defines those controls. The generator does not
 expose an adaptive HTTP endpoint. Workflow writes stay under the existing E2A
 workflow and approval boundary.
+
+The generated runtime accepts existing `(description, projection)` read
+descriptors and trusted `LogicalRead` descriptors from a versioned E2A registry.
+Register logical descriptors only after defining identity and implementation
+grants in application code. Leave the generated bindings with the application
+owner. A scaffold replay preserves application-owned files.
 
 `langgraph_agent` remains accepted as a deprecated Python service alias and
 retains the legacy package folders. Migrate the request to `fastapi_microservice`
@@ -683,15 +689,26 @@ default. The orchestration helper bounds the history passed to the model.
 No material actions are exposed through this preview. Run the existing
 structured build or change entry points for implementation.
 
-The package trial aligns A2C's host dependency with E2A v1.13.0. Standalone
-generated projects retain their existing pin. Adaptive generated projects
-retain the released E2A and orchestration pins from v1.8.0.
+A2C v1.9.0 uses E2A v1.15.0. Interactive investigation registers one
+versioned source capability and can delegate the same authorized read to a
+deterministic local specialist. Both paths use the committed snapshot, the same
+path checks and a shared turn ledger. Spec grants expose a separate
+deterministic read of committed specifications. Draft planning, code
+generation and test execution remain in the existing explicit command and
+reviewed change paths. The model receives bounded, redacted evidence and
+logical provenance. Standalone generated paths retain their existing pins.
 
 Run `aidlc-session /path/to/repo --allow README.md --policy-factory my_policy:build`
 to start a single-user session. The operator chooses the trusted factory at
 startup. The factory returns the model configuration, evidence evaluator,
 redactor and price ceilings. Use `/read README.md` for a direct read, plain
-text for investigation, and `/quit` to finish. Each response is a JSON line.
+text for investigation, and `/quit` to finish.
+Use `--specialist-reads` to select the local specialist, and repeat
+`--allow-spec PATH` to expose explicitly granted committed specifications.
+The existing `/spec` and `/refine` commands manage the local draft separately.
+Use `/refresh` to switch to a new committed snapshot and revalidate evidence.
+Omit `--specialist-reads` to use the logical direct implementation. For a full
+version rollback, restore A2C v1.8.1 and its compatible dependency set together. Each response is a JSON line.
 The session does not load cloud credentials or choose a provider on its own.
 Without an explicit factory the command exposes only direct reads with source
 text withheld.

@@ -17,17 +17,18 @@ def conversations(redact):
 def investigate(question, *, identity, config, reads, authorize, redact, evaluate, prices):
     """Use application-registered reads and require authorization and output evaluation."""
     from e2a_orchestration.adaptive.agents import AdaptiveEvidenceAgent
-    from e2a_orchestration.tools.governed_tools import Read
+    from e2a_orchestration.tools.governed_tools import LogicalRead, Read
 
     tools = config.get("tools", {})
-    if any(name not in tools or getattr(tools[name], "material", True) is not False for name in reads):
+    legacy = {name: read for name, read in reads.items() if not isinstance(read, LogicalRead)}
+    if any(name not in tools or getattr(tools[name], "material", True) is not False for name in legacy):
         raise ValueError("adaptive tools must be explicitly registered reads")
     agent = AdaptiveEvidenceAgent(
         identity=identity,
-        config=dict(config, tools={name: tools[name] for name in reads}, scopes={},
+        config=dict(config, tools={name: tools[name] for name in legacy}, scopes={},
                     adaptive_tokens=MAX_TOKENS, adaptive_model_calls=4,
                     adaptive_tool_calls=4, adaptive_seconds=15, adaptive_concurrency=1),
-        reads={name: Read(description, project) for name, (description, project) in reads.items()},
+        reads={name: read if isinstance(read, LogicalRead) else Read(*read) for name, read in reads.items()},
         authorize=authorize, redact=redact, evaluate=evaluate, prices=prices,
     )
     return agent.investigate(question)

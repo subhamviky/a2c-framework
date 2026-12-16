@@ -121,3 +121,38 @@ Compare timings within each paired scenario. These timings include local tests
 and commits, and the replay token counts are transport estimates. Live latency,
 provider pricing, open-ended specification quality and real human effort
 remain unmeasured.
+
+
+## C6 typed engineering capability comparison
+
+These fixtures use E2A v1.15.0, orchestration v0.3.0 and managed providers
+v0.2.5. Run both scenarios with and without `--specialist-reads`. Each run
+creates three disposable Git repository pairs and alternates the standalone
+and conversational paths.
+
+```bash
+PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --pairs 3
+PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --pairs 3 --specialist-reads
+PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --scenario inclusive-boundary --retry --pairs 3
+PYTHONPATH=. python tools/evaluate_conversational_aidlc.py --scenario inclusive-boundary --retry --pairs 3 --specialist-reads
+```
+
+All 24 implementations passed all five checks. All twelve conversation runs
+recovered status from the committed verification record. Each run used one
+workflow invocation and one scripted operator review. Each seeded error
+required exactly one correction. The table includes the standalone arm of
+the direct experiment.
+
+| Fixture | Path | Correct | Model calls | Replay input / output tokens | Governed source reads | Edit-context builds | Median ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Fee edit | Standalone | 3/3 | 2 | 648 / 138 | 0 | 1 | 4680.51 |
+| Fee edit | Conversation, direct | 3/3 | 3 | 486 / 78 | 1 | 1 | 4811.91 |
+| Fee edit | Conversation, specialist | 3/3 | 3 | 486 / 78 | 1 | 1 | 4837.23 |
+| Seeded boundary correction | Standalone | 3/3 | 3 | 1237 / 266 | 0 | 2 | 6322.05 |
+| Seeded boundary correction | Conversation, direct | 3/3 | 4 | 1028 / 192 | 1 | 2 | 6354.24 |
+| Seeded boundary correction | Conversation, specialist | 3/3 | 4 | 1028 / 192 | 1 | 2 | 6733.42 |
+
+The local specialist adds no model request or extra repository read compared
+with direct logical selection. Both modes run the existing reviewed change
+workflow. Timing covers local tests and commits. Replay token counts and local
+timings do not estimate live latency or provider prices.
