@@ -86,6 +86,7 @@ jobs:
         run: |
           python tools/evaluate_conversational_aidlc.py --pairs 1
           python tools/evaluate_conversational_aidlc.py --pairs 1 --retry
+          python tools/evaluate_conversational_aidlc.py --scenario inclusive-boundary --pairs 1 --retry
 
   images:
     # P-4 (v1.1.2): the generated Dockerfiles are built AND started, so a container

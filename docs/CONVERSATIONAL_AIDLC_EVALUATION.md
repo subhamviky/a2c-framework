@@ -60,3 +60,24 @@ This evaluation verifies a narrow, reproducible reference task. It does not
 score open-ended specification quality, multi-turn requirement discovery or
 live-model grounding. A larger paired dataset is needed before generalizing
 performance or changing synthesis behavior.
+
+## Inclusive quantity boundary
+
+A second fixture updates a quantity rule to accept 10 while still rejecting
+9 and accepting 11. A seeded correction first rejects 10. Both paths then
+run the same existing verification and update the function and its acceptance
+test. Add `--scenario inclusive-boundary` to either reproduction command.
+CI also runs the boundary correction once per path.
+
+| Scenario | Mode | Correct and verified | Model calls | Replay input / output tokens | Governed source reads | Edit-context builds | Workflow invocations | Median ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Boundary edit | Standalone | 5/5 | 2 | 694 / 177 | 0 | 1 | 1 | 6521.02 |
+| Boundary edit | Conversation | 5/5 | 4 | 600 / 116 | 1 | 1 | 1 | 5953.80 |
+| Seeded wrong boundary | Standalone | 5/5 | 3 | 1237 / 266 | 0 | 2 | 1 | 8004.24 |
+| Seeded wrong boundary | Conversation | 5/5 | 5 | 1104 / 205 | 1 | 2 | 1 | 8340.47 |
+
+All 20 runs passed all five verification checks. Both paths corrected the
+seeded failure with one retry. The conversation recovered committed status
+on every run. The newer sample includes isolated pytest bytecode caches.
+Compare modes within each paired scenario. These timings do not establish a
+speedup over the older fee measurements.
