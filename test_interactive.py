@@ -62,7 +62,7 @@ def test_adaptive_turn_and_follow_up_with_offline_transport(setup):
             git(root, *identity, "commit", "-m", "change visible evidence")
             refreshed = session.refresh(owner)
             assert not refreshed["retained_context"] and refreshed["changed_evidence_count"] == 1
-        next_call = iter([True, False, False])
+        next_call = iter([True, False])
 
         def respond(messages):
             if next(next_call, False):
@@ -77,7 +77,7 @@ def test_adaptive_turn_and_follow_up_with_offline_transport(setup):
         question = "What does this repository do?" if version == 0 else "What did it verify?"
         result = session.investigate(owner, "session", version, str(version), question, **kwargs)
         assert result.verified and result.text == answer and result.version == version + 1
-        assert len(replay.requests) == 3
+        assert len(replay.requests) == 2
         if version:
             assert ("What does this repository do?" in str(replay.requests)) == (version == 1)
         if version == 2:

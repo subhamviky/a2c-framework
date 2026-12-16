@@ -76,7 +76,7 @@ jobs:
           python -m pytest -q test_interactive.py -rs
       - name: Verify conversational reads with offline Gemini replay
         run: |
-          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.2.3'
+          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.2.4'
           python -m pip check
           python -I -c 'import e2a_orchestration, e2a_managed.offline'
           python -m pytest -q test_interactive.py
