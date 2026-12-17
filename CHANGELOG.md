@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.9.1 · Versioned direct source reads
+
+- Route the interactive session's direct source read through its existing typed capability declaration.
+- Keep direct reads model-free, authorized against the committed snapshot, and redacted.
+- Align interactive and optional scaffold dependencies with E2A v1.16.0 and orchestration v0.3.1.
+
 ## v1.9.0 · Logical engineering capabilities
 
 - Register authorized repository and specification reads behind typed E2A capability contracts.

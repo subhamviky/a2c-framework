@@ -9,9 +9,9 @@ from pathlib import Path
 import re
 import subprocess
 
-from e2a import (BaseAgent, CapabilityReadTool, CapabilityRegistry, CapabilitySpec, ConversationMessage,
-                 ImplementationBinding, InMemoryConversationStore, IntentRouter, LocalAgentDelegate,
-                 LocalAgentExecutor, RouteBinding, RouteDecision, ToolDenied)
+from e2a import (BaseAgent, CapabilityReadTool, CapabilityRegistry, CapabilityRoute, CapabilitySpec,
+                 ConversationMessage, ImplementationBinding, InMemoryConversationStore, IntentRouter,
+                 LocalAgentDelegate, LocalAgentExecutor, RequestContext, RouteDecision, ToolDenied)
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -150,14 +150,13 @@ class RepositorySourceSpecialist(BaseAgent):
         return None
 
 
-def _repository_read(snapshot, identity, authorize, specialist, *, capability_name="read_source"):
-    from e2a_orchestration.tools.governed_tools import LogicalRead
-
+def _repository_capability(snapshot, identity, authorize, specialist, *, capability_name="read_source",
+                           redact=None):
     reader = SourceRead(snapshot)
 
     async def direct(args, ctx):
         result = await reader.execute(args.model_dump(), {}, ctx)
-        return {"text": result["body"]}
+        return {"text": result["body"] if redact is None else redact(result["body"])}
 
     def binding(name, handler, priority, *, kind="service"):
         return ImplementationBinding(f"engineering.{name}", 1, (1,), kind, "local", "read", priority,
@@ -180,9 +179,15 @@ def _repository_read(snapshot, identity, authorize, specialist, *, capability_na
             config={"tools": {"snapshot_source": tool}}, granted_tools={"snapshot_source"},
         )
         candidates.append(binding("source_specialist", delegate, 0, kind="agent"))
-    capability = spec(capability_name, tuple(candidates))
+    return spec(capability_name, tuple(candidates))
+
+
+def _repository_read(snapshot, identity, authorize, specialist, *, capability_name="read_source"):
+    from e2a_orchestration.tools.governed_tools import LogicalRead
+
+    capability = _repository_capability(snapshot, identity, authorize, specialist, capability_name=capability_name)
     return LogicalRead(CapabilityRegistry([capability]), capability.capability_id, capability.version,
-                       frozenset(candidate.implementation_id for candidate in candidates),
+                       frozenset(candidate.implementation_id for candidate in capability.implementations),
                        lambda body: body["text"])
 
 
@@ -202,11 +207,6 @@ class EngineeringSession:
         self._history = {}
         self._next_draft_version = {}
         self.store = InMemoryConversationStore(retention_seconds=retention_seconds, redact=redact)
-        self.router = IntentRouter({
-            "read_source": RouteBinding("direct", "read", {"path": str},
-                                        lambda who, args: self._allowed(who, args["path"]),
-                                        lambda who, args: self.redact(self.snapshot.read(args["path"]))),
-        }, lambda _: None)
 
     def _allowed(self, who, path):
         return (who == self.owner and path in self.snapshot.allowed_files
@@ -246,8 +246,28 @@ class EngineeringSession:
 
     def read(self, who, path):
         with self._lock:
-            return self.router.dispatch(RouteDecision("read_source", {"path": path}, "direct"), who,
-                                        allowed={"read_source"})
+            if type(path) is not str:
+                raise ValueError("Expected a source path")
+            if who != self.owner:
+                raise PermissionError("Repository evidence unavailable")
+            capability = _repository_capability(
+                self.snapshot, who, lambda identity, args: self._allowed(identity, args.query),
+                False, redact=self.redact,
+            )
+            capability_id, version = capability.capability_id, capability.version
+            router = IntentRouter({capability_id: CapabilityRoute(version)}, lambda _: None,
+                                  capabilities=CapabilityRegistry([capability]))
+            result = router.dispatch(
+                RouteDecision(capability_id, {"query": path}, "direct", capability_version=version),
+                who, allowed={capability_id}, ctx=RequestContext.begin(tenant_id=who.tenant_id),
+                granted_implementations={"engineering.direct_source"},
+            )
+            if result["status"] == "COMPLETED":
+                return result["body"]["text"]
+            if result["status"] == "FAILED":
+                self.snapshot.validate()
+                raise ValueError("Unable to read source within the session limits")
+            raise PermissionError("Repository evidence unavailable")
 
     def specification(self, who, path):
         with self._lock:
