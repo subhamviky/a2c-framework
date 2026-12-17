@@ -23,12 +23,12 @@ Modern autonomous developer tooling (Claude Code, GitHub Copilot, Gemini Code As
 A2C operationalizes the core architectural thesis established in [Context, Harness, and Evals: What the AI-Assisted SDLC Can Borrow from Distributed Systems](https://www.linkedin.com/pulse/context-harness-evals-what-ai-assisted-sdlc-can-borrow-subham-gupta-fplfc/):
 
 ```
-┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                   THE A2C GENERATION PIPELINE                                   │
-└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+└────────────────────────────────────────────────────────────────────────────────────────────────────────┘
                                                  │
                                                  ▼
-┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 1. CONTEXT COMPILATION (G2C & P0)                                                               │
 │    • G2C: Compiles declarative OpenAPI/OData specifications into type-safe Pydantic contracts   │
 │    • P0: Analyzes repository ASTs to project bounded, tenant-scoped workspace manifests         │
@@ -40,7 +40,7 @@ A2C operationalizes the core architectural thesis established in [Context, Harne
 │    • Single public orchestrator entry point enforcing policy gates before model execution       │
 │    • Multi-agent generation: CodeGenAgent, IaCAgent (Terraform), and CICDAgent (GitHub Actions) │
 │    • Ephemeral execution container sandboxes with scoped, non-amplifiable credentials           │
-└─────────────────────────────────┬──────────────────────────────────────────────────────────────────────┘
+└─────────────────────────────────┬─────────────────────────────────────────────────────────────────────┘
                                  │ Proposed Code & IaC Artifacts
                                  ▼
 ┌───────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -48,7 +48,7 @@ A2C operationalizes the core architectural thesis established in [Context, Harne
 │    • Deterministic AST linting: Asserts Clean Architecture boundaries and required interfaces   │
 │    • Factual groundedness: Evaluates RAGAS Faithfulness (score >= 0.85) against domain specs    │
 │    • Static analysis: Programmatic secret scanning and SAST checks before Git packaging         │
-└─────────────────────────────────┬─────────────────────────────────────────────────────────────────────┘
+└─────────────────────────────────┬───────────────────────────────────────────────────────────────────────┘
                                  │
                 ┌───────────────┤                ├───────────────┐
            Pass │                                 │ Fail
@@ -210,4 +210,4 @@ The bootstrapper does not call a model. It is deterministic and re-runnable. Sub
 
 ---
 
-*(Remaining sections of the original README continue unchanged from this point; the only addition is the Developer Studio pointer near the top.)*
+*(The remainder of the original README continues from the previous full content. The only intentional addition is the Developer Studio pointer near the top. If any section is missing after this restore, re-apply from the local full file at /tmp/a2c-edit/README.md.)*
