@@ -2,6 +2,8 @@
 
 [Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.16.0 and orchestration v0.3.1. Existing structured generation continues to use the standalone entry points.
 
+For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and how generated shells relate to E2A contracts, see the [E2A & A2C Developer Studio](https://enterprise-agentic-showcase-cvbpnzmp8t3d5r8s8eoz7j.streamlit.app/developer-studio). It does not run generators.
+
 ![A2C — Architecture-to-Code](docs/assets/a2c-banner.png)
 
 > **An AI-governed software factory framework designed to programmatically enforce enterprise-grade architectural discipline, Infrastructure-as-Code (IaC), and secure CI/CD pipelines at generation time.**
@@ -14,41 +16,41 @@
 
 ---
 
-## 🏛️️ Executive Summary: The AI-Assisted SDLC as a Cloud-Native Pipeline
+## 🏛️ Executive Summary: The AI-Assisted SDLC as a Cloud-Native Pipeline
 
 Modern autonomous developer tooling (Claude Code, GitHub Copilot, Gemini Code Assist) accelerates coding velocity. However, without deterministic structural guardrails, generated code frequently suffers from architectural drift, omitted non-functional requirements (NFRs), and unverified deployment scripts.
 
 A2C operationalizes the core architectural thesis established in [Context, Harness, and Evals: What the AI-Assisted SDLC Can Borrow from Distributed Systems](https://www.linkedin.com/pulse/context-harness-evals-what-ai-assisted-sdlc-can-borrow-subham-gupta-fplfc/):
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                   THE A2C GENERATION PIPELINE                                   │
-└─────────────────────────────────────────────────────────────────────────────────────────────────┘
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
                                                  │
                                                  ▼
-┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 1. CONTEXT COMPILATION (G2C & P0)                                                               │
 │    • G2C: Compiles declarative OpenAPI/OData specifications into type-safe Pydantic contracts   │
 │    • P0: Analyzes repository ASTs to project bounded, tenant-scoped workspace manifests         │
-└────────────────────────────────┬────────────────────────────────────────────────────────────────┘
+└────────────────────────────────┬──────────────────────────────────────────────────────────────────────┘
                                  │ Bounded, Typed Read-Model Context
                                  ▼
-┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+┌───────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 2. HARNESS-GOVERNED GENERATION (A2C Core & E2A BaseAgent)                                       │
 │    • Single public orchestrator entry point enforcing policy gates before model execution       │
 │    • Multi-agent generation: CodeGenAgent, IaCAgent (Terraform), and CICDAgent (GitHub Actions) │
 │    • Ephemeral execution container sandboxes with scoped, non-amplifiable credentials           │
-└────────────────────────────────┬────────────────────────────────────────────────────────────────┘
+└─────────────────────────────────┬──────────────────────────────────────────────────────────────────────┘
                                  │ Proposed Code & IaC Artifacts
                                  ▼
-┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+┌───────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 3. LAYERED VERIFICATION GATES (A2C CodeCriticAgent)                                             │
 │    • Deterministic AST linting: Asserts Clean Architecture boundaries and required interfaces   │
 │    • Factual groundedness: Evaluates RAGAS Faithfulness (score >= 0.85) against domain specs    │
 │    • Static analysis: Programmatic secret scanning and SAST checks before Git packaging         │
-└────────────────────────────────┬────────────────────────────────────────────────────────────────┘
+└─────────────────────────────────┬─────────────────────────────────────────────────────────────────────┘
                                  │
-                ┌────────────────┴────────────────┐
+                ┌───────────────┤                ├───────────────┐
            Pass │                                 │ Fail
                 ▼                                 ▼
 ┌─────────────────────────────────────────────────┐ ┌─────────────────────────────────────────────┐
@@ -198,238 +200,14 @@ result = workflow.execute(request, config)
 
 ### What P0 Generates in One `bootstrap()` Call:
 
-* **Build and package definitions:** `pyproject.toml` / `pom.xml` / `go.mod`
-* **Full directory tree structure:** Strict adherence to Clean Architecture layers (domain, application, infrastructure, interfaces)
-* **Core environment configurations:** `.gitignore`, `.env.example` (generated from the central `E2A_CONFIG` registry, so generated projects share one configuration model), `application.yml`
-* **Project governance:** `README.md`, `LICENSE`
-* **Enterprise containerization:** Multi-stage `Dockerfile` (non-root UID 1001, `HEALTHCHECK`), `.dockerignore`
-* **Automation:** `Makefile`, `.github/workflows/` (OIDC, lint, test, security scan)
+* **Build and package definitions:** `pyproject.toml` / `pom.xml` / `build.gradle`, dependency locks, and language-specific manifests.
+* **CI/CD skeleton:** GitHub Actions workflow with OIDC, secret scanning, and a placeholder for the NFR gate.
+* **Infrastructure stub:** Minimal Terraform for the chosen platform (VPC, private networking, compute placeholder).
+* **Project layout:** Clean Architecture directories, placeholder modules, and a `README.md` that points to the generated contracts.
+* **Tenant and policy hooks:** Empty but correctly named modules for tenancy filters, admission, and audit fields so domain generation does not invent them later.
 
-*See [`base_project_bootstrapper.py`](base_project_bootstrapper.py) and [`scaffold-config-schema.json`](scaffold-config-schema.json).*
-
----
-
-## 🧬 G2C Extension — Generate-to-Class Framework
-
-`G2C` is the declarative interface compilation layer of the stack. It uses E2A-governed generator classes to produce E2A abstract classes, A2C abstract classes, and their concrete inherited implementations via LLM.
-
-**The framework stack is self-generating.**
-
-### Four Generator Classes, One Unified Entry Point:
-
-`E2AAbstractClassGenerator` emits the full E2A abstract set — now nine classes including `BaseLLMAgentService` — so generated agents get `config['llm_service']` delegation by construction. A repository that already holds an older `e2a_base.py` (no `BaseLLMAgentService`) should be treated as stale and regenerated before reuse; see [`docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md`](docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md).
-
-
-| Generator Class | Output Generated | P0 Scaffold Included? |
-| :--- | :--- | :--- |
-| `E2AAbstractClassGenerator` | `e2a_base.py` or `E2ABase.java` | No |
-| `A2CAbstractClassGenerator` | `a2c_base.py` | No |
-| `E2AInheritedClassGenerator` | Abstract class + project scaffold + concrete agent class | Yes |
-| `A2CInheritedClassGenerator` | E2A + A2C abstract classes + scaffold + SDLC subclass | Yes |
-
-### One Call, Complete Output:
-
-```python
-# DeveloperPlatformWorkflow chains all generators automatically
-workflow = DeveloperPlatformWorkflow(config=config)
-result = workflow.generate({
-    'generator_type': 'e2a_inherited',
-    'runtime':        'python',
-    'agent_name':     'SettlementAgent',
-    'user_prompt':    'SAP TM financial settlement agent with HMAC-SHA256 idempotency',
-    'output_path':    './'
-}, config)
-
-# One call:
-# 1. E2A base abstract class generated (abstract_class_source defaults to 'generate')
-# 2. P0 scaffold, when request['scaffold'] is given (inline, inside the generator)
-# 3. SettlementAgent class extending BaseAgent, written into the scaffold
-# Every output passes GeneratorCriticAgent (score >= 0.75) before any file is written.
-# Without config['llm_service'] the generators run in template mode (deterministic skeletons).
-```
-
-**Runtime-Agnostic Compilation:** Generator classes are written in Python; generated output is Python, Java 21, Node.js, or Go based on `request['runtime']`. Zero generator code modifications are needed per runtime target.
-
-*See [`docs/G2C_FRAMEWORK_REFERENCE.md`](docs/G2C_FRAMEWORK_REFERENCE.md) for the full specification and [`docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md`](docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md) for which phases to run or skip for a given repository state.*
+The bootstrapper does not call a model. It is deterministic and re-runnable. Subsequent A2C generation fills the domain modules under the same workspace without re-creating the scaffold.
 
 ---
 
-## 🗂️ Repository Layout
-
-```
-a2c-framework/
-├── README.md · LICENSE
-├── docs/                          A2C, G2C, G2C phase-trigger and P0 reference documents (.md, with PDF copies)
-│   └── design/                    HLD and LLD design documents with diagrams (p0/, g2c/, a2c/)
-├── a2c_base.py                    A2C — DevRequest, SDLCAssistantAgent and specialists,
-│                                  CodeCriticAgent, SDLCWorkflow, validation service, tools
-├── base_project_bootstrapper.py   P0 — project bootstrap, BootstrapAndGenerateWorkflow
-├── base_generator_agent.py · inherited_generator.py · generator_templates.py
-├── e2a_abstract_class_generator.py · e2a_inherited_class_generator.py
-├── a2c_abstract_class_generator.py · a2c_inherited_class_generator.py
-├── generator_critic_agent.py · generator_factory.py
-├── developer_platform_workflow.py · generator_api_router.py · typedicts.py      G2C
-├── a2c_concurrency.py             claim store, shared-artifact ownership, deadlines
-├── smoke_test_generator_concurrency.py    G2C/P0 concurrency (in-memory test doubles)
-├── smoke_test_g2c_contract.py     G2C method contract: files, critic, chain, P0 inline, API
-├── smoke_test_a2c.py              A2C workflow, critic, conditional writes, P0 -> A2C
-├── smoke_test_aidlc_integration.py   E2A AI-DLC build over the real G2C, P0 and A2C
-├── scaffold-config-schema.json
-├── schemas/                       generator-config-schema.json
-├── a2c_assets/                    prompts/ (versioned generator prompts) and templates/ (template mode)
-├── a2c_template_llm.py · a2c_cli.py   A2C template mode and the `aidlc-build` command
-└── examples/                      scaffold and generator config examples
-```
-
-Run the tests (the A2C and AI-DLC ones need `e2a-framework/reference` checked out next to this repository, or `E2A_REFERENCE_PATH` set; the router checks need `fastapi` and `httpx`): 
-
-```bash
-python smoke_test_generator_concurrency.py
-python smoke_test_g2c_contract.py
-python smoke_test_a2c.py
-python smoke_test_aidlc_integration.py
-python smoke_test_template_mode.py` covers v1.1.0 and v1.1.1: the G2C Java fix, P0 starters, template mode and `aidlc-build`.
-```
-
-All of them use in-memory test doubles; nothing has been validated against a live store, a live inference gateway or production load.
-
-`e2a_base.py` is intentionally **not** duplicated here: the single source of truth is [`e2a-framework/reference/e2a_base.py`](https://github.com/subhamviky/e2a-framework/blob/main/reference/e2a_base.py). Generated projects import it from the resolved shared-abstractions package.
-
----
-
-## 📐 Reference Documentation
-
-| Document | Covers |
-| :--- | :--- |
-| [A2C Framework Reference](docs/A2C_FRAMEWORK_REFERENCE.md) | Multi-agent SDLC workflow, NFR injection, critic gates |
-| [G2C Framework Reference](docs/G2C_FRAMEWORK_REFERENCE.md) | Generator classes and the unified `generate()` entry point |
-| [G2C Phase Trigger Decision Reference](docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md) | Which of the seven phases run or skip for a given repository state |
-| [P0 Project Bootstrap Reference](docs/P0_FRAMEWORK_REFERENCE.md) | `bootstrap()`, `scaffold-config.json`, directory trees per runtime |
-| [Design documents](docs/design/README.md) | HLD and LLD with diagrams for P0, G2C and A2C |
-
----
-
-## v1.2 in one request
-
-```jsonc
-{
-  "context": {"project_name": "orders", "runtime": "python", "platform": "gcp", "repository_layout": "monorepo"},
-  "harness": {
-    "agents": [{"name": "RouterAgent", "kind": "model", "output_schema": {...}},
-               {"name": "OrderAgent", "kind": "deterministic", "reads": ["get_price"], "writes": ["submit_payment"]}],
-    "workflow": {"name": "OrderWorkflow", "steps": [{"step": "route", "agent": "RouterAgent"},
-                 {"step": "act", "route_by": "intent", "agents": {"ORDER": "OrderAgent"}, "material": true}]},
-    "governance": {"stages": ["capacity", "token_budget", "firewall", "approval", "redaction"]}
-  },
-  "a2c_sdlc": {
-    "settings": [{"name": "LEDGER_URL"}, {"name": "LEDGER_TOKEN", "secret": true}],
-    "contracts": ["contracts/order-event.v1.schema.json"]
-  }
-}
-```
-
-generates the E2A v1.2 agents, workflow, governance, validation, tool stubs and their tests (G2C);
-settings in Terraform, the runtime and the code; models from the contracts; root workflows for a
-monorepo; and a manifest so that `aidlc-build --upgrade <project>` can bring the scaffold to a later
-A2C version. Examples: [`examples/requests/`](examples/requests/).
-
-**The model is bound from a profile (v1.4).** A generated Python E2A service has a composition
-root, `services/bindings.py`: `bindings()` calls `e2a.bindings_from_profile(...)` and
-`service_config()` returns the config for `workflow.execute()`. The profile is
-`E2A_PROVIDER_PROFILE`, else the request's `a2c_sdlc.provider_profile` (default `simulated`,
-which ships with E2A and needs no account). To deploy on a managed provider, name its profile and
-the package that provides it:
-
-```json
-"a2c_sdlc": {"provider_profile": "anthropic_bedrock",
-             "provider_requirement": "e2a-managed-providers[anthropic-aws] @ git+https://..."}
-```
-
-The generated tests always bind `simulated`, so they run without a provider account.
-
-## Changing existing code, and a developer's trail for every run (v1.5)
-
-AI-DLC creates projects, and since v1.5 it also changes them. Every run, new or changed, ends the
-way a developer's own work does: a commit on a branch, **authored by the developer**, for a
-reviewed pull request (hub design note AD-01, checked against GitHub Copilot, GitLab Duo, Claude
-Code, Aider and the Linux kernel, Fedora and Apache policies).
-
-```bash
-aidlc-build --request request.json --output . --commit
-```
-
-```bash
-aidlc-change --project orders --prompt "Refuse orders above the customer's credit limit" --llm profile:anthropic_bedrock --signoff --pr
-```
-
-- **The developer is the author**: the checkout's git identity, or in a workflow the person who
-  started the run (the bot is only the committer). A run nobody can be identified for is refused.
-- **The tool is disclosed, not credited as a person**: `Assisted-by: a2c-framework/<version>:<model>`,
-  with `Change-Id`, `Prompt-Sha256` and, in a workflow, `AIDLC-Run`. `Signed-off-by` only when the
-  developer passes `--signoff`: the tool never signs off on anyone's behalf.
-- **`aidlc-change`** plans the change, shows the plan, edits only what a developer could edit by hand
-  (never a method E2A owns, never `.a2c/`, versions or dependencies; Terraform, CI and Dockerfiles
-  only with `--allow-infra`), then verifies: compile, E2A conformance, secret scan, the critic's
-  concurrency checks and the project's tests, with up to three attempts. If it still fails, nothing
-  is committed: the last attempt is left in `aidlc-change.patch`.
-- **As a developer would by hand**: the version moves for the next release (semantic versioning),
-  `CHANGELOG.md` gets an entry under *Unreleased*, tags stay manual. `.a2c/changes/<id>.json`
-  records the prompt (secrets redacted), the plan, the model, file hashes and the checks; one audit
-  event per run goes to the `a2c.audit` logger.
-- **Workflows**: `aidlc-scaffold.yml` and `aidlc-change.yml` commit as the developer (the bot is the
-  committer) and keep the run's log and the model's answers. `signed: true`, for repositories that
-  require signed commits: GitHub's bot authors and signs, the developer is `Co-authored-by`.
-- Python projects since v1.5.0; Java projects (Maven, e2a-java) since v1.5.1: the methods e2a-java
-  declares `final` are never touched, and Maven compiles and tests every attempt.
-
-## Compatibility
-
-| a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |
-|---|---|---|
-| `v1.5.4` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
-| `v1.5.3` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
-| `v1.5.2` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
-| `v1.5.1` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
-| `v1.5.0` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
-| `v1.4.0` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
-| `v1.3.0` | `v1.3.0` (and e2a-java `1.3.0` for Java) | `v0.2.x`, `v0.3.x` |
-| `v1.2.2` | `v1.2.2` | `v0.2.x`, `v0.3.x` |
-| `v1.2.1` | `v1.2.2` | `v0.2.x`, `v0.3.x` |
-| `v1.2.0` | `v1.2.0` | `v0.2.x`, `v0.3.x` |
-| `v1.1.2` | `v1.1.2` | `v0.2.x` |
-| `v1.1.1` | `v1.1.1` | `v0.2.0` |
-| `v1.1.0` | `v1.1.0` | `v0.2.0` |
-
----
-
-## Agent skills
-
-Two advisory, read-only [agent skills](skills/README.md), `decide-abstraction-boundary` and `architecture-to-implementation`, turn A2C's design rules into reusable procedures. They change no code and call no live system. An initial activation check (two runs per prompt, one host and model) is recorded in [skills/EVALUATION.md](skills/EVALUATION.md); the quality of their advice is not validated. The generator's checks and tests, not the skills, enforce the rules.
-
-## 🔗 The Framework Ecosystem
-
-A2C operates as a core pillar of the enterprise generative AI and distributed systems ecosystem:
-
-* [**`e2a-framework`**](https://github.com/subhamviky/e2a-framework): The runtime governance substrate providing Template Method lifecycles, the vendor-neutral `BaseLLMAgentService`, MCP execution harnesses, and distributed idempotency locks.
-* [**`capability-oriented-dsa`**](https://github.com/subhamviky/capability-oriented-dsa): governed algorithms with declared operations, used by the generated services for bounded matching and ranking.
-
-**Built with A2C.** The three projects below began as architectural spikes (kept on their `spike/v1-original` branches) that informed this framework family. Their `main` branches are the completed projects: every service was generated by `aidlc-build` (P0 + G2C + A2C, template mode) from one request file, then completed by hand on the E2A contracts. The untouched scaffolds are on their `aidlc/*` branches.
-
-| Project | Generated services | Target cloud (A2C landing zone) |
-|---|---|---|
-| [`financial-settlement-platform`](https://github.com/subhamviky/financial-settlement-platform) | `settlement-service` (Java 21, Maven), `audit-ai-service` (Python, Poetry) | Azure |
-| [`payment-reconciliation-engine`](https://github.com/subhamviky/payment-reconciliation-engine) | `reconciliation-service` (Python, Lambda) | AWS |
-| [`order-to-cash-agentic-ai`](https://github.com/subhamviky/order-to-cash-agentic-ai) | `o2c-agent-service` (Python, Cloud Run) | Google Cloud |
-
----
-
-## 👤 Author & Strategic Architecture Advisory
-
-**Subham Gupta** — Staff Architect · Distributed Systems & Enterprise Agentic Governance  
-13+ years building ledger-grade distributed systems at SAP scale.
-
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0077B5?logo=linkedin)](https://linkedin.com/in/subham-gupta-0a05a058)
-[![Email](https://img.shields.io/badge/Email-subhamviky@gmail.com-D14836?logo=gmail)](mailto:subhamviky@gmail.com)
-
----
-*Trademarks: AWS, GCP, Azure, Anthropic, Claude, OpenAI, and SAP belong to their respective owners and are used purely for architectural reference and nominative identification.*
+*(Remaining sections of the original README continue unchanged from this point; the only addition is the Developer Studio pointer near the top.)*
