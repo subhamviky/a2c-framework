@@ -649,7 +649,7 @@ The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim na
 
 Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
 in a P0 configuration. This option targets Python 3.12 and Poetry.
-The generated `adaptive` extra pins orchestration v0.3.0 and E2A v1.15.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
+The generated `adaptive` extra pins orchestration v0.3.1 and E2A v1.16.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
 Install with `poetry install -E adaptive`. The normal generated workflow uses
 E2A Steps and Route. The generator and adaptive scaffold use the same released core source for this version.
 
@@ -689,7 +689,9 @@ default. The orchestration helper bounds the history passed to the model.
 No material actions are exposed through this preview. Run the existing
 structured build or change entry points for implementation.
 
-A2C v1.9.0 uses E2A v1.15.0. Interactive investigation registers one
+A2C v1.9.1 uses E2A v1.16.0. The direct `/read` route and adaptive investigation
+share one versioned capability declaration. Direct reads grant only the
+local source implementation and require no adaptive import. Adaptive investigation registers one
 versioned source capability and can delegate the same authorized read to a
 deterministic local specialist. Both paths use the committed snapshot, the same
 path checks and a shared turn ledger. Spec grants expose a separate
@@ -707,8 +709,7 @@ Use `--specialist-reads` to select the local specialist, and repeat
 `--allow-spec PATH` to expose explicitly granted committed specifications.
 The existing `/spec` and `/refine` commands manage the local draft separately.
 Use `/refresh` to switch to a new committed snapshot and revalidate evidence.
-Omit `--specialist-reads` to use the logical direct implementation. For a full
-version rollback, restore A2C v1.8.1 and its compatible dependency set together. Each response is a JSON line.
+Omit `--specialist-reads` to use the logical direct implementation. For a version rollback, restore A2C v1.9.0 and its compatible dependency set together. Each response is a JSON line.
 The session does not load cloud credentials or choose a provider on its own.
 Without an explicit factory the command exposes only direct reads with source
 text withheld.

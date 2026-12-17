@@ -45,6 +45,15 @@ def test_read_routes_without_model_and_refuses_ungranted_paths(setup):
         session.read(owner, "README.md")
 
 
+def test_direct_read_redacts_without_adaptive_runtime(setup, monkeypatch):
+    import sys
+
+    _, owner, session = setup
+    monkeypatch.setitem(sys.modules, "e2a_orchestration", None)
+    session.redact = lambda text: text.replace("receipts", "[redacted]")
+    assert "verifies [redacted]" in session.read(owner, "README.md")
+
+
 @pytest.mark.parametrize("specialist", [False, True])
 def test_adaptive_turn_and_follow_up_with_offline_transport(setup, specialist):
     pytest.importorskip("e2a_orchestration")
