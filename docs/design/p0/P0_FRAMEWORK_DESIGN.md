@@ -13,6 +13,10 @@
 | Date | 13 November 2026 (v1.2.1; v1.2.0 the same day; baseline 7 November 2026) |
 | Status | Aligned to A2C v1.2.1 and its smoke tests (includes the v1.1.2 fixes, wave C notes C-02 and C-04, and wave D note D-01) |
 
+## Current implementation and release context
+
+P0 remains the bootstrap capability in A2C v1.9.1. The standalone bootstrap path can create the project workspace from a declarative request. The optional A2C engineering-session host can inspect a repository and prepare an engineering request. A bootstrap operation still uses the existing scaffold boundary, with output paths selected by trusted application configuration. See the [P0 reference](../../P0_FRAMEWORK_REFERENCE.md) and [bootstrap implementation](../../../base_project_bootstrapper.py). The following sections retain the baseline detail for the bootstrap design.
+
 ## 1. Introduction
 
 ### 1.1 Purpose
