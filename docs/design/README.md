@@ -11,3 +11,17 @@ Detailed HLD and LLD documents for the frameworks in this repository. Each folde
 The family-level document that ties these together with E2A and AI-DLC is in the `e2a-framework` repository under `docs/design/system/`.
 
 The Python files remain the reference for line-level detail.
+
+## Current developer consumption
+
+The P0, G2C and A2C HLD/LLD documents retain their original version baselines.
+For current interactive and standalone behavior, use the
+[framework reference](../A2C_FRAMEWORK_REFERENCE.md) and the
+[released host manifest](https://github.com/subhamviky/a2c-framework/blob/v1.9.1/pyproject.toml).
+
+P0 lays out the project and manifest, G2C generates inherited classes and
+contracts, and A2C generates SDLC artifacts for review. AI-DLC coordinates
+these steps and verifies the resulting project. Interactive investigation
+uses authorized snapshot reads through the same host. A reviewed material
+change delegates to the existing change command. Repository state, exact
+specification and workflow evidence remain authoritative across turns.

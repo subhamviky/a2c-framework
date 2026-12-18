@@ -246,7 +246,7 @@ Policy checks that depend on configuration at run time (for example the `approve
 
 ### 3.7 Reference Implementation (`a2c_base.py`)
 
-`a2c_base.py` in the `a2c-framework` repository implements this document on top of E2A, installed as the `e2a-framework` package (`v1.2.0`; `a2c_base.py` imports through its `e2a_base` compatibility module). The classes:
+`a2c_base.py` in the `a2c-framework` repository implements this document on top of E2A, installed as the `e2a-framework` package (the original design used `v1.2.0`; the v1.9.1 host pins core `v1.16.0` in `pyproject.toml`). The classes:
 
 | Class | Role |
 |:---|:---|
@@ -446,19 +446,19 @@ A2C is applicable to any project that needs enterprise-grade generated code. The
 | Domain | DevRequest | Generated Artifacts | Mandatory NFRs Injected |
 |:---|:---|:---|:---|
 | SAP TM Settlement Engine | FastAPI Microservice, AWS, Python, context: SAP OData integration, high-volume freight orders | Settlement orchestrator, ledger service, audit-AI service, Terraform ECS, GitHub Actions with RAGAS gate | Idempotency (DynamoDB conditional write), double-entry ledger invariant, saga compensation, RAGAS CI/CD gate, FinOps routing |
-| Order-to-Cash Agentic AI | LangGraph Agent, AWS, Python, context: 5-agent orchestration, hybrid RAG, MCP tools | `BaseAgent` subclasses, `BaseRAGPipeline`, `BaseToolService`, Terraform OpenSearch, GitHub Actions with OIDC | All E2A NFRs enforced: idempotency, circuit breakers, groundedness SLO, governance approval, latency SLO |
+| Order-to-Cash Agentic AI | LangGraph Agent, AWS, Python, context: 5-agent orchestration, hybrid RAG, MCP tools | `BaseAgent` subclasses, `BaseRAGPipeline`, `BaseToolService`, Terraform OpenSearch, GitHub Actions with OIDC | Scaffold includes reference hooks and tests. Validate idempotency, resilience, grounding and policy for the actual service. |
 | Payment Reconciliation Engine | Spring Boot Microservice, AWS, Java, context: reconcile payments vs ledger, fraud detection | Spring Boot service layers, @Idempotent AOP, Kafka consumer, Terraform EKS, GitHub Actions | @Idempotent annotation, double-entry invariant, Kafka DLQ, structured logging, circuit breaker per downstream |
 | Developer Platform Itself | A2C Platform, Any Cloud, Python, context: generate enterprise-grade code from requirements | `SDLCAssistantAgent`, `CodeCriticAgent`, `IaCAgent`, `CICDAgent`, `CodeGenTool`, LangGraph `SDLCWorkflow` | All above: A2C is its own reference implementation |
 
 ## 7. A2C Tool Services
 
-Each code generation capability is a `BaseToolService` subclass. This ensures idempotency, latency SLO, governance approval, and structured logging are enforced for every file write and validation call — not just the LLM calls.
+Generation tools use the E2A tool lifecycle. The workflow and configured storage bind idempotency and conditional writes. Approval and latency objectives depend on operation policy and deployment configuration.
 
 **CodeGenTool — writes generated code to disk / repository**
 
 ```python
 # BaseToolService subclass: write generated code files
-# Idempotency: same project_name + file_path = overwrite (idempotency=True)
+# Idempotency: same project_name + file_path identifies the operation. The writer checks the expected version.
 class CodeGenTool(BaseToolService):
     tool_name = 'code_gen'
 
@@ -490,7 +490,7 @@ class IaCGenTool(BaseToolService):
 
 | Tool | Operation | Idempotency Contract | Validation Rule |
 |:---|:---|:---|:---|
-| `CodeGenTool` | WRITE | project_name + file_path as idempotency key. Same key = overwrite (expected). Different key = new file. | file_path, content, project_name required |
+| `CodeGenTool` | WRITE | project_name + file_path as idempotency key. Identical content can be reused. A competing change returns a conflict. Different key = new file. | file_path, content, project_name required |
 | `IaCGenTool` | WRITE | project_name + resource_type as idempotency key. Prevents duplicate Terraform resource generation. | terraform_hcl > 100 chars; valid HCL syntax |
 | `CICDGenTool` | WRITE | project_name + workflow_name as idempotency key. Same workflow = overwrite. | workflow_yaml contains OIDC auth, build, deploy stages |
 | `TerraformValidateTool` | READ | No idempotency (`tool.idempotency = False`). Read-only validation call. | HCL syntax validation via `terraform validate` |
