@@ -13,6 +13,10 @@
 | Date | 21 November 2026 (v1.6.0, Section 8.5; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
 | Status | Aligned to A2C v1.6.0 and its smoke tests (wave C, design note C-01; wave D, design note D-01; hub note EV-01 for the critic) |
 
+## Current implementation and release context
+
+G2C owns class and agent-layer generation within A2C v1.9.1. The optional conversational entry point prepares scoped evidence and a draft. Approved generation uses the existing generator and workflow entry points, with generated requirements and provenance checked in the normal pipeline. See the [G2C reference](../../G2C_FRAMEWORK_REFERENCE.md) and [phase trigger reference](../../G2C_PHASE_TRIGGER_DECISION_REFERENCE.md) for current generation choices. The original class and critic sections retain their stated release context.
+
 ## 1. Introduction
 
 ### 1.1 Purpose

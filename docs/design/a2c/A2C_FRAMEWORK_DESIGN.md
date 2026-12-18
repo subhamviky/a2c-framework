@@ -13,6 +13,12 @@
 | Date | 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
 | Status | Aligned to A2C v1.6.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
 
+## Current implementation and release context
+
+A2C v1.9.1 retains standalone generation and change commands. The optional aidlc-session entry point uses EngineeringSession and RepositorySnapshot for scoped reads, versioned SpecificationDraft objects and read-only change status. An engineer reviews and submits the approved request through the separate change command. The interactive extra pins orchestration v0.3.1. The E2A and adapter source pin is v1.16.0. Check the [package manifest](../../../pyproject.toml) for the exact dependency set and the [current framework reference](../../A2C_FRAMEWORK_REFERENCE.md) for supported entry points.
+
+Scope grants to the repository and the requested operation. A draft is a review artifact. Execution authority and verification are established in the existing change path using source versions and explicit approval where required. The baseline sections below describe the generation core at their stated release.
+
 ## 1. Introduction
 
 ### 1.1 Purpose
