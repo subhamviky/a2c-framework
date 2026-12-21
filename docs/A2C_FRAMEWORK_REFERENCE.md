@@ -646,6 +646,8 @@ Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a re
 | critic_concurrency | the A2C critic's rules match a changed Python file |
 | tests | only with `--test-command`; otherwise reported as not run |
 
+An `aidlc-build --upgrade` or `aidlc-change` pull request writes `.a2c/` records (the manifest, `.a2c/changes/<id>.json`), so it needs `--allow-regeneration`: in CI, a maintainer's label confirming the records come from that run. The gate cannot tell a genuine record from a hand-written one; that is the maintainer's check.
+
 The baseline's conformance runs in a temporary `git worktree` of the merge base, removed afterwards. The checks after paths are `a2c_change.verify()`, unchanged except that its conformance comparison now ignores line numbers (the same fix applies to `aidlc-change`).
 
 ## Related Documents and Diagrams

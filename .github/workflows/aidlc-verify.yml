@@ -29,7 +29,7 @@ on:
       a2c_ref: {description: "a2c-framework tag or commit", required: true, type: string}
       base: {description: "the branch the pull request merges into (default: the pull request's base)", required: false, type: string, default: ""}
       allow_infra: {description: "a maintainer's allowance for Terraform, CI and container files", required: false, type: boolean, default: false}
-      allow_regeneration: {description: "a maintainer's allowance for A2C's records and declarations (an upgrade pull request)", required: false, type: boolean, default: false}
+      allow_regeneration: {description: "a maintainer's allowance for A2C's records and declarations: a pull request an A2C run made (aidlc-build --upgrade, aidlc-change)", required: false, type: boolean, default: false}
       install_command: {description: "optional: install the project for test_command", required: false, type: string, default: ""}
       test_command: {description: "optional: run the project's tests in the gate too", required: false, type: string, default: ""}
 

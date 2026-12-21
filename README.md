@@ -414,7 +414,7 @@ A team can use a managed coding agent (Claude Code, OpenAI Codex, the GitHub Cop
 aidlc-verify --project reconciliation-service --base origin/main      # exit 0 passed, 1 failed, 2 usage
 ```
 
-In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make the job a required check. The two allowances come from labels that only maintainers may apply.
+In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make the job a required check. The two allowances come from labels that only maintainers may apply. A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.
 
 **What this proves, and what it does not.** `smoke_test_verify.py` builds a service and runs the gate on a passing change and on each kind of failing change, offline. The files tell a coding agent the rules; they enforce nothing. The gate enforces what it checks and nothing more: a change that passes it can still be wrong, which is why review and the project's own tests stay.
 

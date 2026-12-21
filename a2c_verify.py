@@ -8,7 +8,8 @@ coding agent (Claude Code, OpenAI Codex, the GitHub Copilot coding agent, Gemini
 repository as a pull request instead. This gate runs the same checks on that pull request:
 
   1. Paths     each file changed under the project since the merge base with --base:
-               - `.a2c/` (A2C's records) and `.env.example`: only with --allow-regeneration
+               - `.a2c/` (A2C's records) and `.env.example`: only with --allow-regeneration, which a
+                 maintainer grants to a pull request an A2C run made (aidlc-build --upgrade, aidlc-change)
                - any other `.env*` file: never
                - declarations (pyproject.toml, pom.xml, lock and requirements files): only with
                  --allow-regeneration (they come from the request: change it and regenerate)
@@ -57,7 +58,7 @@ def path_findings(changed: List[Tuple[str, str]], allow_infra: bool, allow_regen
         verb = {'D': 'deleted', 'A': 'added'}.get(status[:1], 'changed')
         if RECORDS.search(rel):
             if not allow_regeneration:
-                out.append(f'{rel} {verb}: A2C\'s records; only a regeneration (aidlc-build --upgrade) changes them')
+                out.append(f'{rel} {verb}: A2C\'s records; only an A2C run (aidlc-build --upgrade, aidlc-change) writes them')
         elif SECRETS_FILES.search(rel):
             out.append(f'{rel} {verb}: environment files are never committed')
         elif DECLARATIONS.search(rel):
@@ -139,7 +140,8 @@ def main(argv=None) -> int:
     parser.add_argument('--base', default='origin/main', help='the branch the pull request merges into')
     parser.add_argument('--allow-infra', action='store_true', help="a maintainer's allowance for infrastructure files")
     parser.add_argument('--allow-regeneration', action='store_true',
-                        help="a maintainer's allowance for A2C's records and declarations (an upgrade pull request)")
+                        help="a maintainer's allowance for A2C's records and declarations: a pull request an A2C run "
+                             '(aidlc-build --upgrade, aidlc-change) made')
     parser.add_argument('--test-command', default='', help='run the project tests with this shell command')
     parser.add_argument('--report', default='', help='also write the JSON report to this file')
     args = parser.parse_args(argv)
