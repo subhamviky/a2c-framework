@@ -287,6 +287,13 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     layout = request['context'].get('repository_layout', 'single')
     if root.is_dir() and layout == 'monorepo':           # v1.2 (P-6): workflows run from the repository root
         report['root_workflows'] = move_workflows(Path(output), request['context']['project_name'])
+    if root.is_dir() and report['success']:              # B-4: coding agents read the rules the gate enforces
+        from a2c_standing_context import move_instructions, write_standing_context
+        from a2c_upgrade import a2c_version
+        report['standing_context'] = write_standing_context(root, original, a2c_version(),
+                                                            monorepo=layout == 'monorepo')
+        if layout == 'monorepo':
+            report['standing_context'] += move_instructions(Path(output), request['context']['project_name'])
     if root.is_dir() and report['success']:              # v1.2 (A-6): the manifest --upgrade works from
         report['manifest'] = str(write_manifest(Path(output), request['context']['project_name'], original))
     if root.is_dir():

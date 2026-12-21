@@ -55,6 +55,9 @@ def generated_files(output: Path, project: str) -> Dict[str, str]:
             files[f'{project}/{rel.as_posix()}'] = sha(p)
     for p in sorted((Path(output) / '.github' / 'workflows').glob(f'{project}-*.yml')):
         files[p.relative_to(output).as_posix()] = sha(p)
+    instructions = Path(output) / '.github' / 'instructions' / f'{project}.instructions.md'
+    if instructions.is_file():                       # B-4, monorepo: Copilot's file at the repository root
+        files[instructions.relative_to(output).as_posix()] = sha(instructions)
     return files
 
 
