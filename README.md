@@ -71,10 +71,12 @@ The AI-DLC pipeline (P0 + G2C + A2C, composed by the [E2A AI-DLC profile](https:
 
 | Service (repository) | Untouched scaffold | Where A2C's changelog names it |
 | --- | --- | --- |
-| `o2c-agent-service` ([order-to-cash-agentic-ai](https://github.com/subhamviky/order-to-cash-agentic-ai)) | [`aidlc/o2c-agent-service`](https://github.com/subhamviky/order-to-cash-agentic-ai/tree/aidlc/o2c-agent-service) | v1.1.2 "Fixes from the Order-to-Cash projects": no hard-coded author, one service port across Dockerfile and Terraform, the AWS Lambda entry point, the GCP instance limit |
+| `o2c-agent-service` ([order-to-cash-agentic-ai](https://github.com/subhamviky/order-to-cash-agentic-ai)) | [`aidlc/o2c-agent-service`](https://github.com/subhamviky/order-to-cash-agentic-ai/tree/aidlc/o2c-agent-service) | v1.1.2, see below; v1.7.0: the O2C service had to declare its call idempotent |
 | `settlement-service`, `audit-ai-service` ([financial-settlement-platform](https://github.com/subhamviky/financial-settlement-platform)) | [`aidlc/settlement-service`](https://github.com/subhamviky/financial-settlement-platform/tree/aidlc/settlement-service), [`aidlc/audit-ai-service`](https://github.com/subhamviky/financial-settlement-platform/tree/aidlc/audit-ai-service) | v1.2.0: `aidlc-build --upgrade` proven on settlement; v1.7.0: retries became safe by default, and the settlement client had to declare its call idempotent |
 | `reconciliation-service` ([payment-reconciliation-engine](https://github.com/subhamviky/payment-reconciliation-engine)) | [`aidlc/reconciliation-service`](https://github.com/subhamviky/payment-reconciliation-engine/tree/aidlc/reconciliation-service) | v1.2.0: `--upgrade` proven on reconciliation; settings read from a project's own Terraform, shown with reconciliation's table; v1.7.0: the ledger client had to declare its call idempotent |
 | `genai-assistant-service` ([enterprise-finance-genai-assistant](https://github.com/subhamviky/enterprise-finance-genai-assistant)) | [`aidlc/genai-assistant-service`](https://github.com/subhamviky/enterprise-finance-genai-assistant/tree/aidlc/genai-assistant-service) | v1.6.1: the generated release-gate step is valid YAML (GitHub had run none of the workflow); v1.6.2: the image-scanner action is pinned to a tag that exists |
+
+The first three repositories form one Order-to-Cash landscape. Building them together led to A2C v1.1.2, "Fixes from the Order-to-Cash projects": no hard-coded author, one service port across the Dockerfile and Terraform, an AWS Lambda entry point, and a GCP instance limit.
 
 **Evidence level:** these are independent projects on synthetic data, built and verified by their own CI; they are not team or production adoption of the framework.
 
