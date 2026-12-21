@@ -1,0 +1,78 @@
+name: aidlc-verify (reusable)
+
+# Reusable workflow: the AI-DLC gate on a pull request, whoever wrote it (a person, aidlc-change,
+# or a managed coding agent such as Claude Code, OpenAI Codex, the GitHub Copilot coding agent or
+# Gemini CLI). It runs aidlc-verify: path rules, compile, E2A conformance against the base,
+# secret scan and the A2C critic. Make the job a required status check on the protected branch.
+#
+#   on:
+#     pull_request:
+#   jobs:
+#     aidlc-verify:
+#       permissions:
+#         contents: read
+#       uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@<tag>
+#       with:
+#         project: reconciliation-service
+#         a2c_ref: <tag>
+#         # A maintainer's allowance for one pull request, from labels only maintainers may apply:
+#         allow_infra: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-infra') }}
+#         allow_regeneration: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:regeneration') }}
+#
+# A2C is installed in its own virtual environment, so its E2A pin never meets the project's.
+# The project's tests stay in the project's own CI (test_command runs them here if you prefer,
+# in the job's default Python, with whatever install_command sets up).
+on:
+  workflow_call:
+    inputs:
+      project: {description: "the service folder, relative to the repository root ('.' for a single project)", required: true, type: string}
+      a2c_ref: {description: "a2c-framework tag or commit", required: true, type: string}
+      base: {description: "the branch the pull request merges into (default: the pull request's base)", required: false, type: string, default: ""}
+      allow_infra: {description: "a maintainer's allowance for Terraform, CI and container files", required: false, type: boolean, default: false}
+      allow_regeneration: {description: "a maintainer's allowance for A2C's records and declarations (an upgrade pull request)", required: false, type: boolean, default: false}
+      install_command: {description: "optional: install the project for test_command", required: false, type: string, default: ""}
+      test_command: {description: "optional: run the project's tests in the gate too", required: false, type: string, default: ""}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: ${{ inputs.project }}
+      A2C_REF: ${{ inputs.a2c_ref }}
+      BASE: ${{ inputs.base || github.base_ref || github.event.repository.default_branch }}
+      ALLOW_INFRA: ${{ inputs.allow_infra }}
+      ALLOW_REGENERATION: ${{ inputs.allow_regeneration }}
+      INSTALL_COMMAND: ${{ inputs.install_command }}
+      TEST_COMMAND: ${{ inputs.test_command }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0              # the merge base with the target branch
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install aidlc-verify in its own environment
+        run: |
+          python -m venv "$RUNNER_TEMP/a2c"
+          "$RUNNER_TEMP/a2c/bin/pip" install -q "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
+      - name: Install the project (only for test_command)
+        if: inputs.install_command != ''
+        run: bash -c "$INSTALL_COMMAND"
+      - name: Verify the pull request
+        run: |
+          git fetch -q origin "$BASE"
+          args=(--project "$PROJECT" --base "origin/$BASE" --report "$RUNNER_TEMP/aidlc-verify.json")
+          [ "$ALLOW_INFRA" = "true" ] && args+=(--allow-infra)
+          [ "$ALLOW_REGENERATION" = "true" ] && args+=(--allow-regeneration)
+          [ -n "$TEST_COMMAND" ] && args+=(--test-command "$TEST_COMMAND")
+          "$RUNNER_TEMP/a2c/bin/aidlc-verify" "${args[@]}"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aidlc-verify-report
+          path: ${{ runner.temp }}/aidlc-verify.json
+          if-no-files-found: ignore

@@ -1,0 +1,38 @@
+# The AI-DLC gate for GitLab merge requests, whoever wrote them (a person, aidlc-change, or a
+# managed coding agent). Include it from the project's .gitlab-ci.yml:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/subhamviky/a2c-framework/<tag>/ci-templates/aidlc-verify.gitlab-ci.yml
+#   variables:
+#     AIDLC_PROJECT: reconciliation-service
+#     A2C_REF: <tag>
+#
+# A maintainer's allowance for one merge request comes from its labels (restrict who may set them):
+# aidlc:allow-infra and aidlc:regeneration. Make the pipeline required in the merge request
+# settings ("Pipelines must succeed"). AIDLC_TEST_COMMAND optionally runs the project's tests here.
+aidlc-verify:
+  stage: test
+  image: python:3.12-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: "0"
+    AIDLC_PROJECT: "."
+    A2C_REF: ""
+    AIDLC_TEST_COMMAND: ""
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq git > /dev/null
+    - test -n "$A2C_REF" || { echo "set A2C_REF to an a2c-framework tag"; exit 2; }
+    - python -m venv /opt/a2c
+    - /opt/a2c/bin/pip install -q "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
+  script:
+    - git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - |
+      set -- --project "$AIDLC_PROJECT" --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --report aidlc-verify.json
+      case ",$CI_MERGE_REQUEST_LABELS," in *",aidlc:allow-infra,"*) set -- "$@" --allow-infra ;; esac
+      case ",$CI_MERGE_REQUEST_LABELS," in *",aidlc:regeneration,"*) set -- "$@" --allow-regeneration ;; esac
+      if [ -n "$AIDLC_TEST_COMMAND" ]; then set -- "$@" --test-command "$AIDLC_TEST_COMMAND"; fi
+      /opt/a2c/bin/aidlc-verify "$@"
+  artifacts:
+    when: always
+    paths: [aidlc-verify.json]
