@@ -631,6 +631,23 @@ aidlc-build --upgrade <project> --commit
 
 Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a region is `Type.method` or `Type`; the methods e2a-java declares `final` (read with `javap`) are owned; Maven compiles and tests every attempt. Design: hub note AD-01 (o2c-platform-hub); A2C design document Sections 5.9 and 8.9.
 
+## 12. Managed Coding Agents: Standing Context and the Gate (unreleased)
+
+**Standing context (B-4).** `a2c_standing_context.write_standing_context()` runs at the end of a successful `aidlc-build`. It writes `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) and `.github/instructions/<project>.instructions.md` (`applyTo` the service; moved to the repository root in a monorepo) from the request: the service description, its agents, mandatory NFRs and settings, the rules in `RULES`, and the `aidlc-verify` command. All three are in the manifest's `files`, so an upgrade replaces them when they are untouched and patches them when they are not.
+
+**The gate.** `aidlc-verify --project <dir> --base <ref>` (`a2c_verify.py`) diffs the project against the merge base with `<ref>` and runs:
+
+| Check | Fails when |
+|---|---|
+| paths | `.a2c/` or `.env.example` changed without `--allow-regeneration`; a declaration (`pyproject.toml`, `pom.xml`, lock, requirements) changed without it; Terraform, CI, Dockerfile or compose changed without `--allow-infra`; any other `.env*` file changed |
+| compile | a changed Python file does not compile |
+| conformance | `e2a.conformance` reports a finding the base did not have (compared without line numbers, so moved code is not new) |
+| secret_scan | E2A's `SECRET_PATTERNS` match a changed file |
+| critic_concurrency | the A2C critic's rules match a changed Python file |
+| tests | only with `--test-command`; otherwise reported as not run |
+
+The baseline's conformance runs in a temporary `git worktree` of the merge base, removed afterwards. The checks after paths are `a2c_change.verify()`, unchanged except that its conformance comparison now ignores line numbers (the same fix applies to `aidlc-change`).
+
 ## Related Documents and Diagrams
 
 The full high- and low-level design of A2C is in [`design/a2c/`](design/a2c/A2C_FRAMEWORK_DESIGN.md), with every diagram as PNG plus PlantUML or Graphviz source. This reference remains the contract; the design document explains how it fits together.
