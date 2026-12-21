@@ -455,6 +455,11 @@ def _conformance(project: Path) -> List[str]:
     return sorted(str(f).replace(str(project) + '/', '') for f in findings if f.severity == 'error')
 
 
+def _finding_key(finding: str) -> str:
+    """A conformance finding without its line number ('path:12: R1 ...' -> 'path: R1 ...')."""
+    return re.sub(r'^([^:]+):\d+: ', r'\1: ', finding)
+
+
 def _test_command(project: Path, given: Optional[str]) -> Optional[List[str]]:
     if given:
         return ['bash', '-c', given]
@@ -509,7 +514,8 @@ def verify(project: Path, changed: List[str], baseline_conformance: List[str],
         else 'with the tests (Maven)'
     failures += [f'compile: {e}' for e in compile_errors]
     if not compile_errors:
-        new = sorted(set(_conformance(project)) - set(baseline_conformance))
+        before = {_finding_key(f) for f in baseline_conformance}     # a shifted line is not a new finding
+        new = sorted(f for f in _conformance(project) if _finding_key(f) not in before)
         checks['conformance'] = 'passed' if not new else new
         failures += [f'conformance: {f}' for f in new]
     secrets = []
