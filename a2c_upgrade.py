@@ -12,6 +12,14 @@ root workflows of a monorepo are included). `aidlc-build --upgrade <project>` th
      from your file to the new generated one) for you to review and apply;
   5. never touches a file that is not in the manifest, and never deletes one.
 
+v1.10.1: step 3 skips two kinds of new file, and reports them instead:
+  - moved: a source file the new version generates under another path (the same file name
+    as one the old version generated and the new one no longer does). Your file stays where
+    it is; the generated copy is not added beside it.
+  - needs a missing file: a new file that imports (or loads by path) a generated file you
+    deleted, or a moved file that was not added (for example a contract test for a module you removed).
+Both stay in the manifest, so the next upgrade keeps them out as files you deleted.
+
 A project scaffolded before v1.2 has no manifest: pass `--baseline <dir>`, a folder
 where the project's original A2C version regenerated the same request (the
 aidlc-upgrade workflow does this with the version you name).
@@ -20,6 +28,7 @@ import copy
 import difflib
 import hashlib
 import json
+import re
 import tempfile
 from importlib import metadata
 from pathlib import Path
@@ -32,6 +41,48 @@ SKIP_DIRS = {'.a2c', '.git', '.venv', '__pycache__', 'target', '.terraform', 'no
 
 class UpgradeError(RuntimeError):
     """The upgrade cannot proceed safely."""
+
+
+_NOT_MOVES = {'__init__.py', 'package-info.java', 'module-info.java'}
+
+
+def _is_source(rel: str) -> bool:
+    return rel.endswith(('.py', '.java')) and Path(rel).name not in _NOT_MOVES
+
+
+def _moves(added: List[str], gone: List[str]) -> Dict[str, str]:
+    """New path -> old path, for a source file whose name only one no-longer-generated file shares."""
+    by_name: Dict[str, List[str]] = {}
+    for rel in gone:
+        if _is_source(rel):
+            by_name.setdefault(Path(rel).name, []).append(rel)
+    return {rel: by_name[Path(rel).name][0] for rel in added
+            if _is_source(rel) and len(by_name.get(Path(rel).name, [])) == 1}
+
+
+def _references(text: str, subject: str) -> bool:
+    """Does a Python or Java file import the generated file `subject` (a path from the repository root),
+    or name its path inside the project (a test that loads it with importlib)?"""
+    parts = Path(subject).parts
+    if len(parts) > 2 and '/'.join(parts[1:]) in text:
+        return True
+    if subject.endswith('.py') and Path(subject).name != '__init__.py':
+        mod = list(parts[parts.index('src') + 1:] if 'src' in parts else parts[1:])
+        mod[-1] = mod[-1][:-3]
+        name, parent = '.'.join(mod), '.'.join(mod[:-1])
+        pattern = rf'^\s*(?:from\s+{re.escape(name)}\s+import\b|import\s+{re.escape(name)}\b)'
+        if parent:
+            pattern += rf'|^\s*from\s+{re.escape(parent)}\s+import\s+[^\n]*\b{re.escape(mod[-1])}\b'
+        return re.search(pattern, text, re.M) is not None
+    if subject.endswith('.java') and 'java' in parts:
+        fqn = list(parts[len(parts) - parts[::-1].index('java'):])
+        cls = fqn[-1][:-5]
+        pkg = '.'.join(fqn[:-1])
+        if re.search(rf'^\s*import\s+{re.escape(pkg)}\.(?:{re.escape(cls)}|\*)\s*;', text, re.M):
+            return True
+        own = re.search(r'^\s*package\s+([\w.]+)\s*;', text, re.M)
+        return bool(own and own.group(1) == pkg and re.search(rf'\b{re.escape(cls)}\b', text))
+    return False
 
 
 def a2c_version() -> str:
@@ -111,14 +162,37 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
     origins = (manifest or {}).get('origins', {})      # v1.5 (AD-01): files aidlc-change changed are yours
 
     report = {'from': (manifest or {}).get('version', 'baseline'), 'to': a2c_version(), 'replaced': [],
-              'added': [], 'unchanged': [], 'yours': [], 'kept_deleted': [], 'no_longer_generated': []}
+              'added': [], 'unchanged': [], 'yours': [], 'kept_deleted': [], 'no_longer_generated': [],
+              'moved': [], 'needs_missing_file': []}
     patches: List[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         result = build(copy.deepcopy(request), Path(tmp))
         if not result.get('success'):
             raise UpgradeError(f"regeneration failed: {result.get('errors')}")
         new = generated_files(Path(tmp), project)
+        candidates = [rel for rel in new if old.get(rel) is None and not (repo / rel).exists()]
+        moves = _moves(candidates, sorted(set(old) - set(new)))
+        missing = [rel for rel in new if old.get(rel) is not None and not (repo / rel).exists()]
+        missing += list(moves)
+        held = set(moves)
+        changed = True
+        while changed:                                           # a test of a held file is held too
+            changed = False
+            for rel in candidates:
+                if rel in held or not rel.endswith(('.py', '.java')):
+                    continue
+                text = (Path(tmp) / rel).read_text(encoding='utf-8', errors='replace')
+                need = next((m for m in missing if _references(text, m)), None)
+                if need:
+                    held.add(rel)
+                    missing.append(rel)
+                    report['needs_missing_file'].append({'file': rel, 'needs': need})
+                    changed = True
+        for rel, old_rel in moves.items():
+            report['moved'].append({'to': rel, 'from': old_rel, 'yours_kept': (repo / old_rel).exists()})
         for rel, new_hash in new.items():
+            if rel in held:
+                continue
             current, fresh = repo / rel, Path(tmp) / rel
             old_hash = old.get(rel)
             if not current.exists():

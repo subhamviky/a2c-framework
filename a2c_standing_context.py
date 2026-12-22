@@ -18,7 +18,7 @@ the service folder, and the closest file applies there.
 from pathlib import Path
 from typing import Any, Dict, List
 
-__all__ = ['write_standing_context', 'move_instructions', 'agents_md', 'RULES']
+__all__ = ['write_standing_context', 'move_instructions', 'agents_md', 'RULES', 'JAVA_RULES', 'rules_for']
 
 RULES = [
     ('Records and secrets',
@@ -40,6 +40,24 @@ RULES = [
      'critic checks every changed Python file.'),
     ('Tests', 'Run the project\'s tests before you finish. The project\'s own CI runs them on the pull request.'),
 ]
+
+# v1.10.1: a Java service (e2a-java) is told the Java form of rules 4, 6 and 7, the ones the gate checks there
+_JAVA = {
+    'Framework-owned methods':
+        'Never override `run`, `execute` or `retrieve`: `BaseAgent.run` is final and E2A owns the lifecycle. Fill '
+        'the protected hooks the generated agent extends (`buildMessages`, `applyPolicy`, `evaluateOutput`, '
+        '`fallback`, `act`, `confirm`). The gate fails on any class that defines a method the base owns.',
+    'The model and its limits':
+        'Call the model only through the bound LLM service: no provider SDK import (`com.openai`, `com.anthropic`, '
+        'Vertex AI, Bedrock Runtime) and no own `Semaphore` or `RateLimiter` (the LLM service enforces capacity). '
+        'The A2C critic checks every changed Java file, and the gate compiles them (`mvn test-compile`).',
+    'Tests': 'Run `mvn test` before you finish. The project\'s own CI runs the tests on the pull request.',
+}
+JAVA_RULES = [(name, _JAVA.get(name, text)) for name, text in RULES]
+
+
+def rules_for(runtime: str) -> list:
+    return JAVA_RULES if str(runtime).lower() == 'java' else RULES
 
 
 def _facts(request: Dict[str, Any]) -> Dict[str, Any]:
@@ -68,7 +86,7 @@ def agents_md(request: Dict[str, Any], version: str, monorepo: bool = False) -> 
     if f['settings']:
         lines.append(f"- Settings (declared in the request): {', '.join(f['settings'])}")
     lines += ['', '## Rules the gate enforces on every pull request', '']
-    lines += [f'{i}. **{name}.** {text}' for i, (name, text) in enumerate(RULES, 1)]
+    lines += [f'{i}. **{name}.** {text}' for i, (name, text) in enumerate(rules_for(f['runtime']), 1)]
     lines += ['', '## Verify before you finish', '', '```bash',
               f"aidlc-verify --project {f['project'] if monorepo else '.'} --base origin/main",
               '```', '',

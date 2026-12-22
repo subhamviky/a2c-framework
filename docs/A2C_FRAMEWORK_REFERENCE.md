@@ -577,7 +577,7 @@ A request declares what projects used to patch by hand after scaffolding. `aidlc
 | `dependencies` (Java) | `group:artifact[:version][@scope]` is a Maven coordinate; a short name is a Spring starter. |
 | `repository_layout: monorepo` | The generated workflows run from the repository root, scoped to the service (`paths`, working directories, `hashFiles`, Maven cache). |
 
-**Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version.
+**Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version.
 
 The design is in the A2C Framework Design Document, Sections 5.6, 5.7 and 8.8.
 

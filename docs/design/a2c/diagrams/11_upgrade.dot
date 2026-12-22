@@ -6,6 +6,8 @@ digraph G {
   base [label="old hashes: .a2c/manifest.json,\nor --baseline <dir> (the original version, rebuilt)"];
   q1 [label="file exists in the project?", shape=diamond, fillcolor="#FFFFFF"];
   q2 [label="was it generated before?", shape=diamond, fillcolor="#FFFFFF"];
+  q6 [label="moved (same name, old path gone)?\nor needs a file you deleted? (v1.10.1)", shape=diamond, fillcolor="#FFFFFF"];
+  held [label="reported, not written\n(moved / needs_missing_file)", fillcolor="#FFF4D6", color="#B7791F"];
   q3 [label="current = new?", shape=diamond, fillcolor="#FFFFFF"];
   q4 [label="old generated = new?", shape=diamond, fillcolor="#FFFFFF"];
   q5 [label="current = old generated?", shape=diamond, fillcolor="#FFFFFF"];
@@ -15,8 +17,8 @@ digraph G {
   rep [label="replaced", fillcolor="#E3F1E3", color="#3B7D3B"];
   pat [label="yours: a hunk in a2c-upgrade.patch\n(git apply --reject)", fillcolor="#FFF4D6", color="#B7791F"];
   done [label="new manifest written · files outside the manifest never touched", shape=note, fillcolor="#FFFFFF"];
-  start->base->q1; q1->q2 [label="no"]; q2->add [label="no"]; q2->kept [label="yes"];
+  start->base->q1; q1->q2 [label="no"]; q2->q6 [label="no"]; q6->add [label="no"]; q6->held [label="yes"]; q2->kept [label="yes"];
   q1->q3 [label="yes"]; q3->unch [label="yes"]; q3->q4 [label="no"]; q4->unch [label="yes"];
   q4->q5 [label="no"]; q5->rep [label="yes"]; q5->pat [label="no"];
-  {add kept unch rep pat} -> done [style=dotted, arrowhead=none];
+  {add kept unch rep pat held} -> done [style=dotted, arrowhead=none];
 }

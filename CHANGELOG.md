@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.10.1 · Upgrade and standing-context fixes from the finance rollout
+
+### Fixed
+- **An upgrade no longer adds a moved file beside yours.** A source file the new version generates under another path (same file name as one the old version generated and the new one no longer does) is reported under `moved` and not written. Found upgrading settlement-service from 1.2.0: the agent the project had completed in `service/` would have been joined by a new stub in `agents/`.
+- **An upgrade no longer adds a new file that needs a file you deleted.** A new Python or Java file that imports, or loads by path, a generated file you deleted (or a moved file that was not added) is reported under `needs_missing_file` and not written. Found upgrading audit-ai-service: a contract test for `generated/nfr.py`, which the project had deleted; and the moved agent's contract test above. Both kinds stay in the manifest, so the next upgrade keeps them out as files you deleted. The upgrade's change record lists them in its plan.
+- **`AGENTS.md` for a Java service states the Java rules.** Rules 4, 6 and 7 named Python-only methods (`_infer`, `_validate_state`) and Python files. A Java service is now told what the gate checks there: `BaseAgent.run` is final and the protected hooks are filled; no provider SDK import or own `Semaphore`/`RateLimiter`; the critic checks Java files and the gate compiles them; `mvn test`. Python services are unchanged.
+- `smoke_test_upgrade_moves.py` (17 checks), added to CI.
+
 ## v1.10.0 · Managed coding agents: standing context and the AI-DLC gate
 
 ### Added
