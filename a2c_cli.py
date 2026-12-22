@@ -67,7 +67,7 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def __init__(self, project_root: Path, language: str, cloud: str, run_tests: bool = False,
                  settings: List[Dict[str, Any]] = (), e2a_contract: str = '1.1',
-                 evaluation: Dict[str, Any] = None, *, adaptive: bool = False):
+                 evaluation: Dict[str, Any] = None, *, adaptive: bool = False, a2c_enabled: bool = True):
         super().__init__()
         self.project_root, self.language, self.cloud = Path(project_root), language, cloud
         self.settings = list(settings)
@@ -75,6 +75,7 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
         self.evaluation_cases: Dict[str, int] = {}
         self.run_tests = run_tests
         self.adaptive = adaptive
+        self.a2c_enabled = a2c_enabled               # v1.11.1: with A2C off, Phase B wrote nothing to require
         self.findings: List[str] = []
 
     def _add_iac_tests(self) -> None:
@@ -112,8 +113,9 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def _verify_scaffold_contracts(self, config, **kwargs) -> bool:
         self._add_iac_tests()
-        required = ['.github/workflows/ci.yml', '.github/workflows/a2c-ci.yml',
-                    'infra/main.tf', 'docs/a2c/spec.md', 'Dockerfile']
+        required = ['.github/workflows/ci.yml', 'Dockerfile']
+        if self.a2c_enabled:                          # Phase B's own artifacts
+            required += ['.github/workflows/a2c-ci.yml', 'infra/main.tf', 'docs/a2c/spec.md']
         required.append('pyproject.toml' if self.language == 'python' else 'pom.xml')
         missing = [r for r in required if not (self.project_root / r).is_file()]
         self.findings += [f'missing artifact: {m}' for m in missing]
@@ -246,7 +248,8 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     llm = build_template_llm()
     pipeline = ProjectStaticPipeline(root, runtime, cloud, run_tests, request['context'].get('settings', []),
                                      request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'),
-                                     adaptive=ctx.get('adaptive', False))
+                                     adaptive=ctx.get('adaptive', False),
+                                     a2c_enabled=bool((request.get('a2c_sdlc') or {}).get('enabled')))
     config = {
         'llm_service': llm,
         'idempotency_store': InMemoryIdempotencyStore(),

@@ -676,10 +676,10 @@ The baseline's conformance runs in a temporary `git worktree` of the merge base,
 - `smoke_test_request_schema.py` checks the two agree:
   - every example and scenario is valid for both;
   - every error rule's example is refused by both;
-  - three scenarios build offline.
+  - four scenarios build offline, one with A2C off.
 
 **Two facts the schema records:**
-- `aidlc-build` needs A2C on: its Phase C verifies A2C's artifacts. G2C and P0 alone are the `g2c-generate` entry with a `scaffold`.
+- `aidlc-build` with A2C off (`a2c_sdlc.enabled: false`) builds the G2C classes and the P0 scaffold, skips Phase B, and Phase C checks what ran (v1.11.1; v1.11.0 failed such a build because Phase C always required A2C's artifacts).
 - An E2A v1.2 agent always takes its base class from the installed package, so "abstract and inherited in one call" is an A2C variation.
 
 ## Related Documents and Diagrams
