@@ -2,7 +2,7 @@ digraph gate {
   rankdir=LR; nodesep=0.3; ranksep=0.4;
   node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fillcolor="#EEF3FA", color="#1F3864"];
   edge [fontname="Helvetica", fontsize=9, color="#555555"];
-  label="Managed coding agents on an A2C service (unreleased): the request tells them the rules,\nthe gate checks their pull request like any other"; labelloc=t; fontname="Helvetica-Bold"; fontsize=12;
+  label="Managed coding agents on an A2C service (v1.10.0): the request tells them the rules,\nthe gate checks their pull request like any other"; labelloc=t; fontname="Helvetica-Bold"; fontsize=12;
 
   request [label="Request\n(.a2c/manifest.json)", fillcolor="#FFF2CC", color="#BF9000"];
   build [label="aidlc-build\n(--upgrade)"];

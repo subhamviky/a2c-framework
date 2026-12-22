@@ -78,6 +78,8 @@ The AI-DLC pipeline (P0 + G2C + A2C, composed by the [E2A AI-DLC profile](https:
 
 The first three repositories form one Order-to-Cash landscape. Building them together led to A2C v1.1.2, "Fixes from the Order-to-Cash projects": no hard-coded author, one service port across the Dockerfile and Terraform, an AWS Lambda entry point, and a GCP instance limit.
 
+**After the build (v1.10.0):** every one of these services now carries generated standing context for coding agents and runs the `aidlc-verify` gate on every pull request, pinned to this release. Each was brought there by `aidlc-build --upgrade`; what the upgrades left out, and why, is in each repository's design document (Section 13.1).
+
 **Evidence level:** these are independent projects on synthetic data, built and verified by their own CI; they are not team or production adoption of the framework.
 
 ---
@@ -403,7 +405,7 @@ aidlc-change --project orders --prompt "Refuse orders above the customer's credi
 - Python projects since v1.5.0; Java projects (Maven, e2a-java) since v1.5.1: the methods e2a-java
   declares `final` are never touched, and Maven compiles and tests every attempt.
 
-## Managed coding agents on an AI-DLC project: standing context and the gate
+## Managed coding agents on an AI-DLC project: standing context and the gate (v1.10.0)
 
 A team can use a managed coding agent (Claude Code, OpenAI Codex, the GitHub Copilot coding agent, Gemini CLI) on a service A2C generated. Two pieces keep that agent inside the same rules as `aidlc-change`:
 

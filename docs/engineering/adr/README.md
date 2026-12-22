@@ -15,4 +15,4 @@ Template: [`0000-template.md`](0000-template.md).
 | [0007](0007-critic-checks-generated-output-including.md) | A critic checks generated output (including syntax of generated Node code) | Accepted |
 | [0008](0008-generated-delivery-workflows-resolve-their-own.md) | Generated delivery workflows resolve their own image scanner | Accepted |
 | [0009](0009-nfr-presence-check-is-structural-behaviour.md) | The NFR presence check is structural; behaviour is proved by executable tests | Accepted (with a known gap) |
-| [0010](0010-standing-context-and-a-gate-for-any-pull-request.md) | Tell managed coding agents the rules, and gate every pull request whoever wrote it | Proposed (unreleased) |
+| [0010](0010-standing-context-and-a-gate-for-any-pull-request.md) | Tell managed coding agents the rules, and gate every pull request whoever wrote it | Accepted (v1.10.0) |

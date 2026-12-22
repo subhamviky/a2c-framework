@@ -1,6 +1,6 @@
 # ADR 0010: Tell managed coding agents the rules, and gate every pull request whoever wrote it
 
-- **Status:** Proposed (in review: [a2c-framework#44](https://github.com/subhamviky/a2c-framework/pull/44); unreleased)
+- **Status:** Accepted (merged in [a2c-framework#44](https://github.com/subhamviky/a2c-framework/pull/44); released in v1.10.0)
 - **Date:** 2026-12-21
 - **Deciders:** repository owner
 
