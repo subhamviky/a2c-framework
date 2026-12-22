@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.11.0 · The request schema: what each entry point takes, machine-readable
+
+### Added
+- **`a2c_request_schema`** and its export, [`schema/a2c-request.schema.json`](schema/a2c-request.schema.json): the requests of the three entry points a person writes:
+  - `aidlc-build`: context, harness, prompt and `a2c_sdlc`;
+  - `g2c-generate`: one G2C generator;
+  - `p0-bootstrap`: a P0 scaffold.
+- **What the document holds:**
+  - A JSON Schema of each request, with UI hints: section, derived fields, suggestions.
+  - 37 cross-field rules: when a condition holds, a field is required, refused, limited, hidden or derived. 24 are `error` rules, each naming the code that enforces it; the others only shape a form.
+  - 11 scenarios, each a ready request with the phases it runs:
+    - three full AI-DLC builds;
+    - E2A abstract only; A2C abstract only;
+    - inherited only from an existing abstract class; abstract and inherited in one call;
+    - G2C and P0 in one call;
+    - P0 only for Python and for Java; P0 handing off to A2C.
+- **Enumerated values come from the code that enforces them:** the bootstrapper registry (Python + Poetry and Java + Maven are the only registered pairs), the generator factory, the governance stages (with e2a-java's subset), the NFR patterns and the evaluation keys.
+- **Commands:**
+  - `python -m a2c_request_schema check ENTRY FILE` checks a request file;
+  - `python -m a2c_request_schema export FILE` writes the document.
+- **`smoke_test_request_schema.py` (117 checks), added to CI:**
+  - every example request and every scenario is valid for the schema and accepted by the code;
+  - every error rule's example is refused by both;
+  - the Python, Java and evaluated scenarios build for real (template mode, offline);
+  - the committed export is current.
+- For the showcase's request builder: it reads this document and imports no framework code.
+
+### Found while writing it
+- **`aidlc-build` needs A2C on.** With `a2c_sdlc.enabled` false the pipeline skips Phase B, but `aidlc-build`'s Phase C still requires A2C's artifacts and the conformance of A2C's code, so the build fails. The schema states this as rule `aidlc.build_needs_a2c`. G2C and P0 without A2C are the `g2c-generate` entry with a `scaffold` (scenario `g2c-e2a-agent-with-scaffold`). The behaviour itself is unchanged in this release.
+- **An E2A v1.2 agent always takes its base from the installed package.** The generator sets `abstract_class_source` to `package` whatever the request says, so "abstract and inherited in one call" is an A2C (`a2c_inherited`) variation; for E2A it is the `e2a_abstract` generator, then the agent. The schema derives the field, so a form shows it locked.
+- **The schema is stricter than the code in one way:** it refuses unknown keys, which the build ignores, so a builder never writes one.
+
 ## v1.10.1 · Upgrade and standing-context fixes from the finance rollout
 
 ### Fixed

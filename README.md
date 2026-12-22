@@ -470,6 +470,17 @@ In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/work
 
 **What this proves, and what it does not.** `smoke_test_verify.py` builds a service and runs the gate on a passing change and on each kind of failing change, offline. The files tell a coding agent the rules; they enforce nothing. The gate enforces what it checks and nothing more: a change that passes it can still be wrong, which is why review and the project's own tests stay.
 
+## The request schema (v1.11.0)
+
+What each entry point takes is one machine-readable document: [`schema/a2c-request.schema.json`](schema/a2c-request.schema.json), exported by [`a2c_request_schema.py`](a2c_request_schema.py).
+
+- **What it covers:** the `aidlc-build`, `g2c-generate` and `p0-bootstrap` requests, with their sections (context, harness, prompt, delivery).
+- **What it holds:**
+  - the cross-field rules (when a condition holds, a field is required, refused, hidden or derived);
+  - eleven ready scenarios, from "P0 only" to "abstract and inherited in one call" to a full AI-DLC build.
+- **How it is kept honest:** [`smoke_test_request_schema.py`](smoke_test_request_schema.py) checks that the schema and the code agree, rule by rule, and builds three of the scenarios.
+- **To check a request:** `python -m a2c_request_schema check aidlc-build request.json`.
+
 ## Compatibility
 
 | a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |

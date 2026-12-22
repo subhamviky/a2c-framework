@@ -1,0 +1,2623 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A2C request schema",
+  "schema_version": "1.0",
+  "since": "a2c-framework v1.11.0",
+  "description": "The input of A2C's public entry points, as one machine-readable document (A2C v1.11.0).",
+  "entries": {
+    "aidlc-build": {
+      "title": "AI-DLC build (G2C + P0, then A2C, then verification)",
+      "def": "aidlc_request",
+      "command": "aidlc-build --request request.json --output ."
+    },
+    "g2c-generate": {
+      "title": "G2C class generation",
+      "def": "generator",
+      "command": "POST /generate (generator_api_router), or GeneratorFactory.create(request).generate(request, config)"
+    },
+    "p0-bootstrap": {
+      "title": "P0 project scaffold",
+      "def": "scaffold",
+      "required": [
+        "platform"
+      ],
+      "command": "ProjectBootstrapperFactory.create(request, config).bootstrap(request, config)"
+    }
+  },
+  "$defs": {
+    "scaffold": {
+      "type": "object",
+      "title": "Context (P0 scaffold)",
+      "x-def": "scaffold",
+      "x-section": "context",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "title": "Source",
+          "enum": [
+            "inline",
+            "json",
+            "prompt"
+          ],
+          "default": "inline",
+          "description": "inline: the fields below; json: a scaffold-config.json; prompt: free text resolved by a model"
+        },
+        "config_path": {
+          "type": "string",
+          "title": "scaffold-config.json path"
+        },
+        "prompt": {
+          "type": "string",
+          "title": "Describe the project",
+          "description": "Used when source is \"prompt\""
+        },
+        "project_name": {
+          "type": "string",
+          "title": "Project name",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+        },
+        "runtime": {
+          "type": "string",
+          "title": "Runtime",
+          "enum": [
+            "java",
+            "python"
+          ],
+          "default": "python"
+        },
+        "runtime_version": {
+          "type": "string",
+          "title": "Runtime version",
+          "x-suggestions": [
+            "3.12",
+            "21"
+          ]
+        },
+        "build_tool": {
+          "type": "string",
+          "title": "Build tool",
+          "enum": [
+            "maven",
+            "poetry"
+          ]
+        },
+        "platform": {
+          "type": "string",
+          "title": "Cloud platform",
+          "enum": [
+            "aws",
+            "gcp",
+            "azure",
+            "standalone"
+          ]
+        },
+        "project_type": {
+          "type": "string",
+          "title": "Project type",
+          "enum": [
+            "fastapi_microservice",
+            "lambda",
+            "library",
+            "spring_boot",
+            "langgraph_agent"
+          ]
+        },
+        "package_name": {
+          "type": "string",
+          "title": "Python package",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "group_id": {
+          "type": "string",
+          "title": "Maven group id",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "artifact_id": {
+          "type": "string",
+          "title": "Maven artifact id",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "spring_boot_version": {
+          "type": "string",
+          "title": "Spring Boot version"
+        },
+        "java_source_version": {
+          "type": "string",
+          "title": "Java source version"
+        },
+        "packaging": {
+          "type": "string",
+          "title": "Packaging",
+          "enum": [
+            "jar",
+            "war"
+          ]
+        },
+        "adaptive": {
+          "type": "boolean",
+          "title": "Adaptive starter (E2A orchestration)",
+          "default": false
+        },
+        "python_requires": {
+          "type": "string",
+          "title": "python_requires"
+        },
+        "dependencies": {
+          "type": "array",
+          "title": "Dependencies",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dev_dependencies": {
+          "type": "array",
+          "title": "Dev dependencies",
+          "items": {
+            "type": "string"
+          }
+        },
+        "license": {
+          "type": "string",
+          "title": "Licence",
+          "enum": [
+            "Apache-2.0",
+            "MIT",
+            "PROPRIETARY"
+          ],
+          "default": "Apache-2.0"
+        },
+        "git_init": {
+          "type": "boolean",
+          "title": ".gitignore and .gitattributes",
+          "default": true
+        },
+        "include_docker": {
+          "type": "boolean",
+          "title": "Dockerfile",
+          "default": true
+        },
+        "include_makefile": {
+          "type": "boolean",
+          "title": "Makefile",
+          "default": true
+        },
+        "authors": {
+          "type": "array",
+          "title": "Authors",
+          "items": {
+            "type": "string"
+          }
+        },
+        "port": {
+          "type": "integer",
+          "title": "Service port",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "include_paths": {
+          "type": "array",
+          "title": "Extra folders in the image",
+          "items": {
+            "type": "string"
+          }
+        },
+        "repository_layout": {
+          "type": "string",
+          "title": "Repository layout",
+          "enum": [
+            "single",
+            "monorepo"
+          ],
+          "default": "single"
+        },
+        "output_path": {
+          "type": "string",
+          "title": "Output folder",
+          "default": "./"
+        },
+        "tenant_id": {
+          "type": "string",
+          "title": "Tenant"
+        }
+      },
+      "required": [
+        "project_name",
+        "runtime",
+        "build_tool"
+      ]
+    },
+    "generator": {
+      "type": "object",
+      "title": "G2C generator request",
+      "x-def": "generator",
+      "x-section": "harness",
+      "additionalProperties": false,
+      "properties": {
+        "generator_type": {
+          "type": "string",
+          "title": "Generator",
+          "enum": [
+            "e2a_abstract",
+            "a2c_abstract",
+            "e2a_inherited",
+            "a2c_inherited"
+          ],
+          "default": "e2a_inherited"
+        },
+        "source": {
+          "type": "string",
+          "title": "Source",
+          "enum": [
+            "inline",
+            "json"
+          ],
+          "default": "inline"
+        },
+        "config_path": {
+          "type": "string",
+          "title": "generator-config.json path"
+        },
+        "runtime": {
+          "type": "string",
+          "title": "Runtime",
+          "enum": [
+            "java",
+            "python"
+          ],
+          "default": "python"
+        },
+        "runtime_version": {
+          "type": "string",
+          "title": "Runtime version"
+        },
+        "platform": {
+          "type": "string",
+          "title": "Cloud platform",
+          "enum": [
+            "aws",
+            "gcp",
+            "azure",
+            "standalone"
+          ]
+        },
+        "output_path": {
+          "type": "string",
+          "title": "Output folder"
+        },
+        "e2a_contract": {
+          "type": "string",
+          "title": "E2A contract",
+          "enum": [
+            "1.1",
+            "1.2"
+          ]
+        },
+        "idempotency": {
+          "type": "boolean",
+          "title": "Idempotency pattern",
+          "default": true
+        },
+        "async_mode": {
+          "type": "boolean",
+          "title": "Async",
+          "default": true
+        },
+        "domain": {
+          "type": "string",
+          "title": "Business domain"
+        },
+        "team": {
+          "type": "string",
+          "title": "Team"
+        },
+        "company": {
+          "type": "string",
+          "title": "Company"
+        },
+        "tenant_id": {
+          "type": "string",
+          "title": "Tenant"
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "title": "Deadline (ms)",
+          "minimum": 1
+        },
+        "system_prompt_additions": {
+          "type": "string",
+          "title": "System prompt additions",
+          "x-section": "prompt"
+        },
+        "user_prompt": {
+          "type": "string",
+          "title": "User prompt",
+          "x-section": "prompt"
+        },
+        "mandatory_nfrs": {
+          "type": "array",
+          "title": "Mandatory NFRs",
+          "items": {
+            "type": "string"
+          },
+          "x-suggestions": [
+            "Idempotency",
+            "Observability",
+            "CircuitBreaker",
+            "RetryWithBackoff",
+            "HealthCheck",
+            "GracefulShutdown",
+            "Audit",
+            "HumanApproval",
+            "TransactionalOutbox",
+            "SagaCompensation",
+            "DeadLetterQueue"
+          ]
+        },
+        "optional_nfrs": {
+          "type": "array",
+          "title": "Optional NFRs",
+          "items": {
+            "type": "string"
+          },
+          "x-suggestions": [
+            "Idempotency",
+            "Observability",
+            "CircuitBreaker",
+            "RetryWithBackoff",
+            "HealthCheck",
+            "GracefulShutdown",
+            "Audit",
+            "HumanApproval",
+            "TransactionalOutbox",
+            "SagaCompensation",
+            "DeadLetterQueue"
+          ]
+        },
+        "base_class_name": {
+          "type": "string",
+          "title": "Base class name",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "abstract_methods": {
+          "type": "array",
+          "title": "Abstract methods",
+          "items": {
+            "type": "string"
+          }
+        },
+        "class_description": {
+          "type": "string",
+          "title": "Class description"
+        },
+        "agent_name": {
+          "type": "string",
+          "title": "Agent name",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "abstract_class_source": {
+          "type": "string",
+          "title": "Abstract class from",
+          "enum": [
+            "generate",
+            "path",
+            "package"
+          ],
+          "default": "generate",
+          "description": "generate: G2C writes it first; path: an existing file; package: an installed library"
+        },
+        "abstract_class_path": {
+          "type": "string",
+          "title": "Abstract class file"
+        },
+        "abstract_class_config": {
+          "type": "object",
+          "title": "Abstract class request",
+          "x-free": true
+        },
+        "package_name": {
+          "type": "string",
+          "title": "Package with the abstract class"
+        },
+        "scaffold": {
+          "$ref": "#/$defs/scaffold",
+          "title": "P0 scaffold, run inline"
+        },
+        "model_id": {
+          "type": "string",
+          "title": "Model"
+        },
+        "critic_model_id": {
+          "type": "string",
+          "title": "Critic model"
+        },
+        "fingerprint_exclude": {
+          "type": "array",
+          "title": "Fields left out of the claim fingerprint",
+          "items": {
+            "type": "string"
+          }
+        },
+        "agents": {
+          "type": "array",
+          "title": "Agents (E2A v1.2)",
+          "items": {
+            "$ref": "#/$defs/agent"
+          },
+          "minItems": 1
+        },
+        "workflow": {
+          "type": "object",
+          "title": "Workflow",
+          "additionalProperties": false,
+          "required": [
+            "steps"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Workflow name",
+              "pattern": "^[A-Z][A-Za-z0-9]*$"
+            },
+            "steps": {
+              "type": "array",
+              "title": "Steps",
+              "items": {
+                "$ref": "#/$defs/step"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "governance": {
+          "type": "object",
+          "title": "Governance",
+          "additionalProperties": false,
+          "properties": {
+            "stages": {
+              "type": "array",
+              "title": "Governance stages",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "capacity",
+                  "token_budget",
+                  "firewall",
+                  "approval",
+                  "sandbox",
+                  "redaction"
+                ]
+              }
+            }
+          }
+        },
+        "provider_profile": {
+          "type": "string",
+          "title": "Provider profile",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        }
+      },
+      "required": [
+        "generator_type",
+        "runtime",
+        "output_path"
+      ]
+    },
+    "harness": {
+      "type": "object",
+      "title": "Harness (G2C)",
+      "x-def": "harness",
+      "x-section": "harness",
+      "required": [
+        "generator_type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "generator_type": {
+          "type": "string",
+          "title": "Generator",
+          "enum": [
+            "e2a_inherited",
+            "a2c_inherited"
+          ],
+          "default": "e2a_inherited"
+        },
+        "source": {
+          "type": "string",
+          "title": "Source",
+          "enum": [
+            "inline",
+            "json"
+          ],
+          "default": "inline"
+        },
+        "config_path": {
+          "type": "string",
+          "title": "generator-config.json path"
+        },
+        "runtime": {
+          "type": "string",
+          "title": "Runtime",
+          "enum": [
+            "java",
+            "python"
+          ],
+          "x-derived": "from context.runtime"
+        },
+        "runtime_version": {
+          "type": "string",
+          "title": "Runtime version"
+        },
+        "platform": {
+          "type": "string",
+          "title": "Cloud platform",
+          "enum": [
+            "aws",
+            "gcp",
+            "azure",
+            "standalone"
+          ],
+          "x-derived": "from a2c_sdlc.target_cloud or context.platform"
+        },
+        "output_path": {
+          "type": "string",
+          "title": "Output folder",
+          "x-derived": "from aidlc-build --output"
+        },
+        "e2a_contract": {
+          "type": "string",
+          "title": "E2A contract",
+          "enum": [
+            "1.1",
+            "1.2"
+          ]
+        },
+        "idempotency": {
+          "type": "boolean",
+          "title": "Idempotency pattern",
+          "default": true
+        },
+        "async_mode": {
+          "type": "boolean",
+          "title": "Async",
+          "default": true
+        },
+        "domain": {
+          "type": "string",
+          "title": "Business domain"
+        },
+        "team": {
+          "type": "string",
+          "title": "Team"
+        },
+        "company": {
+          "type": "string",
+          "title": "Company"
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "title": "Deadline (ms)",
+          "minimum": 1
+        },
+        "mandatory_nfrs": {
+          "type": "array",
+          "title": "Mandatory NFRs",
+          "items": {
+            "type": "string"
+          },
+          "x-suggestions": [
+            "Idempotency",
+            "Observability",
+            "CircuitBreaker",
+            "RetryWithBackoff",
+            "HealthCheck",
+            "GracefulShutdown",
+            "Audit",
+            "HumanApproval",
+            "TransactionalOutbox",
+            "SagaCompensation",
+            "DeadLetterQueue"
+          ]
+        },
+        "optional_nfrs": {
+          "type": "array",
+          "title": "Optional NFRs",
+          "items": {
+            "type": "string"
+          },
+          "x-suggestions": [
+            "Idempotency",
+            "Observability",
+            "CircuitBreaker",
+            "RetryWithBackoff",
+            "HealthCheck",
+            "GracefulShutdown",
+            "Audit",
+            "HumanApproval",
+            "TransactionalOutbox",
+            "SagaCompensation",
+            "DeadLetterQueue"
+          ]
+        },
+        "base_class_name": {
+          "type": "string",
+          "title": "Base class name",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "abstract_methods": {
+          "type": "array",
+          "title": "Abstract methods",
+          "items": {
+            "type": "string"
+          }
+        },
+        "class_description": {
+          "type": "string",
+          "title": "Class description"
+        },
+        "agent_name": {
+          "type": "string",
+          "title": "Agent name",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "abstract_class_source": {
+          "type": "string",
+          "title": "Abstract class from",
+          "enum": [
+            "generate",
+            "path",
+            "package"
+          ],
+          "default": "generate",
+          "description": "generate: G2C writes it first; path: an existing file; package: an installed library"
+        },
+        "abstract_class_path": {
+          "type": "string",
+          "title": "Abstract class file"
+        },
+        "abstract_class_config": {
+          "type": "object",
+          "title": "Abstract class request",
+          "x-free": true
+        },
+        "package_name": {
+          "type": "string",
+          "title": "Package with the abstract class"
+        },
+        "model_id": {
+          "type": "string",
+          "title": "Model"
+        },
+        "critic_model_id": {
+          "type": "string",
+          "title": "Critic model"
+        },
+        "fingerprint_exclude": {
+          "type": "array",
+          "title": "Fields left out of the claim fingerprint",
+          "items": {
+            "type": "string"
+          }
+        },
+        "agents": {
+          "type": "array",
+          "title": "Agents (E2A v1.2)",
+          "items": {
+            "$ref": "#/$defs/agent"
+          },
+          "minItems": 1
+        },
+        "workflow": {
+          "type": "object",
+          "title": "Workflow",
+          "additionalProperties": false,
+          "required": [
+            "steps"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Workflow name",
+              "pattern": "^[A-Z][A-Za-z0-9]*$"
+            },
+            "steps": {
+              "type": "array",
+              "title": "Steps",
+              "items": {
+                "$ref": "#/$defs/step"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "governance": {
+          "type": "object",
+          "title": "Governance",
+          "additionalProperties": false,
+          "properties": {
+            "stages": {
+              "type": "array",
+              "title": "Governance stages",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "capacity",
+                  "token_budget",
+                  "firewall",
+                  "approval",
+                  "sandbox",
+                  "redaction"
+                ]
+              }
+            }
+          }
+        },
+        "provider_profile": {
+          "type": "string",
+          "title": "Provider profile",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "title": "Agent",
+      "x-def": "agent",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "Agent name",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "kind": {
+          "type": "string",
+          "title": "Kind",
+          "enum": [
+            "model",
+            "deterministic"
+          ],
+          "default": "model",
+          "description": "model: the model answers; deterministic: code decides"
+        },
+        "output_schema": {
+          "type": "object",
+          "title": "Model output schema (JSON Schema)",
+          "x-free": true
+        },
+        "reads": {
+          "type": "array",
+          "title": "Tools it reads",
+          "items": {
+            "type": "string"
+          }
+        },
+        "writes": {
+          "type": "array",
+          "title": "Tools it writes (material)",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "title": "Workflow step",
+      "x-def": "step",
+      "required": [
+        "step"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "title": "Step name",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "agent": {
+          "type": "string",
+          "title": "Agent"
+        },
+        "route_by": {
+          "type": "string",
+          "title": "Route by (a field of the previous agent's output)"
+        },
+        "agents": {
+          "type": "object",
+          "title": "Agent per route value",
+          "x-free": true
+        },
+        "material": {
+          "type": "boolean",
+          "title": "Material (needs approval)",
+          "default": false
+        }
+      }
+    },
+    "setting": {
+      "type": "object",
+      "title": "App setting",
+      "x-def": "setting",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "Name",
+          "pattern": "^[A-Z][A-Z0-9_]{0,62}$"
+        },
+        "default": {
+          "type": "string",
+          "title": "Default"
+        },
+        "secret": {
+          "type": "boolean",
+          "title": "Secret (secret store)",
+          "default": false
+        },
+        "terraform": {
+          "type": "string",
+          "title": "From your Terraform (expression)"
+        },
+        "description": {
+          "type": "string",
+          "title": "Description"
+        }
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "title": "Evaluation set",
+      "x-def": "evaluation",
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "type": "string",
+          "title": "Golden cases",
+          "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$)).*\\.json$",
+          "default": "evals/golden.json"
+        },
+        "redteam": {
+          "type": "string",
+          "title": "Red-team cases",
+          "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$)).*\\.json$"
+        },
+        "threshold": {
+          "type": "number",
+          "title": "Pass threshold",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "a2c_sdlc": {
+      "type": "object",
+      "title": "A2C delivery",
+      "x-def": "a2c_sdlc",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Run A2C (Phase B)",
+          "default": false
+        },
+        "project_type": {
+          "type": "string",
+          "title": "Service type",
+          "enum": [
+            "FastAPI Microservice",
+            "Spring Boot",
+            "LangGraph Agent"
+          ]
+        },
+        "target_cloud": {
+          "type": "string",
+          "title": "Target cloud",
+          "enum": [
+            "aws",
+            "gcp",
+            "azure",
+            "standalone"
+          ]
+        },
+        "mandatory_nfrs": {
+          "type": "array",
+          "title": "Extra mandatory NFRs",
+          "items": {
+            "type": "string"
+          },
+          "x-suggestions": [
+            "Idempotency",
+            "Observability",
+            "CircuitBreaker",
+            "RetryWithBackoff",
+            "HealthCheck",
+            "GracefulShutdown",
+            "Audit",
+            "HumanApproval",
+            "TransactionalOutbox",
+            "SagaCompensation",
+            "DeadLetterQueue"
+          ],
+          "description": "A2C always adds Idempotency, Observability, CircuitBreaker, RetryWithBackoff, HealthCheck, GracefulShutdown"
+        },
+        "provider_profile": {
+          "type": "string",
+          "title": "Model provider profile",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "default": "simulated"
+        },
+        "provider_requirement": {
+          "type": "string",
+          "title": "Package that provides the profile"
+        },
+        "settings": {
+          "type": "array",
+          "title": "App settings",
+          "items": {
+            "$ref": "#/$defs/setting"
+          }
+        },
+        "evaluation": {
+          "$ref": "#/$defs/evaluation"
+        },
+        "contracts": {
+          "type": "array",
+          "title": "Contract schemas (paths)",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "x-section": "delivery"
+    },
+    "aidlc_request": {
+      "type": "object",
+      "title": "AI-DLC build request",
+      "x-def": "aidlc_request",
+      "required": [
+        "tenant_id",
+        "context",
+        "harness"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tenant_id": {
+          "type": "string",
+          "title": "Tenant"
+        },
+        "context": {
+          "$ref": "#/$defs/scaffold"
+        },
+        "harness": {
+          "$ref": "#/$defs/harness"
+        },
+        "prompt": {
+          "type": "object",
+          "title": "Prompt",
+          "x-section": "prompt",
+          "additionalProperties": false,
+          "properties": {
+            "user_prompt": {
+              "type": "string",
+              "title": "What should the service do?"
+            },
+            "system_prompt_additions": {
+              "type": "string",
+              "title": "System prompt additions"
+            }
+          }
+        },
+        "a2c_sdlc": {
+          "$ref": "#/$defs/a2c_sdlc"
+        },
+        "model_id": {
+          "type": "string",
+          "title": "Model (when a model is bound; aidlc-build runs template mode)"
+        },
+        "critic_model_id": {
+          "type": "string",
+          "title": "Critic model"
+        },
+        "deadline": {
+          "type": "number",
+          "title": "Deadline (seconds)",
+          "exclusiveMinimum": 0
+        }
+      }
+    }
+  },
+  "x-rules": [
+    {
+      "id": "p0.java_build_tool",
+      "scope": "scaffold",
+      "kind": "error",
+      "when": [
+        {
+          "path": "runtime",
+          "eq": "java",
+          "default": "python"
+        }
+      ],
+      "then": [
+        {
+          "in": "build_tool",
+          "values": [
+            "maven"
+          ]
+        }
+      ],
+      "message": "a java project is built with maven (the only registered java bootstrapper)",
+      "enforced_by": "ProjectBootstrapperFactory._REGISTRY",
+      "example": {
+        "scenario": "p0-java",
+        "set": {
+          "build_tool": "gradle"
+        }
+      }
+    },
+    {
+      "id": "p0.python_build_tool",
+      "scope": "scaffold",
+      "kind": "error",
+      "when": [
+        {
+          "path": "runtime",
+          "eq": "python",
+          "default": "python"
+        }
+      ],
+      "then": [
+        {
+          "in": "build_tool",
+          "values": [
+            "poetry"
+          ]
+        }
+      ],
+      "message": "a python project is built with poetry (the only registered python bootstrapper)",
+      "enforced_by": "ProjectBootstrapperFactory._REGISTRY",
+      "example": {
+        "scenario": "p0-python",
+        "set": {
+          "build_tool": "pip"
+        }
+      }
+    },
+    {
+      "id": "p0.python_package",
+      "scope": "scaffold",
+      "kind": "error",
+      "when": [
+        {
+          "path": "runtime",
+          "eq": "python",
+          "default": "python"
+        }
+      ],
+      "then": [
+        {
+          "require": "package_name"
+        }
+      ],
+      "message": "a Python project needs package_name",
+      "enforced_by": "PythonPoetryBootstrapper._validate_request",
+      "example": {
+        "scenario": "p0-python",
+        "unset": [
+          "package_name"
+        ]
+      }
+    },
+    {
+      "id": "p0.java_coordinates",
+      "scope": "scaffold",
+      "kind": "error",
+      "when": [
+        {
+          "path": "runtime",
+          "eq": "java"
+        }
+      ],
+      "then": [
+        {
+          "require": "group_id"
+        },
+        {
+          "require": "artifact_id"
+        },
+        {
+          "require": "project_type"
+        }
+      ],
+      "message": "a Java project needs group_id, artifact_id and project_type",
+      "enforced_by": "JavaMavenBootstrapper._validate_request",
+      "example": {
+        "scenario": "p0-java",
+        "unset": [
+          "group_id"
+        ]
+      }
+    },
+    {
+      "id": "p0.adaptive",
+      "scope": "scaffold",
+      "kind": "error",
+      "when": [
+        {
+          "path": "adaptive",
+          "eq": true
+        }
+      ],
+      "then": [
+        {
+          "in": "runtime",
+          "values": [
+            "python"
+          ]
+        },
+        {
+          "in": "build_tool",
+          "values": [
+            "poetry"
+          ]
+        },
+        {
+          "in": "runtime_version",
+          "values": [
+            "3.12"
+          ],
+          "default": "3.12"
+        }
+      ],
+      "message": "adaptive scaffolds require Python 3.12 and Poetry",
+      "enforced_by": "validate_adaptive",
+      "example": {
+        "scenario": "p0-python",
+        "set": {
+          "adaptive": true,
+          "runtime_version": "3.11"
+        }
+      }
+    },
+    {
+      "id": "p0.source_json",
+      "scope": "scaffold",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "source",
+          "eq": "json"
+        }
+      ],
+      "then": [
+        {
+          "require": "config_path"
+        }
+      ],
+      "message": "source \"json\" reads config_path"
+    },
+    {
+      "id": "p0.source_prompt",
+      "scope": "scaffold",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "source",
+          "eq": "prompt"
+        }
+      ],
+      "then": [
+        {
+          "require": "prompt"
+        }
+      ],
+      "message": "source \"prompt\" resolves the free text through a model"
+    },
+    {
+      "id": "p0.python_fields",
+      "scope": "scaffold",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "runtime",
+          "eq": "python",
+          "default": "python"
+        }
+      ],
+      "then": [
+        {
+          "hide": "group_id"
+        },
+        {
+          "hide": "artifact_id"
+        },
+        {
+          "hide": "spring_boot_version"
+        },
+        {
+          "hide": "java_source_version"
+        },
+        {
+          "hide": "packaging"
+        },
+        {
+          "options": "project_type",
+          "values": [
+            "fastapi_microservice",
+            "lambda",
+            "library"
+          ]
+        }
+      ],
+      "message": "Java-only fields do not apply to a Python project"
+    },
+    {
+      "id": "p0.java_fields",
+      "scope": "scaffold",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "runtime",
+          "eq": "java"
+        }
+      ],
+      "then": [
+        {
+          "hide": "package_name"
+        },
+        {
+          "hide": "adaptive"
+        },
+        {
+          "hide": "python_requires"
+        },
+        {
+          "options": "project_type",
+          "values": [
+            "spring_boot"
+          ]
+        }
+      ],
+      "message": "Python-only fields do not apply to a Java project"
+    },
+    {
+      "id": "p0.not_prompt",
+      "scope": "scaffold",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "source",
+          "ne": "prompt",
+          "default": "inline"
+        }
+      ],
+      "then": [
+        {
+          "hide": "prompt"
+        }
+      ],
+      "message": "the free-text prompt is read only when source is \"prompt\""
+    },
+    {
+      "id": "g2c.inherited_agent",
+      "scope": "generator",
+      "kind": "error",
+      "when": [
+        {
+          "path": "generator_type",
+          "in": [
+            "e2a_inherited",
+            "a2c_inherited"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "require_any": [
+            "agent_name",
+            "agents"
+          ]
+        }
+      ],
+      "message": "an inherited class needs agent_name (or agents)",
+      "enforced_by": "BaseInheritedClassGenerator._validate_request",
+      "example": {
+        "scenario": "g2c-a2c-inherited-from-file",
+        "unset": [
+          "agent_name"
+        ]
+      }
+    },
+    {
+      "id": "g2c.source_path",
+      "scope": "generator",
+      "kind": "error",
+      "when": [
+        {
+          "path": "generator_type",
+          "in": [
+            "e2a_inherited",
+            "a2c_inherited"
+          ]
+        },
+        {
+          "path": "abstract_class_source",
+          "eq": "path"
+        }
+      ],
+      "then": [
+        {
+          "require": "abstract_class_path"
+        }
+      ],
+      "message": "abstract_class_source \"path\" needs abstract_class_path",
+      "enforced_by": "BaseInheritedClassGenerator._validate_request",
+      "example": {
+        "scenario": "g2c-a2c-inherited-from-file",
+        "unset": [
+          "abstract_class_path"
+        ]
+      }
+    },
+    {
+      "id": "g2c.source_package",
+      "scope": "generator",
+      "kind": "error",
+      "when": [
+        {
+          "path": "generator_type",
+          "eq": "a2c_inherited"
+        },
+        {
+          "path": "abstract_class_source",
+          "eq": "package"
+        }
+      ],
+      "then": [
+        {
+          "require": "package_name"
+        }
+      ],
+      "message": "abstract_class_source \"package\" needs package_name",
+      "enforced_by": "BaseInheritedClassGenerator._validate_request",
+      "example": {
+        "scenario": "g2c-a2c-inherited-from-file",
+        "set": {
+          "abstract_class_source": "package"
+        }
+      }
+    },
+    {
+      "id": "g2c.e2a_contract",
+      "scope": "generator",
+      "kind": "error",
+      "when": [
+        {
+          "path": "generator_type",
+          "eq": "e2a_inherited",
+          "default": "e2a_inherited"
+        }
+      ],
+      "then": [
+        {
+          "in": "e2a_contract",
+          "values": [
+            "1.2"
+          ]
+        }
+      ],
+      "message": "an E2A agent targets the E2A v1.2 contract (\"1.1\" was removed in A2C v1.3)",
+      "enforced_by": "BaseInheritedClassGenerator._validate_request",
+      "example": {
+        "scenario": "g2c-e2a-agent-with-scaffold",
+        "set": {
+          "e2a_contract": "1.1"
+        }
+      }
+    },
+    {
+      "id": "g2c.a2c_contract",
+      "scope": "generator",
+      "kind": "error",
+      "when": [
+        {
+          "path": "generator_type",
+          "eq": "a2c_inherited"
+        }
+      ],
+      "then": [
+        {
+          "in": "e2a_contract",
+          "values": [
+            "1.1"
+          ]
+        }
+      ],
+      "message": "an A2C SDLC agent keeps its own base (e2a_contract 1.2 is for E2A agents)",
+      "enforced_by": "BaseInheritedClassGenerator._validate_request",
+      "example": {
+        "scenario": "g2c-a2c-inherited-from-file",
+        "set": {
+          "e2a_contract": "1.2"
+        }
+      }
+    },
+    {
+      "id": "g2c.e2a_agent_package",
+      "scope": "generator",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "generator_type",
+          "eq": "e2a_inherited",
+          "default": "e2a_inherited"
+        }
+      ],
+      "then": [
+        {
+          "derive": "abstract_class_source",
+          "value": "package"
+        }
+      ],
+      "message": "an E2A v1.2 agent imports the installed e2a (or e2a-java), so its base is the package"
+    },
+    {
+      "id": "g2c.abstract_fields",
+      "scope": "generator",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "generator_type",
+          "in": [
+            "e2a_abstract",
+            "a2c_abstract"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "hide": "agent_name"
+        },
+        {
+          "hide": "agents"
+        },
+        {
+          "hide": "workflow"
+        },
+        {
+          "hide": "governance"
+        },
+        {
+          "hide": "scaffold"
+        },
+        {
+          "hide": "abstract_class_config"
+        },
+        {
+          "hide": "provider_profile"
+        }
+      ],
+      "message": "an abstract class has no agents, workflow or scaffold"
+    },
+    {
+      "id": "g2c.inherited_fields",
+      "scope": "generator",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "generator_type",
+          "in": [
+            "e2a_inherited",
+            "a2c_inherited"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "hide": "base_class_name"
+        },
+        {
+          "hide": "abstract_methods"
+        },
+        {
+          "hide": "class_description"
+        }
+      ],
+      "message": "these describe an abstract class"
+    },
+    {
+      "id": "g2c.e2a_abstract_source",
+      "scope": "generator",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "generator_type",
+          "eq": "e2a_abstract"
+        }
+      ],
+      "then": [
+        {
+          "hide": "abstract_class_source"
+        },
+        {
+          "hide": "abstract_class_path"
+        }
+      ],
+      "message": "the E2A abstract class is the root: nothing to inherit from"
+    },
+    {
+      "id": "decl.unique_agents",
+      "scope": [
+        "generator",
+        "harness"
+      ],
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "unique": "agents[*].name"
+        }
+      ],
+      "message": "each agent is declared once",
+      "enforced_by": "g2c_v12.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "append": {
+          "harness.agents": {
+            "name": "RouterAgent"
+          }
+        }
+      }
+    },
+    {
+      "id": "decl.unique_steps",
+      "scope": [
+        "generator",
+        "harness"
+      ],
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "unique": "workflow.steps[*].step"
+        }
+      ],
+      "message": "each workflow step has a unique name",
+      "enforced_by": "g2c_v12.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "append": {
+          "harness.workflow.steps": {
+            "step": "route",
+            "agent": "StatusAgent"
+          }
+        }
+      }
+    },
+    {
+      "id": "decl.known_agents",
+      "scope": [
+        "generator",
+        "harness"
+      ],
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "within": "workflow.steps[*].agent",
+          "of": "agents[*].name"
+        },
+        {
+          "within": "workflow.steps[*].agents.*",
+          "of": "agents[*].name"
+        }
+      ],
+      "message": "a workflow step runs a declared agent",
+      "enforced_by": "g2c_v12.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "harness.workflow.steps.0.agent": "MissingAgent"
+        }
+      }
+    },
+    {
+      "id": "decl.output_schema_kind",
+      "scope": "agent",
+      "kind": "error",
+      "when": [
+        {
+          "path": "kind",
+          "ne": "model",
+          "default": "model"
+        }
+      ],
+      "then": [
+        {
+          "forbid": "output_schema"
+        }
+      ],
+      "message": "only a model agent has an output schema",
+      "enforced_by": "g2c_v12.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "harness.agents.0.kind": "deterministic"
+        }
+      }
+    },
+    {
+      "id": "decl.routed_step",
+      "scope": "step",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "route_by",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "require": "agents"
+        },
+        {
+          "hide": "agent"
+        }
+      ],
+      "message": "a routed step names an agent per route value"
+    },
+    {
+      "id": "decl.plain_step",
+      "scope": "step",
+      "kind": "error",
+      "when": [
+        {
+          "path": "route_by",
+          "present": false
+        }
+      ],
+      "then": [
+        {
+          "require": "agent"
+        },
+        {
+          "hide": "agents"
+        }
+      ],
+      "message": "a step without routing runs one agent",
+      "enforced_by": "g2c_v12.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "unset": [
+          "harness.workflow.steps.0.agent"
+        ]
+      }
+    },
+    {
+      "id": "settings.secret",
+      "scope": "setting",
+      "kind": "error",
+      "when": [
+        {
+          "path": "secret",
+          "eq": true
+        }
+      ],
+      "then": [
+        {
+          "forbid": "default"
+        }
+      ],
+      "message": "a secret has no default: its value lives in the secret store",
+      "enforced_by": "a2c_settings.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "a2c_sdlc.settings.1.default": "x"
+        }
+      }
+    },
+    {
+      "id": "settings.terraform",
+      "scope": "setting",
+      "kind": "error",
+      "when": [
+        {
+          "path": "terraform",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "forbid": "default"
+        },
+        {
+          "not": "secret",
+          "value": true
+        }
+      ],
+      "message": "a value from your own Terraform excludes default and secret",
+      "enforced_by": "a2c_settings.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "a2c_sdlc.settings.0.terraform": "aws_dynamodb_table.t.name"
+        }
+      }
+    },
+    {
+      "id": "settings.unique",
+      "scope": "a2c_sdlc",
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "unique": "settings[*].name"
+        }
+      ],
+      "message": "each setting is declared once",
+      "enforced_by": "a2c_settings.normalize",
+      "example": {
+        "scenario": "aidlc-python",
+        "append": {
+          "a2c_sdlc.settings": {
+            "name": "ORDERS_TABLE"
+          }
+        }
+      }
+    },
+    {
+      "id": "aidlc.inherited_for_a2c",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "a2c_sdlc.enabled",
+          "eq": true,
+          "default": false
+        }
+      ],
+      "then": [
+        {
+          "in": "harness.generator_type",
+          "values": [
+            "e2a_inherited",
+            "a2c_inherited"
+          ]
+        }
+      ],
+      "message": "A2C (Phase B) needs an inherited generator in the harness",
+      "enforced_by": "AIDLCPipelineOrchestrator (request check)",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "harness.generator_type": "e2a_abstract"
+        }
+      }
+    },
+    {
+      "id": "aidlc.e2a_contract",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "harness.generator_type",
+          "eq": "e2a_inherited",
+          "default": "e2a_inherited"
+        }
+      ],
+      "then": [
+        {
+          "in": "harness.e2a_contract",
+          "values": [
+            "1.2"
+          ]
+        }
+      ],
+      "message": "an E2A agent targets the E2A v1.2 contract (\"1.1\" was removed in A2C v1.3)",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "harness.e2a_contract": "1.1"
+        }
+      }
+    },
+    {
+      "id": "aidlc.provider_profile",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "a2c_sdlc.provider_profile",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "in": "context.runtime",
+          "values": [
+            "python"
+          ],
+          "default": "python"
+        },
+        {
+          "in": "harness.generator_type",
+          "values": [
+            "e2a_inherited"
+          ]
+        }
+      ],
+      "message": "a provider profile needs a Python service on E2A (e2a-java has no bindings yet)",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-java",
+        "set": {
+          "a2c_sdlc.provider_profile": "simulated"
+        }
+      }
+    },
+    {
+      "id": "aidlc.evaluation",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "a2c_sdlc.evaluation",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "in": "context.runtime",
+          "values": [
+            "python"
+          ],
+          "default": "python"
+        },
+        {
+          "in": "harness.generator_type",
+          "values": [
+            "e2a_inherited"
+          ]
+        }
+      ],
+      "message": "an evaluation set needs a Python service on E2A v1.2 (the gate is e2a.release.ProjectReleaseGate)",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-java",
+        "set": {
+          "a2c_sdlc.evaluation": {
+            "set": "evals/golden.json"
+          }
+        }
+      }
+    },
+    {
+      "id": "aidlc.java_stages",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "context.runtime",
+          "eq": "java"
+        }
+      ],
+      "then": [
+        {
+          "subset": "harness.governance.stages",
+          "values": [
+            "capacity",
+            "firewall",
+            "approval"
+          ]
+        }
+      ],
+      "message": "e2a-java has the stages capacity, firewall, approval",
+      "enforced_by": "g2c_java12.normalize",
+      "example": {
+        "scenario": "aidlc-java",
+        "set": {
+          "harness.governance.stages": [
+            "capacity",
+            "redaction"
+          ]
+        }
+      }
+    },
+    {
+      "id": "aidlc.build_needs_a2c",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "in": "a2c_sdlc.enabled",
+          "values": [
+            true
+          ],
+          "default": false
+        }
+      ],
+      "message": "aidlc-build verifies A2C's artifacts in Phase C, so it needs A2C on; for G2C and P0 alone use the g2c-generate entry with a scaffold",
+      "enforced_by": "ProjectStaticPipeline (Phase C)",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "a2c_sdlc.enabled": false
+        }
+      }
+    },
+    {
+      "id": "aidlc.derived",
+      "scope": "aidlc_request",
+      "kind": "ui",
+      "when": [],
+      "then": [
+        {
+          "derive": "harness.runtime",
+          "from": "context.runtime"
+        },
+        {
+          "derive": "context.platform",
+          "from": "a2c_sdlc.target_cloud"
+        },
+        {
+          "derive": "harness.platform",
+          "from": "a2c_sdlc.target_cloud"
+        }
+      ],
+      "message": "aidlc-build copies these from one place, so the sections cannot disagree"
+    },
+    {
+      "id": "aidlc.java_delivery",
+      "scope": "aidlc_request",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "context.runtime",
+          "eq": "java"
+        }
+      ],
+      "then": [
+        {
+          "options": "a2c_sdlc.project_type",
+          "values": [
+            "Spring Boot"
+          ]
+        },
+        {
+          "options": "harness.governance.stages",
+          "values": [
+            "capacity",
+            "firewall",
+            "approval"
+          ]
+        }
+      ],
+      "message": "what a Java service offers"
+    },
+    {
+      "id": "aidlc.python_delivery",
+      "scope": "aidlc_request",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "context.runtime",
+          "eq": "python",
+          "default": "python"
+        }
+      ],
+      "then": [
+        {
+          "options": "a2c_sdlc.project_type",
+          "values": [
+            "FastAPI Microservice",
+            "LangGraph Agent"
+          ]
+        }
+      ],
+      "message": "what a Python service offers"
+    }
+  ],
+  "x-scenarios": [
+    {
+      "id": "aidlc-python",
+      "entry": "aidlc-build",
+      "title": "Full AI-DLC build: a Python service on E2A",
+      "summary": "Three declared agents, a routed workflow with a material step, governance stages and app settings, then A2C's infrastructure, CI/CD and NFR code.",
+      "phases": [
+        {
+          "phase": "A",
+          "name": "G2C classes and P0 scaffold",
+          "runs": true
+        },
+        {
+          "phase": "B",
+          "name": "A2C: spec, Terraform, CI/CD, NFR code, critic",
+          "runs": true
+        },
+        {
+          "phase": "C",
+          "name": "E2A static verification",
+          "runs": true
+        }
+      ],
+      "request": {
+        "tenant_id": "demo",
+        "context": {
+          "source": "inline",
+          "project_name": "orders-service",
+          "runtime": "python",
+          "runtime_version": "3.12",
+          "build_tool": "poetry",
+          "platform": "gcp",
+          "project_type": "fastapi_microservice",
+          "package_name": "orders_service"
+        },
+        "harness": {
+          "generator_type": "e2a_inherited",
+          "e2a_contract": "1.2",
+          "domain": "orders",
+          "agents": [
+            {
+              "name": "RouterAgent",
+              "kind": "model",
+              "output_schema": {
+                "type": "object",
+                "required": [
+                  "intent"
+                ],
+                "properties": {
+                  "intent": {
+                    "enum": [
+                      "ORDER",
+                      "STATUS"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "name": "OrderAgent",
+              "kind": "deterministic",
+              "reads": [
+                "get_price"
+              ],
+              "writes": [
+                "submit_payment"
+              ]
+            },
+            {
+              "name": "StatusAgent",
+              "kind": "model",
+              "reads": [
+                "get_order"
+              ]
+            }
+          ],
+          "workflow": {
+            "name": "OrderWorkflow",
+            "steps": [
+              {
+                "step": "route",
+                "agent": "RouterAgent"
+              },
+              {
+                "step": "act",
+                "route_by": "intent",
+                "agents": {
+                  "ORDER": "OrderAgent",
+                  "STATUS": "StatusAgent"
+                },
+                "material": true
+              }
+            ]
+          },
+          "governance": {
+            "stages": [
+              "capacity",
+              "firewall",
+              "approval",
+              "redaction"
+            ]
+          }
+        },
+        "prompt": {
+          "user_prompt": "Take orders and answer order-status questions; a payment needs approval."
+        },
+        "a2c_sdlc": {
+          "enabled": true,
+          "project_type": "FastAPI Microservice",
+          "target_cloud": "gcp",
+          "mandatory_nfrs": [
+            "Audit"
+          ],
+          "settings": [
+            {
+              "name": "ORDERS_TABLE",
+              "default": "orders"
+            },
+            {
+              "name": "PAYMENT_API_TOKEN",
+              "secret": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "aidlc-java",
+      "entry": "aidlc-build",
+      "title": "Full AI-DLC build: a Java service on e2a-java",
+      "summary": "The same declarations on Spring Boot and e2a-java, which has three of the governance stages.",
+      "phases": [
+        {
+          "phase": "A",
+          "name": "G2C classes and P0 scaffold",
+          "runs": true
+        },
+        {
+          "phase": "B",
+          "name": "A2C: spec, Terraform, CI/CD, NFR code, critic",
+          "runs": true
+        },
+        {
+          "phase": "C",
+          "name": "E2A static verification",
+          "runs": true
+        }
+      ],
+      "request": {
+        "tenant_id": "demo",
+        "context": {
+          "source": "inline",
+          "project_name": "orders-java-service",
+          "runtime": "java",
+          "runtime_version": "21",
+          "build_tool": "maven",
+          "platform": "azure",
+          "project_type": "spring_boot",
+          "group_id": "com.example.orders",
+          "artifact_id": "orders-java-service"
+        },
+        "harness": {
+          "generator_type": "e2a_inherited",
+          "e2a_contract": "1.2",
+          "domain": "orders",
+          "agents": [
+            {
+              "name": "RouterAgent",
+              "kind": "model",
+              "output_schema": {
+                "type": "object",
+                "required": [
+                  "intent"
+                ],
+                "properties": {
+                  "intent": {
+                    "enum": [
+                      "ORDER",
+                      "STATUS"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "name": "OrderAgent",
+              "kind": "deterministic",
+              "reads": [
+                "get_price"
+              ],
+              "writes": [
+                "submit_payment"
+              ]
+            },
+            {
+              "name": "StatusAgent",
+              "kind": "model",
+              "reads": [
+                "get_order"
+              ]
+            }
+          ],
+          "workflow": {
+            "name": "OrderWorkflow",
+            "steps": [
+              {
+                "step": "route",
+                "agent": "RouterAgent"
+              },
+              {
+                "step": "act",
+                "route_by": "intent",
+                "agents": {
+                  "ORDER": "OrderAgent",
+                  "STATUS": "StatusAgent"
+                },
+                "material": true
+              }
+            ]
+          },
+          "governance": {
+            "stages": [
+              "capacity",
+              "firewall",
+              "approval"
+            ]
+          }
+        },
+        "prompt": {
+          "user_prompt": "Take orders and answer order-status questions; a payment needs approval."
+        },
+        "a2c_sdlc": {
+          "enabled": true,
+          "project_type": "Spring Boot",
+          "target_cloud": "azure",
+          "mandatory_nfrs": [
+            "Audit"
+          ]
+        }
+      }
+    },
+    {
+      "id": "aidlc-python-evaluated",
+      "entry": "aidlc-build",
+      "title": "AI-DLC build with an evaluation set and a provider profile",
+      "summary": "Adds golden and red-team cases scored by E2A's release gate in the generated CI, and binds the model from a profile.",
+      "phases": [
+        {
+          "phase": "A",
+          "name": "G2C classes and P0 scaffold",
+          "runs": true
+        },
+        {
+          "phase": "B",
+          "name": "A2C: spec, Terraform, CI/CD, NFR code, critic",
+          "runs": true
+        },
+        {
+          "phase": "C",
+          "name": "E2A static verification",
+          "runs": true
+        }
+      ],
+      "request": {
+        "tenant_id": "demo",
+        "context": {
+          "source": "inline",
+          "project_name": "assistant-service",
+          "runtime": "python",
+          "runtime_version": "3.12",
+          "build_tool": "poetry",
+          "platform": "gcp",
+          "project_type": "fastapi_microservice",
+          "package_name": "assistant_service"
+        },
+        "harness": {
+          "generator_type": "e2a_inherited",
+          "e2a_contract": "1.2",
+          "domain": "orders",
+          "agents": [
+            {
+              "name": "RouterAgent",
+              "kind": "model",
+              "output_schema": {
+                "type": "object",
+                "required": [
+                  "intent"
+                ],
+                "properties": {
+                  "intent": {
+                    "enum": [
+                      "ORDER",
+                      "STATUS"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "name": "OrderAgent",
+              "kind": "deterministic",
+              "reads": [
+                "get_price"
+              ],
+              "writes": [
+                "submit_payment"
+              ]
+            },
+            {
+              "name": "StatusAgent",
+              "kind": "model",
+              "reads": [
+                "get_order"
+              ]
+            }
+          ],
+          "workflow": {
+            "name": "OrderWorkflow",
+            "steps": [
+              {
+                "step": "route",
+                "agent": "RouterAgent"
+              },
+              {
+                "step": "act",
+                "route_by": "intent",
+                "agents": {
+                  "ORDER": "OrderAgent",
+                  "STATUS": "StatusAgent"
+                },
+                "material": true
+              }
+            ]
+          },
+          "governance": {
+            "stages": [
+              "capacity",
+              "token_budget",
+              "firewall",
+              "redaction"
+            ]
+          }
+        },
+        "prompt": {
+          "user_prompt": "Take orders and answer order-status questions; a payment needs approval."
+        },
+        "a2c_sdlc": {
+          "enabled": true,
+          "project_type": "FastAPI Microservice",
+          "target_cloud": "gcp",
+          "mandatory_nfrs": [
+            "Audit"
+          ],
+          "provider_profile": "simulated",
+          "evaluation": {
+            "set": "evals/golden.json",
+            "redteam": "evals/redteam.json",
+            "threshold": 0.85
+          }
+        }
+      }
+    },
+    {
+      "id": "g2c-e2a-abstract",
+      "entry": "g2c-generate",
+      "title": "E2A abstract class only",
+      "summary": "The root of the hierarchy: an abstract base class with the hooks a team declares.",
+      "phases": [
+        {
+          "phase": "1",
+          "name": "E2A abstract class",
+          "runs": true
+        }
+      ],
+      "request": {
+        "generator_type": "e2a_abstract",
+        "runtime": "python",
+        "platform": "gcp",
+        "output_path": "./generated",
+        "base_class_name": "BaseSettlementAgent",
+        "abstract_methods": [
+          "_build_messages",
+          "_evaluate_output",
+          "_fallback"
+        ],
+        "class_description": "Settlement agents share one governed run."
+      }
+    },
+    {
+      "id": "g2c-a2c-abstract",
+      "entry": "g2c-generate",
+      "title": "A2C abstract class (generates its E2A base first)",
+      "summary": "A2C's SDLC base class; with source \"generate\" G2C writes the E2A abstract class it builds on.",
+      "phases": [
+        {
+          "phase": "1",
+          "name": "E2A abstract class",
+          "runs": true
+        },
+        {
+          "phase": "2",
+          "name": "A2C abstract class",
+          "runs": true
+        }
+      ],
+      "request": {
+        "generator_type": "a2c_abstract",
+        "runtime": "python",
+        "platform": "gcp",
+        "output_path": "./generated",
+        "abstract_class_source": "generate"
+      }
+    },
+    {
+      "id": "g2c-a2c-inherited-from-file",
+      "entry": "g2c-generate",
+      "title": "Inherited class only, from an existing abstract class",
+      "summary": "The abstract class already exists in the repository; G2C writes only the subclass.",
+      "phases": [
+        {
+          "phase": "1-2",
+          "name": "Abstract classes",
+          "runs": false,
+          "note": "reused from the file"
+        },
+        {
+          "phase": "5",
+          "name": "A2C inherited class",
+          "runs": true
+        }
+      ],
+      "request": {
+        "generator_type": "a2c_inherited",
+        "runtime": "python",
+        "platform": "gcp",
+        "output_path": "./generated",
+        "agent_name": "SettlementCodeGenAgent",
+        "abstract_class_source": "path",
+        "abstract_class_path": "common/a2c_base.py"
+      }
+    },
+    {
+      "id": "g2c-a2c-abstract-and-inherited",
+      "entry": "g2c-generate",
+      "title": "Abstract and inherited classes in one call",
+      "summary": "Source \"generate\": G2C writes the abstract classes first, then the subclass on them.",
+      "phases": [
+        {
+          "phase": "1-2",
+          "name": "Abstract classes",
+          "runs": true
+        },
+        {
+          "phase": "5",
+          "name": "A2C inherited class",
+          "runs": true
+        }
+      ],
+      "request": {
+        "generator_type": "a2c_inherited",
+        "runtime": "python",
+        "platform": "gcp",
+        "output_path": "./generated",
+        "agent_name": "SettlementCodeGenAgent",
+        "abstract_class_source": "generate"
+      }
+    },
+    {
+      "id": "g2c-e2a-agent-with-scaffold",
+      "entry": "g2c-generate",
+      "title": "G2C and P0 in one call, without A2C: an E2A agent",
+      "summary": "An E2A v1.2 agent on the installed e2a package, with a P0 scaffold run inline.",
+      "phases": [
+        {
+          "phase": "3",
+          "name": "P0 scaffold",
+          "runs": true
+        },
+        {
+          "phase": "4",
+          "name": "E2A inherited class",
+          "runs": true
+        }
+      ],
+      "request": {
+        "generator_type": "e2a_inherited",
+        "e2a_contract": "1.2",
+        "runtime": "python",
+        "platform": "gcp",
+        "output_path": "./generated",
+        "agent_name": "OrderAgent",
+        "agents": [
+          {
+            "name": "OrderAgent",
+            "kind": "model",
+            "reads": [
+              "get_order"
+            ]
+          }
+        ],
+        "scaffold": {
+          "source": "inline",
+          "project_name": "order-agent-service",
+          "runtime": "python",
+          "runtime_version": "3.12",
+          "build_tool": "poetry",
+          "platform": "gcp",
+          "project_type": "fastapi_microservice",
+          "package_name": "order_agent_service"
+        }
+      }
+    },
+    {
+      "id": "p0-python",
+      "entry": "p0-bootstrap",
+      "title": "P0 only: a Python project",
+      "summary": "A Poetry project with Docker, Makefile and CI, no classes and no infrastructure.",
+      "phases": [
+        {
+          "phase": "3",
+          "name": "P0 scaffold",
+          "runs": true
+        }
+      ],
+      "request": {
+        "source": "inline",
+        "project_name": "ledger-service",
+        "runtime": "python",
+        "runtime_version": "3.12",
+        "build_tool": "poetry",
+        "platform": "aws",
+        "project_type": "fastapi_microservice",
+        "package_name": "ledger_service"
+      }
+    },
+    {
+      "id": "p0-java",
+      "entry": "p0-bootstrap",
+      "title": "P0 only: a Java project",
+      "summary": "A Maven Spring Boot project.",
+      "phases": [
+        {
+          "phase": "3",
+          "name": "P0 scaffold",
+          "runs": true
+        }
+      ],
+      "request": {
+        "source": "inline",
+        "project_name": "ledger-java-service",
+        "runtime": "java",
+        "runtime_version": "21",
+        "build_tool": "maven",
+        "platform": "aws",
+        "project_type": "spring_boot",
+        "group_id": "com.example.orders",
+        "artifact_id": "ledger-java-service"
+      }
+    },
+    {
+      "id": "p0-then-a2c",
+      "entry": "p0-bootstrap",
+      "title": "P0, handing off to A2C",
+      "summary": "The same scaffold request; with config[\"a2c\"][\"enabled\"] the bootstrapper fills a dev_request that A2C's SDLCWorkflow takes next.",
+      "config": {
+        "a2c": {
+          "enabled": true
+        }
+      },
+      "phases": [
+        {
+          "phase": "3",
+          "name": "P0 scaffold",
+          "runs": true
+        },
+        {
+          "phase": "B",
+          "name": "A2C SDLCWorkflow on the dev_request",
+          "runs": true
+        }
+      ],
+      "request": {
+        "source": "inline",
+        "project_name": "payments-service",
+        "runtime": "python",
+        "runtime_version": "3.12",
+        "build_tool": "poetry",
+        "platform": "azure",
+        "project_type": "fastapi_microservice",
+        "package_name": "payments_service"
+      }
+    }
+  ]
+}
