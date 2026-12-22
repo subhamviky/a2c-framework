@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "a2c-framework"
-version = "1.10.1"
+version = "1.11.0"
 description = "A2C, G2C and P0 - governed generation of classes, scaffolds, IaC and CI/CD (reference implementation)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -48,6 +48,7 @@ py-modules = [
     "a2c_standing_context",
     "a2c_verify",
     "a2c_upgrade",
+    "a2c_request_schema",
     "a2c_abstract_class_generator",
     "a2c_inherited_class_generator",
     "a2c_template_llm",
