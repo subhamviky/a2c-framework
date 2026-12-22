@@ -142,7 +142,8 @@ def _print(report: Dict[str, Any]) -> None:
               f'({100 * passed // n}%); corrected: {len(report["corrected"])}')
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """aidlc-provenance's options (v1.12.0: a function, so a2c_request_schema can describe them)."""
     ap = argparse.ArgumentParser(prog='aidlc-provenance', description=__doc__.split('\n\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     rep = sub.add_parser('report', help='split the generated files by what happened to them')
@@ -155,6 +156,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     mk.add_argument('--as', dest='disposition', required=True, choices=DISPOSITIONS)
     mk.add_argument('--reason', required=True)
     mk.add_argument('--project', default='.')
+    return ap
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = build_parser()
     args = ap.parse_args(argv)
     try:
         project = _find_project(Path(args.project))

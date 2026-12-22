@@ -134,7 +134,8 @@ def _summary(report: Dict[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def main(argv=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """aidlc-verify's options (v1.12.0: a function, so a2c_request_schema can describe them)."""
     parser = argparse.ArgumentParser(prog='aidlc-verify', description=__doc__.split('\n')[0])
     parser.add_argument('--project', required=True, help='the service folder (the repository root for a single project)')
     parser.add_argument('--base', default='origin/main', help='the branch the pull request merges into')
@@ -144,6 +145,11 @@ def main(argv=None) -> int:
                              '(aidlc-build --upgrade, aidlc-change) made')
     parser.add_argument('--test-command', default='', help='run the project tests with this shell command')
     parser.add_argument('--report', default='', help='also write the JSON report to this file')
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     try:
         report = gate(Path(args.project), args.base, args.allow_infra, args.allow_regeneration,

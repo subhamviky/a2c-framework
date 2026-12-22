@@ -362,17 +362,11 @@ class EngineeringSession:
             return result
 
 
-def main(argv=None):
-    """Start a local, single-user session over a committed snapshot."""
+def build_parser():
+    """aidlc-session's options (v1.12.0: a function, so a2c_request_schema can describe them)."""
     import argparse
-    from getpass import getuser
-    from importlib import import_module
-    import sys
-    from uuid import uuid4
 
-    from e2a import ConversationConflict, Identity
-
-    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser = argparse.ArgumentParser(prog="aidlc-session", description=main.__doc__)
     parser.add_argument("repository")
     parser.add_argument("--allow", action="append", required=True, metavar="PATH",
                         help="Grant reads of this committed repository-relative file")
@@ -384,6 +378,19 @@ def main(argv=None):
                         help="Delegate adaptive snapshot reads to the bounded local specialist")
     parser.add_argument("--policy-factory", metavar="MODULE:CALLABLE",
                         help="Trusted local factory for redact, config, evaluate and prices")
+    return parser
+
+
+def main(argv=None):
+    """Start a local, single-user session over a committed snapshot."""
+    from getpass import getuser
+    from importlib import import_module
+    import sys
+    from uuid import uuid4
+
+    from e2a import ConversationConflict, Identity
+
+    parser = build_parser()
     args = parser.parse_args(argv)
     owner = Identity("local", getuser())
     change_paths = set()
