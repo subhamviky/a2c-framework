@@ -10,14 +10,14 @@
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
 | Source baseline | `subhamviky/a2c-framework` `v1.6.0` — `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`; on `subhamviky/e2a-framework` `v1.9.1` (the `e2a` package) |
-| Date | 21 December 2026 (unreleased: Sections 5.10 and 8.11); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
+| Date | 22 December 2026 (v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
 | Status | Aligned to A2C v1.6.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
 
 ## Current implementation and release context
 
 A2C v1.9.1 retains standalone generation and change commands. The optional aidlc-session entry point uses EngineeringSession and RepositorySnapshot for scoped reads, versioned SpecificationDraft objects and read-only change status. An engineer reviews and submits the approved request through the separate change command. The interactive extra pins orchestration v0.3.1. The E2A and adapter source pin is v1.16.0. Check the [package manifest](../../../pyproject.toml) for the exact dependency set and the [current framework reference](../../A2C_FRAMEWORK_REFERENCE.md) for supported entry points.
 
-**Unreleased, after v1.9.1 (Sections 5.10, 8.11).** `aidlc-build` writes standing context for managed coding agents (`AGENTS.md`, `CLAUDE.md`, Copilot instructions), and `aidlc-verify` gates any pull request, whoever wrote it. Both are in review ([a2c-framework#44](https://github.com/subhamviky/a2c-framework/pull/44)) and were tried on payment-reconciliation-engine.
+**v1.10.0 (Sections 5.10, 8.11).** `aidlc-build` writes standing context for managed coding agents (`AGENTS.md`, `CLAUDE.md`, Copilot instructions), and `aidlc-verify` gates any pull request, whoever wrote it. Released in v1.10.0 ([a2c-framework#44](https://github.com/subhamviky/a2c-framework/pull/44), [#45](https://github.com/subhamviky/a2c-framework/pull/45)); tried on payment-reconciliation-engine, then rolled out to the other finance services.
 
 Scope grants to the repository and the requested operation. A draft is a review artifact. Execution authority and verification are established in the existing change path using source versions and explicit approval where required. The baseline sections below describe the generation core at their stated release.
 
@@ -316,7 +316,7 @@ Hub design note AD-01. Before v1.5, AI-DLC only created: nothing changed code th
 
 The model is bound through E2A: `--llm profile:<name>` takes any provider profile (`e2a.bindings_from_profile`), and `replay:<file>` plays recorded answers, which is how the tests run offline and how a reviewed session can be re-run. `--record` saves a live session's answers; the `aidlc-change.yml` workflow keeps them as an artifact, and takes `llm: replay:<file>` for a landscape with no model account (v1.5.2), or Google Cloud federation inputs for the `google_vertex` profile. **Java (v1.5.1).** On a Maven project built on e2a-java, `a2c_change_java` reads the sources structurally (comments and literals masked, brace matching): a region is `Type.method` or `Type`, and a member's region starts at its Javadoc or annotations. What e2a-java owns is its `final` methods, read with `javap` from the e2a-java jars the `pom.xml` names (`run()` on `BaseAgent`, `execute()` on `BaseWorkflow`); without them A2C's older rule applies, and the compiler enforces `final` in any case. Maven compiles and tests every attempt, so a compile error goes back to the model like a failing test. A version with a suffix keeps it: `0.1.0-SNAPSHOT` becomes `0.2.0-SNAPSHOT` for a feature after release `0.1.0`.
 
-### 5.10 Managed coding agents: standing context and the gate (unreleased)
+### 5.10 Managed coding agents: standing context and the gate (v1.10.0)
 
 `aidlc-change` checks the edits of its own model before it commits them. A team can also use a managed coding agent, such as Claude Code, OpenAI Codex, the GitHub Copilot coding agent or Gemini CLI, on a service A2C generated. That agent's change reaches the repository as an ordinary pull request, outside `aidlc-change`. Backlog item B-4 and the gate close that gap in two parts:
 
@@ -567,7 +567,7 @@ On the `simulated` profile a case's `simulated` answers, keyed by agent, stand i
 
 **A failed build says whether it can be rerun.** With E2A v1.9.1, the `aidlc-build` report adds `retryable` to a failure and, when it is `false`, a `next_step`: the same request fails the same way every time (an invalid request, a governance violation, a Phase C failure), so the request must change. `GovernanceViolationError` declares `retryable = False`, so `SDLCWorkflow` settles an unapproved cloud as `FAILED_FINAL` (E2A's `is_retryable`), and a redelivery is not run again.
 
-### 8.11 Standing context and the gate (unreleased)
+### 8.11 Standing context and the gate (v1.10.0)
 
 | Module | Contract |
 |---|---|
@@ -654,7 +654,7 @@ workflow = SDLCWorkflow(config=config, agents=agents)
 
 ## 13. Verification
 
-**Table 17 — Evidence (v1.2.0, v1.5.0, v1.5.1, v1.6.0, unreleased)**
+**Table 17 — Evidence (v1.2.0, v1.5.0, v1.5.1, v1.6.0, v1.10.0)**
 
 | Suite | What it shows |
 |---|---|
@@ -667,8 +667,8 @@ workflow = SDLCWorkflow(config=config, agents=agents)
 | CI job `images` | The Java image now has a contract, a setting, Flyway and H2, and starts. |
 | `smoke_test_provenance.py` (47 checks, v1.5) | The developer from git or from the workflow's triggering actor; refusals (no identity, another email, a bot, `--author` in a workflow); trailers, `--signoff` only on request, `AIDLC-Run`, the policy's co-author; redaction and `prompt_storage: hash`; versions (never released, after a release, no double bump, major and pre-1.0) in `pyproject.toml` and `pom.xml`; changelog sections; `aidlc-build --commit` locally and as a workflow (author, committer, record, origins, audit, clean tree); refusals for an existing project, a dirty tree, no developer; `--upgrade --commit`; a changed file never replaced by `--upgrade`; the signed push against a fake GitHub API. |
 | `smoke_test_change_java.py` (13 checks, v1.5.1) | On a generated Java service with real Maven builds: the Java reader (Javadoc, braces in comments and strings); the Java index and `javap` ownership (`run()` final on `BaseAgent`); refusals (redefining `run()`, a module-level region, `pom.xml`); a first attempt that does not compile, the second committed; only the member replaced, in the class's indentation; trailers; `0.1.0-SNAPSHOT` → `0.2.0-SNAPSHOT` after release `0.1.0`; changelog, record and new test committed, `target/` not. |
-| `smoke_test_verify.py` (29 checks, unreleased) | The standing context: written from the request, every rule and the command named, `CLAUDE.md` importing `AGENTS.md`, the Copilot file scoped and moved in a monorepo, all three in the manifest. The gate on a generated service, with commits made as a person or an agent would make them: a hook-level change passes; code that only moved is not a new finding; the manifest, the declarations and infrastructure fail without their allowance and pass with it; an override of `run` fails conformance; a key fails the secret scan; a provider SDK import fails the critic; a committed `.env` fails even with both allowances; exit codes 0, 1 and 2; no worktree left behind. |
-| Field trial (unreleased) | Section 5.10: three pull requests on payment-reconciliation-engine, run by GitHub CI. |
+| `smoke_test_verify.py` (29 checks, v1.10.0) | The standing context: written from the request, every rule and the command named, `CLAUDE.md` importing `AGENTS.md`, the Copilot file scoped and moved in a monorepo, all three in the manifest. The gate on a generated service, with commits made as a person or an agent would make them: a hook-level change passes; code that only moved is not a new finding; the manifest, the declarations and infrastructure fail without their allowance and pass with it; an override of `run` fails conformance; a key fails the secret scan; a provider SDK import fails the critic; a committed `.env` fails even with both allowances; exit codes 0, 1 and 2; no worktree left behind. |
+| Field trial (v1.10.0) | Section 5.10: three pull requests on payment-reconciliation-engine, run by GitHub CI. |
 | `smoke_test_change.py` (30 checks, v1.5) | On a generated service, with recorded model answers: the index and E2A's owned methods; edit refusals (owned method, outside the plan, records, versions, infrastructure without `--allow-infra`); a committed change (branch, author, trailers, files, record, origins, changelog, audit); branch reuse; a retry after a failing test; a failed verification (nothing committed, sources restored, patch and report); a declaration change refused with the way to declare it; an unknown target; a dirty tree; a declined plan; tests already red on the base commit. |
 
 ## 14. Implementation Reality, Gaps and Design Observations
@@ -711,9 +711,9 @@ At the earlier baseline no A2C code existed: `BootstrapAndGenerateWorkflow`'s A2
 | Manifest (v1.2) | `<project>/.a2c/manifest.json`: version, request and hashes of the generated files; the basis of `--upgrade`. |
 | Second phase | Explicit `SDLCWorkflow` run after G2C class generation. |
 | Change record (v1.5) | `.a2c/changes/<change-id>.json`: who asked, from which commit, the prompt, the plan, the model, file hashes and the checks of one run. |
-| Standing context (unreleased) | `AGENTS.md`, `CLAUDE.md` and Copilot instructions written from the request: what a coding agent reads before it changes code. |
-| `aidlc-verify` (unreleased) | The gate on a pull request, whoever wrote it. |
-| Allowance (unreleased) | A maintainer's decision for one pull request (`aidlc:regeneration`, `aidlc:allow-infra`), passed to the gate as a flag. |
+| Standing context (v1.10.0) | `AGENTS.md`, `CLAUDE.md` and Copilot instructions written from the request: what a coding agent reads before it changes code. |
+| `aidlc-verify` (v1.10.0) | The gate on a pull request, whoever wrote it. |
+| Allowance (v1.10.0) | A maintainer's decision for one pull request (`aidlc:regeneration`, `aidlc:allow-infra`), passed to the gate as a flag. |
 | `Assisted-by` (v1.5) | The commit trailer that discloses the tool and model: `a2c-framework/<version>:<model>`. |
 
 ## Appendix B. Traceability
@@ -728,6 +728,6 @@ At the earlier baseline no A2C code existed: `BootstrapAndGenerateWorkflow`'s A2
 | INV-01, INV-06 | `SDLCWorkflow` (inherits `execute`) | L529 |
 | Declarations, upgrades (v1.2) | `a2c_settings`, `a2c_contracts`, `a2c_layout`, `a2c_upgrade`; `a2c_cli._prepare` | modules |
 | Change mode and provenance (v1.5, AD-01) | `a2c_change`, `a2c_change_java`, `a2c_provenance`, `a2c_signed_push`; `a2c_cli --commit`; `a2c_upgrade` origins | modules |
-| Managed coding agents (unreleased, B-4) | `a2c_standing_context`, `a2c_verify`; `a2c_cli.build`; `a2c_upgrade.generated_files` | modules |
+| Managed coding agents (v1.10.0, B-4) | `a2c_standing_context`, `a2c_verify`; `a2c_cli.build`; `a2c_upgrade.generated_files` | modules |
 | Configuration | A2C keys registered | L48–71 |
 | Tools | `CodeGenTool` … `TerraformValidateTool` | L612–670 |

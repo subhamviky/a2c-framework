@@ -631,7 +631,7 @@ aidlc-build --upgrade <project> --commit
 
 Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a region is `Type.method` or `Type`; the methods e2a-java declares `final` (read with `javap`) are owned; Maven compiles and tests every attempt. Design: hub note AD-01 (o2c-platform-hub); A2C design document Sections 5.9 and 8.9.
 
-## 12. Managed Coding Agents: Standing Context and the Gate (unreleased)
+## 12. Managed Coding Agents: Standing Context and the Gate (v1.10.0)
 
 **Standing context (B-4).** `a2c_standing_context.write_standing_context()` runs at the end of a successful `aidlc-build`. It writes `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) and `.github/instructions/<project>.instructions.md` (`applyTo` the service; moved to the repository root in a monorepo) from the request: the service description, its agents, mandatory NFRs and settings, the rules in `RULES`, and the `aidlc-verify` command. All three are in the manifest's `files`, so an upgrade replaces them when they are untouched and patches them when they are not.
 
