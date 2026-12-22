@@ -480,6 +480,7 @@ What each entry point takes is one machine-readable document: [`schema/a2c-reque
   - twelve ready scenarios, from "P0 only" to "abstract and inherited in one call" to "G2C and P0 only (A2C off)" to a full AI-DLC build.
 - **How it is kept honest:** [`smoke_test_request_schema.py`](smoke_test_request_schema.py) checks that the schema and the code agree, rule by rule, and builds four of the scenarios.
 - **To check a request:** `python -m a2c_request_schema check aidlc-build request.json`.
+- **The continuing commands (v1.12.0):** the schema also describes `aidlc-build --upgrade`, `aidlc-change`, `aidlc-session`, `aidlc-verify` and `aidlc-provenance`. Their options are read from each command's parser, alongside the checks between options and eleven ready command lines.
 
 ## Compatibility
 

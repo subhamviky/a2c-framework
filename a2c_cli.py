@@ -306,7 +306,8 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     return report
 
 
-def main(argv=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """aidlc-build's options (v1.12.0: a function, so a2c_request_schema can describe them)."""
     parser = argparse.ArgumentParser(prog='aidlc-build', description=__doc__.split('\n')[0])
     parser.add_argument('--request', help='AIDLCPipelineRequest JSON file (optional with --upgrade: the manifest has it)')
     parser.add_argument('--upgrade', metavar='PROJECT_DIR',
@@ -325,6 +326,11 @@ def main(argv=None) -> int:
     parser.add_argument('--signoff', action='store_true',
                         help='with --commit: add your Signed-off-by (the tool never adds it on its own)')
     parser.add_argument('--verbose', action='store_true')
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     if (args.author or args.signoff) and not args.commit:
         parser.error('--author and --signoff go with --commit')

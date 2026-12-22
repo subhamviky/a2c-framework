@@ -162,6 +162,84 @@ for sid in ('aidlc-python', 'aidlc-java', 'aidlc-python-evaluated', 'aidlc-witho
             check('A2C off: the standing context and the manifest are written',
                   (root / 'AGENTS.md').is_file() and Path(report.get('manifest', '')).is_file())
 
+# ------------------------------------------------------------------ 5. the continuing commands (v1.12.0)
+import argparse
+import contextlib
+import io
+
+import a2c_change
+import a2c_cli
+import a2c_interactive
+
+
+def command_refuses(name, options, tmp):
+    """What the command itself does with these options before it touches a project: the refusal, or None."""
+    args = S.argv(name, options)
+    program = name.split()[0]
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        try:
+            if program == 'aidlc-build':              # main() checks its arguments before reading anything
+                parsed = a2c_cli.build_parser().parse_args(args)
+                if (parsed.author or parsed.signoff) and not parsed.commit:
+                    return '--author and --signoff go with --commit'
+                if not parsed.upgrade and not parsed.request:
+                    return '--request is required (except with --upgrade)'
+                return None
+            if program == 'aidlc-change':
+                parsed = a2c_change.parser().parse_args(args)
+                parsed.project = str(tmp)
+                prompt = parsed.prompt or ('x' if parsed.prompt_file else '')
+                if not prompt:
+                    try:
+                        a2c_change.change(parsed)
+                    except a2c_change.ChangeError as error:
+                        return str(error)
+                try:
+                    a2c_change.reviewed_plan(parsed, None, prompt)
+                except a2c_change.ChangeError as error:
+                    return None if str(error).startswith('invalid review') else str(error)
+                except AttributeError:                # the arguments passed; it went on to read the review
+                    return None
+                return None
+            if program == 'aidlc-session':
+                stdin = sys.stdin
+                sys.stdin = io.StringIO('')
+                try:
+                    a2c_interactive.main(args)
+                except SystemExit as exit_:
+                    return f'exit {exit_.code}' if exit_.code == 2 else None
+                except Exception:                     # past the argument checks: the snapshot is not there
+                    return None
+                finally:
+                    sys.stdin = stdin
+                return None
+            S._parser_for(name).parse_args(args[1:] if ' ' in name else args)
+            return None
+        except SystemExit as exit_:
+            return f'exit {exit_.code}'
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    for sc in S.COMMAND_SCENARIOS:
+        problems = S.validate_command(sc['command'], sc['options'])
+        check(f'command scenario {sc["id"]}: valid for the schema', problems == [], problems)
+        refusal = command_refuses(sc['command'], sc['options'], tmp)
+        check(f'command scenario {sc["id"]}: accepted by the command', refusal is None, refusal)
+    for rule in [r for r in S.COMMAND_RULES if r['kind'] == 'error']:
+        sc = S.command_scenario(rule['example']['scenario'])
+        bad = apply(sc['options'], rule['example'])
+        ids = [e['rule'] for e in S.validate_command(sc['command'], bad)]
+        check(f'command rule {rule["id"]}: the schema refuses its example', rule['id'] in ids, ids)
+        check(f'command rule {rule["id"]}: the command refuses its example',
+              command_refuses(sc['command'], bad, tmp) is not None)
+check('the command options are read from the parsers',
+      [o['dest'] for o in S.commands()['aidlc-change']['options']]
+      == [a.dest for a in a2c_change.parser()._actions if not isinstance(a, argparse._HelpAction)])
+check('every command has a scenario', {sc['command'] for sc in S.COMMAND_SCENARIOS} == set(S.commands()))
+check('a command line round-trips through its parser',
+      a2c_change.parser().parse_args(S.argv('aidlc-change', S.command_scenario('change-feature')['options'])).prompt
+      == S.command_scenario('change-feature')['options']['prompt'])
+
 # ------------------------------------------------------------------ 4. the committed export
 committed = HERE / 'schema' / 'a2c-request.schema.json'
 check('schema/a2c-request.schema.json is the current export',

@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.12.0 · The continuing commands in the request schema
+
+### Added
+- **`x-commands` in the request schema (schema version 1.1).** It describes the commands that continue from a scaffold:
+  - `aidlc-build` (create and `--upgrade`);
+  - `aidlc-change`;
+  - `aidlc-session`;
+  - `aidlc-verify`;
+  - `aidlc-provenance report` and `mark`.
+- **Options are read from each command's own argparse parser:** flag, kind (flag, value or list), type, choices, default, required and help. So they cannot drift from the commands.
+- **`x-command-rules`: the checks between options that the commands make.**
+  - `aidlc-build`: `--request` unless `--upgrade`, and `--author` / `--signoff` only with `--commit`.
+  - `aidlc-change`: `--prompt` or `--prompt-file`. A reviewed plan needs its digest, runs locally with the normal tests, and keeps the reviewed targets and kind.
+  - `aidlc-session`: the `--allow-change` and `--policy-factory` formats.
+  - UI rules: `--baseline` only with `--upgrade`, and `--yes` for unattended runs.
+  - The rule format gains one effect, `match` (each value matches a pattern).
+- **`x-command-scenarios`: 11 ready command lines.** They cover create with commit; upgrade, with and without a baseline; a change from a prompt, from a recorded replay, in a workflow with a pull request, and from a reviewed plan; a read-only session; the gate; and the provenance report and mark.
+- **Python helpers:** `a2c_request_schema.command_line()` and `argv()` render the options in the parser's order; `validate_command()` checks them.
+- **`smoke_test_request_schema.py`: 166 checks.**
+  - Every command scenario is valid for the schema and accepted by the command's own argument checks.
+  - Every command rule's example is refused by both.
+  - The options equal the parser's, and a command line round-trips through its parser.
+
+### Changed
+- **The parsers are functions now:** `aidlc-build`, `aidlc-verify`, `aidlc-provenance` and `aidlc-session` build theirs in `build_parser()`, and `aidlc-change` already did (`parser()`). Behaviour is unchanged. `aidlc-session`'s usage line now names the program `aidlc-session`.
+
 ## v1.11.1 · `aidlc-build` with A2C off
 
 ### Fixed
