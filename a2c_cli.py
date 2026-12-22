@@ -437,7 +437,8 @@ def _upgrade(args) -> int:
                   'review (a2c-upgrade.patch, not committed).'),
             model='template', files=changed, before=before, origin='generated',
             changelog_line=f"Scaffold upgraded to a2c-framework {report['to']} (from {report['from']}).",
-            plan={'yours': report['yours'], 'no_longer_generated': report['no_longer_generated']},
+            plan={'yours': report['yours'], 'no_longer_generated': report['no_longer_generated'],
+                  'moved': report['moved'], 'needs_missing_file': report['needs_missing_file']},
             signoff=args.signoff, stream=_stderr)
     print(json.dumps({'success': True, **{k: v for k, v in report.items() if k != 'unchanged'},
                       'unchanged': len(report['unchanged'])}, indent=2))
