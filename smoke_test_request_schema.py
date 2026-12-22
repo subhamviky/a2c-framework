@@ -124,12 +124,7 @@ for rule in error_rules:
     bad = apply(sc['request'], rule['example'])
     ids = [e['rule'] for e in S.validate(bad, sc['entry'])]
     check(f'rule {rule["id"]}: the schema refuses its example', rule['id'] in ids, ids)
-    if rule['enforced_by'].startswith('ProjectStaticPipeline'):       # found only by building
-        with tempfile.TemporaryDirectory() as out:
-            refused = not build(bad, Path(out))['success']
-    else:
-        refused = REFUSES[sc['entry']](bad) is not None
-    check(f'rule {rule["id"]}: the code refuses its example', refused)
+    check(f'rule {rule["id"]}: the code refuses its example', REFUSES[sc['entry']](bad) is not None)
 
 check('every scenario entry and def exists',
       all(sc['entry'] in S.ENTRIES for sc in S.SCENARIOS) and all(e['def'] in S.DEFS for e in S.ENTRIES.values()))
@@ -146,13 +141,26 @@ check('UI effects follow the answers: Java hides the Python package and offers S
 check('UI effects: aidlc-build copies the cloud into the context and the harness',
       {e.get('derive') for e in S.ui_effects(S.scenario('aidlc-python')['request'], 'aidlc-build')}
       >= {'context.platform', 'harness.platform', 'harness.runtime'})
+check('UI effects: A2C off hides the delivery settings',
+      any(e.get('hide') == 'a2c_sdlc.target_cloud'
+          for e in S.ui_effects(S.scenario('aidlc-without-a2c')['request'], 'aidlc-build')))
 
 # ------------------------------------------------------------------ 3. presets build
-for sid in ('aidlc-python', 'aidlc-java', 'aidlc-python-evaluated'):
+for sid in ('aidlc-python', 'aidlc-java', 'aidlc-python-evaluated', 'aidlc-without-a2c'):
     with tempfile.TemporaryDirectory() as out:
         report = build(S.scenario(sid)['request'], Path(out))
         check(f'scenario {sid}: aidlc-build succeeds (template mode, offline)', report['success'],
               (report.get('phase_reached'), report.get('errors'), report.get('findings')))
+        if sid == 'aidlc-without-a2c':            # v1.11.1: Phase B skipped, Phase C checks only what ran
+            root = Path(report['project_root'])
+            check('A2C off: Phase C verified the project', report['phase_reached'] == 'E2A_VERIFIED',
+                  report['phase_reached'])
+            check('A2C off: no A2C artifacts, and P0 and G2C wrote theirs',
+                  not (root / 'infra').exists() and not (root / '.github/workflows/a2c-ci.yml').exists()
+                  and (root / 'pyproject.toml').is_file() and any((root / 'src').rglob('router_agent.py')),
+                  sorted(p.name for p in root.iterdir()))
+            check('A2C off: the standing context and the manifest are written',
+                  (root / 'AGENTS.md').is_file() and Path(report.get('manifest', '')).is_file())
 
 # ------------------------------------------------------------------ 4. the committed export
 committed = HERE / 'schema' / 'a2c-request.schema.json'

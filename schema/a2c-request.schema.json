@@ -1933,27 +1933,43 @@
       }
     },
     {
-      "id": "aidlc.build_needs_a2c",
+      "id": "aidlc.a2c_off",
       "scope": "aidlc_request",
-      "kind": "error",
-      "when": [],
-      "then": [
+      "kind": "ui",
+      "when": [
         {
-          "in": "a2c_sdlc.enabled",
-          "values": [
-            true
-          ],
+          "path": "a2c_sdlc.enabled",
+          "eq": false,
           "default": false
         }
       ],
-      "message": "aidlc-build verifies A2C's artifacts in Phase C, so it needs A2C on; for G2C and P0 alone use the g2c-generate entry with a scaffold",
-      "enforced_by": "ProjectStaticPipeline (Phase C)",
-      "example": {
-        "scenario": "aidlc-python",
-        "set": {
-          "a2c_sdlc.enabled": false
+      "then": [
+        {
+          "hide": "a2c_sdlc.project_type"
+        },
+        {
+          "hide": "a2c_sdlc.target_cloud"
+        },
+        {
+          "hide": "a2c_sdlc.mandatory_nfrs"
+        },
+        {
+          "hide": "a2c_sdlc.provider_profile"
+        },
+        {
+          "hide": "a2c_sdlc.provider_requirement"
+        },
+        {
+          "hide": "a2c_sdlc.settings"
+        },
+        {
+          "hide": "a2c_sdlc.evaluation"
+        },
+        {
+          "hide": "a2c_sdlc.contracts"
         }
-      }
+      ],
+      "message": "Phase B (A2C) is skipped, not failed: delivery settings do not apply"
     },
     {
       "id": "aidlc.derived",
@@ -2390,6 +2406,113 @@
       }
     },
     {
+      "id": "aidlc-without-a2c",
+      "entry": "aidlc-build",
+      "title": "G2C and P0 only (A2C off)",
+      "summary": "The classes and the scaffold, without A2C's infrastructure, CI/CD and spec: Phase B is skipped, not failed, and Phase C checks what Phases A wrote.",
+      "phases": [
+        {
+          "phase": "A",
+          "name": "G2C classes and P0 scaffold",
+          "runs": true
+        },
+        {
+          "phase": "B",
+          "name": "A2C: spec, Terraform, CI/CD, NFR code, critic",
+          "runs": false
+        },
+        {
+          "phase": "C",
+          "name": "E2A static verification",
+          "runs": true
+        }
+      ],
+      "request": {
+        "tenant_id": "demo",
+        "context": {
+          "source": "inline",
+          "project_name": "orders-core",
+          "runtime": "python",
+          "runtime_version": "3.12",
+          "build_tool": "poetry",
+          "platform": "gcp",
+          "project_type": "fastapi_microservice",
+          "package_name": "orders_core"
+        },
+        "harness": {
+          "generator_type": "e2a_inherited",
+          "e2a_contract": "1.2",
+          "domain": "orders",
+          "agents": [
+            {
+              "name": "RouterAgent",
+              "kind": "model",
+              "output_schema": {
+                "type": "object",
+                "required": [
+                  "intent"
+                ],
+                "properties": {
+                  "intent": {
+                    "enum": [
+                      "ORDER",
+                      "STATUS"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "name": "OrderAgent",
+              "kind": "deterministic",
+              "reads": [
+                "get_price"
+              ],
+              "writes": [
+                "submit_payment"
+              ]
+            },
+            {
+              "name": "StatusAgent",
+              "kind": "model",
+              "reads": [
+                "get_order"
+              ]
+            }
+          ],
+          "workflow": {
+            "name": "OrderWorkflow",
+            "steps": [
+              {
+                "step": "route",
+                "agent": "RouterAgent"
+              },
+              {
+                "step": "act",
+                "route_by": "intent",
+                "agents": {
+                  "ORDER": "OrderAgent",
+                  "STATUS": "StatusAgent"
+                },
+                "material": true
+              }
+            ]
+          },
+          "governance": {
+            "stages": [
+              "capacity"
+            ]
+          }
+        },
+        "prompt": {
+          "user_prompt": "Take orders and answer order-status questions; a payment needs approval."
+        },
+        "a2c_sdlc": {
+          "enabled": false
+        }
+      }
+    },
+    {
       "id": "g2c-e2a-abstract",
       "entry": "g2c-generate",
       "title": "E2A abstract class only",
@@ -2497,7 +2620,7 @@
     {
       "id": "g2c-e2a-agent-with-scaffold",
       "entry": "g2c-generate",
-      "title": "G2C and P0 in one call, without A2C: an E2A agent",
+      "title": "G2C and P0 in one call: an E2A agent",
       "summary": "An E2A v1.2 agent on the installed e2a package, with a P0 scaffold run inline.",
       "phases": [
         {
