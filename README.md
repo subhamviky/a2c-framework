@@ -8,7 +8,7 @@ For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and
 
 ![A2C — Architecture-to-Code](docs/assets/a2c-banner.png)
 
-> **An AI-governed software factory framework designed to programmatically enforce enterprise-grade architectural discipline, Infrastructure-as-Code (IaC), and secure CI/CD pipelines at generation time.**
+> **An AI-governed software factory framework designed to programmatically enforce enterprise-grade architectural discipline, Infrastructure-as-Code (IaC), and secure CI/CD pipelines at generation time.** [The challenges it handles, at a glance](#challenges-handled-at-a-glance).
 
 [![Status: Active Design](https://img.shields.io/badge/Status-Active%20Design-yellow.svg)](https://github.com/subhamviky/a2c-framework)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
@@ -41,25 +41,25 @@ A2C operationalizes the core architectural thesis established in [Context, Harne
 │ 2. HARNESS-GOVERNED GENERATION (A2C Core & E2A BaseAgent)                                       │
 │    • Single public orchestrator entry point enforcing policy gates before model execution       │
 │    • Multi-agent generation: CodeGenAgent, IaCAgent (Terraform), and CICDAgent (GitHub Actions) │
-│    • Ephemeral execution container sandboxes with scoped, non-amplifiable credentials           │
+│    • Each step settles through an E2A idempotency claim, one owner per request                  │
 └────────────────────────────────┬────────────────────────────────────────────────────────────────┘
                                  │ Proposed Code & IaC Artifacts
                                  ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 3. LAYERED VERIFICATION GATES (A2C CodeCriticAgent)                                             │
-│    • Deterministic AST linting: Asserts Clean Architecture boundaries and required interfaces   │
-│    • Factual groundedness: Evaluates RAGAS Faithfulness (score >= 0.85) against domain specs    │
-│    • Static analysis: Programmatic secret scanning and SAST checks before Git packaging         │
+│    • Deterministic AST check: each mandatory NFR must appear as code, not in a comment          │
+│    • Model review scored with the AST check: the lower score must be >= 0.75                    │
+│    • Secret scan and E2A conformance in the aidlc-verify gate on every PR                       │
 └────────────────────────────────┬────────────────────────────────────────────────────────────────┘
                                  │
                 ┌────────────────┴────────────────┐
            Pass │                                 │ Fail
                 ▼                                 ▼
 ┌─────────────────────────────────────────────────┐ ┌─────────────────────────────────────────────┐
-│ 4. DETERMINISTIC COMMIT & PR                    │ │ 5. SAGA COMPENSATING ROLLBACK               │
-│    • Commits verified codebase & Terraform IaC  │ │    • Cleanly rolls back ephemeral branch    │
-│    • Registers deployment pipeline & telemetry  │ │    • Preserves valid base scaffolding (P0)  │
-│    • Verified audit trail to local outbox       │ │    • Routes failure context to DLQ for SRE  │
+│ 4. DETERMINISTIC COMMIT & PR                    │ │ 5. FAIL CLOSED AND COMPENSATE               │
+│    • Commits verified codebase & Terraform IaC  │ │    • Nothing written if the critic fails    │
+│    • Writes only after the critic passes        │ │    • compensate() removes its own files     │
+│    • Audit event and change record per run      │ │    • Partial writes parked UNKNOWN          │
 └─────────────────────────────────────────────────┘ └─────────────────────────────────────────────┘
 ```
 
@@ -84,15 +84,65 @@ The first three repositories form one Order-to-Cash landscape. Building them tog
 
 ---
 
+## Challenges handled at a glance
+
+**A2C is a framework for AI-assisted software delivery (AI-DLC) on E2A.** Governed agents generate a service's scaffold (structure, contracts, Terraform, CI and the release gate), and deterministic gates decide what is written and what may be merged. It handles the delivery pipeline's distributed-system challenges and the ones that come from a model writing code.
+
+Each row names the class, method or gate that does the work and the smoke test that exercises it (all run in CI). The [design document, Appendix C](docs/design/a2c/A2C_FRAMEWORK_DESIGN.md#appendix-c-challenges-handled-traceability) links each row to its specification. Generated services inherit E2A's runtime controls; [E2A's own table](https://github.com/subhamviky/e2a-framework#challenges-handled-at-a-glance) lists those.
+
+**Find your concern:** platform and SRE → A1–A6 · security and audit → A7–A8, B7–B8, C3 · architecture → A9–A11, B1–B2, B8 · AI quality → B3–B6, B9 · engineering leads → C.
+
+**A. Distributed-system challenges (deterministic)**
+
+| # | Challenge | How A2C handles it | Proof |
+|---|---|---|---|
+| A1 | Duplicate or concurrent generation requests | An E2A idempotency claim per tenant and `generator_key`: eight identical requests make one generation; a replay returns the stored result without a model call | [generator_concurrency](smoke_test_generator_concurrency.py) |
+| A2 | Two runs overwriting each other's files | `LocalArtifactWriter`: each write is conditional on the version read at the start; a conflict is typed and nothing is committed | [a2c](smoke_test_a2c.py) |
+| A3 | A failure part-way through writing | A failure after writing began is parked `UNKNOWN` for reconciliation; `DeveloperPlatformWorkflow.compensate` removes only what this request generated | [generator_concurrency](smoke_test_generator_concurrency.py), [g2c_contract](smoke_test_g2c_contract.py) |
+| A4 | Retrying what should not be retried | A failed model call settles retryable; a critic failure or an unapproved cloud settles final and is never re-run | [generator_concurrency](smoke_test_generator_concurrency.py), [a2c](smoke_test_a2c.py) |
+| A5 | Invalid or unapproved requests | `DevPlatformValidationService` returns a `ValidationResult`; `_apply_policy` stops an unapproved cloud before any model call | [a2c](smoke_test_a2c.py) |
+| A6 | An upgrade overwriting developer edits | `a2c_upgrade.upgrade` compares manifest hashes: edited files are kept, moved files reported, files that need a moved file held | [upgrade_moves](smoke_test_upgrade_moves.py), [manifest_order](smoke_test_manifest_order.py) |
+| A7 | Secrets in a project or a prompt | The E2A secret patterns in `aidlc-verify` and change mode; `a2c_provenance.redact` before a prompt is stored | [verify](smoke_test_verify.py), [provenance](smoke_test_provenance.py) |
+| A8 | Not knowing who wrote the code | The developer is the author, the bot the committer; an `Assisted-by` trailer, the prompt hash and an audit event; no identity, no run | [provenance](smoke_test_provenance.py), [change](smoke_test_change.py) |
+| A9 | Generated services without runtime NFRs | Services subclass E2A; a template-rendered `test_nfr_contract.py` fails a module that retries every action | [nfr_contract](smoke_test_nfr_contract.py) |
+| A10 | Infrastructure and delivery bolted on | `IaCAgent` output needs a dead-letter queue and no literal secret; `CICDAgent` output needs OIDC (`id-token: write`) and a deploy job; the CI template pins the Trivy scan | [template_mode](smoke_test_template_mode.py), [a2c](smoke_test_a2c.py) |
+| A11 | Provider lock-in in generated services | A generated composition root binds the model from a profile; no generated source constructs a model service by name | [profile_binding](smoke_test_profile_binding.py) |
+
+**B. AI-specific challenges (probabilistic): the model writes code**
+
+| # | Challenge | How A2C handles it | Proof |
+|---|---|---|---|
+| B1 | The model forgets non-functional requirements | `_apply_policy` injects the six `MANDATORY_NFRS` before any model call | [a2c](smoke_test_a2c.py) |
+| B2 | An NFR named only in a comment | `nfr_pattern_report` reads the Python syntax tree; a comment, docstring or log line does not count | [a2c](smoke_test_a2c.py) |
+| B3 | Plausible but wrong code | `CodeCriticAgent`: the score is the lower of the structural check and a model review, at least 0.75; an unreadable review scores 0; nothing is written on failure | [critic_v160](smoke_test_critic_v160.py), [a2c](smoke_test_a2c.py) |
+| B4 | Code that does not compile or pass its tests | The Java critic compiles (a failure scores 0.0); in change mode a failing test goes back to the model | [template_mode](smoke_test_template_mode.py), [change](smoke_test_change.py) |
+| B5 | Run-to-run variation | Template mode generates P0, G2C and A2C output with no model; contract tests are rendered from templates, never by a model | [template_mode](smoke_test_template_mode.py), [nfr_contract](smoke_test_nfr_contract.py) |
+| B6 | Invented interfaces | G2C generates typed contracts from the specification; a structural critic rejects bad output after three attempts and nothing is written | [g2c_contract](smoke_test_g2c_contract.py) |
+| B7 | An AI edit beyond its brief | `check_edit`: an edit outside the plan, a framework-owned method, or infrastructure without `--allow-infra` is refused; a stale base commit is refused | [change](smoke_test_change.py) |
+| B8 | Coding agents drifting from the architecture | `AGENTS.md`, `CLAUDE.md` and Copilot instructions from the request; `a2c_verify.gate` fails an override, a provider SDK import or an unallowed infrastructure edit | [verify](smoke_test_verify.py) |
+| B9 | AI services that regress | A declared evaluation set; the generated CI runs the E2A release gate at the declared threshold. It fails a wrong route and a case with no expectation; red-team cases check that an injection has no material effect | [evaluation](smoke_test_evaluation.py) |
+
+**C. Where they meet: the model proposes, deterministic gates decide**
+
+| # | Challenge | How A2C handles it | Proof |
+|---|---|---|---|
+| C1 | The model writes, deterministic code decides what lands | Policy before the model; critic and conditional writes after it; the E2A claim around both | [a2c](smoke_test_a2c.py), [generator_concurrency](smoke_test_generator_concurrency.py) |
+| C2 | Telling model-written from person-finished code | `a2c_dispositions`: unchanged, completed, corrected; `--require-disposition` fails CI while a modified file is unclassified | [dispositions](smoke_test_dispositions.py) |
+| C3 | Any pull request, whoever wrote it | `aidlc-verify`, a reusable workflow, runs the same gate on a person's, an agent's or A2C's change | [verify](smoke_test_verify.py) |
+
+These are checks on generated scaffolds with synthetic requests, not a claim that a generated service is production-ready: the domain logic is completed afterwards, and [What the NFR check proves](#what-the-nfr-check-proves-and-what-it-does-not) says where the evidence stops.
+
+---
+
 ## 🎯 Multi-Stakeholder Value Realization
 
 | Stakeholder Lens | Enterprise Risk Solved | How A2C Delivers Business Value |
 | :--- | :--- | :--- |
 | **Chief Architect & VP of Eng** | Architectural entropy & framework sprawl | **Clean Architecture by Construction:** Generated services automatically inherit strict interface contracts, ports, and adapters without developer shortcuts. |
-| **CISO & Enterprise Risk** | Ungoverned AI code generation & secret leakage | **Deterministic Pre-Commit Gates:** AST static checks and SAST linters block commits containing hardcoded secrets, misconfigured permissions, or unvetted dependencies. |
+| **CISO & Enterprise Risk** | Ungoverned AI code generation & secret leakage | **Deterministic gates on every pull request:** `aidlc-verify` fails a committed key, a direct provider SDK import, an override of a framework-owned method or an unallowed infrastructure edit, whoever wrote the change. |
 | **FinOps & Cloud Economics** | Context window bloat & runaway generation costs | **AST Context Pruning (`P0`):** Strips syntactic noise and compiles minimal dependency closures (`scaffold-config.json`), optimizing LLM token budgets. |
-| **SRE & Platform Operations** | Broken deployments & orphaned build artifacts | **Saga Compensation Pattern:** Automatically rolls back ephemeral branches and purges transient files upon downstream failure while preserving base scaffolding. |
-| **Product Leadership** | Slow sprint velocity due to manual scaffolding | **Zero-Day Production Readiness:** Accelerates greenfield and modernization delivery cycles from weeks to minutes, generating production-grade services on day zero. |
+| **SRE & Platform Operations** | Broken deployments & orphaned build artifacts | **Fail closed, then compensate:** nothing is written when the critic fails; a failure after writing began is parked `UNKNOWN` for reconciliation; `compensate()` removes only what that request generated. |
+| **Product Leadership** | Slow sprint velocity due to manual scaffolding | **A scaffold in one request:** structure, contracts, Terraform, CI and the release gate are generated together; the domain logic is completed afterwards. |
 
 ---
 
@@ -106,7 +156,7 @@ The generator agent is governed by E2A. The output artifact is governed by E2A. 
 | :--- | :--- | :--- |
 | **Core Target** | Governs runtime agentic AI applications. | Generates governed enterprise software assets. |
 | **Input Interface** | `AgentState` (query, intent, history). | `DevRequest` (project_name, mandatory_nfrs, target_cloud). |
-| **Output Artifact** | Validated agent responses, context-grounded RAG answers. | Production-grade microservice code, Terraform IaC, CI/CD pipelines. |
+| **Output Artifact** | Validated agent responses, context-grounded RAG answers. | Service scaffolds: code structure, Terraform IaC, CI/CD pipelines. |
 
 ---
 
@@ -116,9 +166,9 @@ The generator agent is governed by E2A. The output artifact is governed by E2A. 
 | :--- | :--- | :--- |
 | **NFR Amnesia** | Generated code lacks idempotency keys, circuit breakers, and telemetry. | `_apply_policy()` injects 6 mandatory enterprise NFRs before any LLM generation call. |
 | **Architecture Drift** | Business logic lands haphazardly inside HTTP route handlers; no clean service tiers. | `_build_messages()` encodes Clean Architecture (Ports & Adapters) as an immutable contract. |
-| **Governance Gap** | No policy-as-code or quality evaluation gates in generated code. | `CodeCriticAgent` asserts pre-commit validation gates (NFR completeness $\ge 0.75$, RAGAS $\ge 0.85$). |
-| **IaC Afterthought** | Infrastructure is manually provisioned, untracked, and prone to configuration drift. | `IaCAgent` generates modular production Terraform (AWS / GCP / Azure landing zones) as Phase 2 of the SDLC. |
-| **CI/CD Bolted On** | Deployment lacks vulnerability scanning, automated rollback, or signed attestations. | `CICDAgent` synthesizes complete GitHub Actions pipelines with OIDC, Trivy, and automated rollback. |
+| **Governance Gap** | No policy-as-code or quality evaluation gates in generated code. | `CodeCriticAgent` scores the lower of the AST NFR check and a model review (at least 0.75) before anything is written; the generated CI runs E2A's release gate at the threshold the request declares. |
+| **IaC Afterthought** | Infrastructure is manually provisioned, untracked, and prone to configuration drift. | `IaCAgent` generates modular Terraform (AWS / GCP / Azure landing zones) as Phase 2 of the SDLC. |
+| **CI/CD Bolted On** | Deployment lacks vulnerability scanning, workload identity or a release gate. | `CICDAgent` generates GitHub Actions pipelines with OIDC, a pinned Trivy scan and the release gate; the rollback step is a placeholder until a cloud account exists. |
 
 ---
 
@@ -153,7 +203,7 @@ CodeGenAgent        ──▶ Generates Clean Architecture microservice code & d
 IaCAgent            ──▶ Generates modular Terraform (VPC, private subnets, ECS/Cloud Run/ACA)
       │
       ▼
-CICDAgent           ──▶ Generates GitHub Actions with OIDC, Trivy, RAGAS gate, and auto-rollback
+CICDAgent           ──▶ Generates GitHub Actions with OIDC, Trivy, the release gate and a rollback step
       │
       ▼
 CodeCriticAgent     ──▶ Model review AND a deterministic NFR-pattern check (comments ignored); the lower score must be >= 0.75
@@ -172,7 +222,7 @@ Each agent reaches the model through the inherited E2A LLM service (`config['llm
 
 A2C is a meta-application of the [E2A Architecture Framework](https://github.com/subhamviky/e2a-framework). The same abstract class hierarchy that governs agentic AI systems is used here to build the developer platform that generates those systems.
 
-* **The agent is governed by E2A:** Inherits single entry point execution, non-amplifiable credentials, and token budgets.
+* **The agent is governed by E2A:** Inherits single entry point execution, the idempotency claim, governance stages and token budgets.
 * **The model call is decoupled:** Generator and SDLC agents delegate inference to E2A's vendor-neutral `BaseLLMAgentService` — concurrency, RPM/TPM limits, DLP and typed failure semantics are inherited, and swapping provider is a binding change only.
 * **Concurrent generation is bounded:** with a configured idempotency store, `generate()` and `bootstrap()` take an atomic claim per key (one owner, typed `replay` / `in_progress` / `conflict` / `recovery_required` outcomes), settle it on every exit path, and send every model call through `config['llm_service']`. Shared abstract classes carry a compare-and-set ownership record, so saga compensation never deletes one it did not create. See `a2c_concurrency.py` and the smoke tests below. These run against in-memory test doubles; they have not been validated against a live store, a live inference gateway or production load.
 * **The generated code follows E2A:** Outputs Clean Architecture microservices with mandatory operational NFRs.
