@@ -20,6 +20,10 @@ The document has four parts:
                refuses on them
   x-scenarios  one ready request per supported variation, with the phases it runs
   entries      which $def each entry point takes, and the command that runs it
+  x-commands   (v1.12.0) the commands that continue from a scaffold: aidlc-build --upgrade,
+               aidlc-change, aidlc-session, aidlc-verify, aidlc-provenance. Their options are
+               read from each command's own parser; x-command-rules are the checks between
+               options each command makes; x-command-scenarios are ready command lines
 
 Every enumerated value is read from the module that enforces it (the bootstrapper
 registry, the generator factory, the governance stages, the NFR patterns), and
@@ -46,7 +50,7 @@ from generator_factory import GeneratorFactory
 import g2c_java12
 import g2c_v12
 
-SCHEMA_VERSION = '1.0'
+SCHEMA_VERSION = '1.1'                  # 1.1 (A2C v1.12.0): x-commands, the continuing commands
 _REGISTERED = sorted(ProjectBootstrapperFactory._REGISTRY)        # [(runtime, build_tool), ...]
 RUNTIMES = sorted({r for r, _ in _REGISTERED})
 BUILD_TOOL = {r: b for r, b in _REGISTERED}
@@ -542,11 +546,246 @@ SCENARIOS = [
 ]
 
 
+# ---------------------------------------------------------------------------- x-commands (v1.12.0)
+# The commands that continue from a scaffold. Their options are read from each command's own argparse
+# parser, so they cannot drift; the cross-option checks the commands make are x-command-rules.
+COMMAND_SOURCES = {
+    'aidlc-build': ('a2c_cli', 'build_parser', None,
+                    'Create a scaffold from a request, or bring an existing one to this A2C version (--upgrade).'),
+    'aidlc-change': ('a2c_change', 'parser', None,
+                     'Change an existing project from a prompt: a plan, edits, the tests, a commit with a change '
+                     'record (and a pull request with --pr).'),
+    'aidlc-session': ('a2c_interactive', 'build_parser', None,
+                      'A local, read-only engineering session over a committed snapshot: it reads only the files '
+                      'granted; requests are typed on stdin (/read PATH, /refresh, /quit, or a question).'),
+    'aidlc-verify': ('a2c_verify', 'build_parser', None,
+                     'The AI-DLC gate for a pull request, whoever or whatever wrote it.'),
+    'aidlc-provenance report': ('a2c_dispositions', 'build_parser', 'report',
+                                'Split the generated files by what happened to them since A2C wrote them.'),
+    'aidlc-provenance mark': ('a2c_dispositions', 'build_parser', 'mark',
+                              'Record why generated files were changed (completed or corrected).'),
+}
+
+
+def _parser_for(name: str):
+    import importlib
+    import argparse
+    module, factory, sub, _ = COMMAND_SOURCES[name]
+    parser = getattr(importlib.import_module(module), factory)()
+    if sub:
+        action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+        parser = action.choices[sub]
+    return parser
+
+
+def _options(parser) -> List[Dict[str, Any]]:
+    import argparse
+    out = []
+    for a in parser._actions:
+        if isinstance(a, (argparse._HelpAction, argparse._SubParsersAction)):
+            continue
+        flag = max(a.option_strings, key=len) if a.option_strings else None
+        if isinstance(a, argparse._StoreTrueAction):
+            kind = 'flag'
+        elif isinstance(a, argparse._AppendAction) or a.nargs in ('+', '*'):
+            kind = 'list'
+        else:
+            kind = 'value'
+        entry = {'dest': a.dest, 'flag': flag, 'kind': kind, 'type': 'integer' if a.type is int else (
+            'boolean' if kind == 'flag' else 'string'), 'required': bool(a.required or not a.option_strings),
+            'help': a.help or ''}
+        if a.metavar:
+            entry['metavar'] = a.metavar
+        if a.choices:
+            entry['choices'] = list(a.choices)
+        if kind != 'flag' and a.default not in (None, [], ''):
+            entry['default'] = a.default
+        if kind == 'list' and not a.option_strings:
+            entry['min_items'] = 1 if a.nargs == '+' else 0
+        out.append(entry)
+    return out
+
+
+def commands() -> Dict[str, Any]:
+    return {name: {'summary': summary, 'program': name.split()[0],
+                   'subcommand': sub, 'options': _options(_parser_for(name))}
+            for name, (_, _, sub, summary) in COMMAND_SOURCES.items()}
+
+
+def _crule(rid, command, when, then, message, kind='error', enforced_by=None, example=None):
+    return _rule(rid, f'command:{command}', when, then, message, kind, enforced_by, example)
+
+
+def _session_patterns():
+    from a2c_interactive import CHANGE_ID, PROJECT_PATH
+    return f'^{PROJECT_PATH.pattern}:{CHANGE_ID.pattern}$'
+
+
+COMMAND_RULES = [
+    _crule('build.request_or_upgrade', 'aidlc-build', [{'path': 'upgrade', 'present': False}],
+           [{'require': 'request'}], 'aidlc-build needs --request, except with --upgrade (the manifest has it)',
+           enforced_by='aidlc-build (argument check)', example={'scenario': 'build-create', 'unset': ['request']}),
+    _crule('build.author_needs_commit', 'aidlc-build', [{'path': 'author', 'present': True}],
+           [{'in': 'commit', 'values': [True], 'default': False}], '--author goes with --commit',
+           enforced_by='aidlc-build (argument check)',
+           example={'scenario': 'build-create', 'unset': ['commit', 'signoff'],
+                    'set': {'author': 'Dev <dev@example.com>'}}),
+    _crule('build.signoff_needs_commit', 'aidlc-build', [{'path': 'signoff', 'eq': True}],
+           [{'in': 'commit', 'values': [True], 'default': False}], '--signoff goes with --commit',
+           enforced_by='aidlc-build (argument check)', example={'scenario': 'build-create', 'unset': ['commit']}),
+    _crule('build.baseline_with_upgrade', 'aidlc-build', [{'path': 'upgrade', 'present': False}],
+           [{'hide': 'baseline'}], '--baseline is read only with --upgrade', kind='ui'),
+    _crule('change.prompt', 'aidlc-change', [], [{'require_any': ['prompt', 'prompt_file']}],
+           'a change needs --prompt or --prompt-file', enforced_by='aidlc-change (change)',
+           example={'scenario': 'change-feature', 'unset': ['prompt']}),
+    _crule('change.reviewed_pair', 'aidlc-change', [{'path': 'reviewed_digest', 'present': True}],
+           [{'require': 'reviewed_plan'}], 'a reviewed change gives both --reviewed-plan and --reviewed-digest',
+           enforced_by='aidlc-change (reviewed_plan)',
+           example={'scenario': 'change-reviewed', 'unset': ['reviewed_plan']}),
+    _crule('change.reviewed_digest', 'aidlc-change', [{'path': 'reviewed_plan', 'present': True}],
+           [{'require': 'reviewed_digest'}], 'a reviewed change gives both --reviewed-plan and --reviewed-digest',
+           enforced_by='aidlc-change (reviewed_plan)',
+           example={'scenario': 'change-reviewed', 'unset': ['reviewed_digest']}),
+    _crule('change.reviewed_local', 'aidlc-change', [{'path': 'reviewed_plan', 'present': True}],
+           [{'forbid': 'pr'}, {'forbid': 'allow_infra'}, {'forbid': 'no_tests'}, {'forbid': 'test_command'}],
+           'a reviewed change runs locally with the normal tests: no --pr, --allow-infra, --no-tests or --test-command',
+           enforced_by='aidlc-change (reviewed_plan)', example={'scenario': 'change-reviewed', 'set': {'pr': True}}),
+    _crule('change.reviewed_scope', 'aidlc-change', [{'path': 'reviewed_plan', 'present': True}],
+           [{'forbid': 'target'}, {'forbid': 'kind'}, {'in': 'max_attempts', 'values': [1, 2, 3], 'default': 3}],
+           'a reviewed change uses the reviewed targets and kind, with at most 3 attempts',
+           enforced_by='aidlc-change (reviewed_plan)',
+           example={'scenario': 'change-reviewed', 'set': {'kind': 'fix'}}),
+    _crule('change.unattended', 'aidlc-change', [{'path': 'reviewed_plan', 'present': False}],
+           [{'note': 'yes'}], 'without a terminal (a workflow) the plan is confirmed with --yes; the pull request '
+                              'review is the confirmation there', kind='ui'),
+    _crule('change.reviewed_fields', 'aidlc-change', [{'path': 'reviewed_plan', 'present': True}],
+           [{'hide': f} for f in ('target', 'kind', 'pr', 'allow_infra', 'no_tests', 'test_command', 'yes')],
+           'the reviewed plan fixes the targets and the kind, and runs locally', kind='ui'),
+    _crule('session.allow_change', 'aidlc-session', [], [{'match': 'allow_change[*]', 'pattern': _session_patterns()}],
+           '--allow-change is PROJECT:CHANGE_ID (a change id is chg- and 8 hex digits)',
+           enforced_by='aidlc-session (argument check)',
+           example={'scenario': 'session-read-only', 'set': {'allow_change': ['orders-service:42']}}),
+    _crule('session.policy_factory', 'aidlc-session', [], [{'match': 'policy_factory', 'pattern': r'^[^:]+:.+$'}],
+           '--policy-factory is MODULE:CALLABLE', enforced_by='aidlc-session (argument check)',
+           example={'scenario': 'session-read-only', 'set': {'policy_factory': 'mypolicy'}}),
+]
+
+_SERVICE = 'services/orders-service'
+COMMAND_SCENARIOS = [
+    {'id': 'build-create', 'command': 'aidlc-build', 'title': 'Create a scaffold, committed like a first commit',
+     'summary': 'Build from a request file on a new branch, with a provenance trailer and your sign-off.',
+     'options': {'request': 'request.json', 'output': 'services', 'commit': True, 'signoff': True}},
+    {'id': 'build-upgrade', 'command': 'aidlc-build', 'title': 'Upgrade a project to this A2C version',
+     'summary': 'The manifest holds the request. Untouched files are replaced; files you changed get a patch, '
+                'files you deleted stay deleted.',
+     'options': {'upgrade': _SERVICE, 'output': 'services'}},
+    {'id': 'build-upgrade-baseline', 'command': 'aidlc-build', 'title': 'Upgrade against a baseline build',
+     'summary': 'For a project scaffolded before manifests: compare with the same request built by the old version.',
+     'options': {'upgrade': _SERVICE, 'baseline': 'baseline/orders-service', 'request': 'request.json',
+                 'output': 'services'}},
+    {'id': 'change-feature', 'command': 'aidlc-change', 'title': 'Change a project from a prompt',
+     'summary': 'A model plans and edits through an E2A provider profile; the tests run; a commit with a change '
+                'record follows.',
+     'options': {'project': _SERVICE, 'prompt': 'Add a refund-status question to the status agent.',
+                 'kind': 'feature', 'llm': 'profile:simulated', 'yes': True}},
+    {'id': 'change-replay', 'command': 'aidlc-change', 'title': 'Replay a recorded change, offline',
+     'summary': 'Answers recorded with --record are replayed, so the change runs without a model.',
+     'options': {'project': _SERVICE, 'prompt_file': 'changes/refund-status.md', 'llm': 'replay:answers.json',
+                 'yes': True}},
+    {'id': 'change-pr', 'command': 'aidlc-change', 'title': 'Change in a workflow, with a pull request',
+     'summary': 'Unattended: the plan is confirmed by --yes and the pull request review.',
+     'options': {'project': _SERVICE, 'prompt_file': 'changes/refund-status.md', 'llm': 'profile:simulated',
+                 'yes': True, 'pr': True}},
+    {'id': 'change-reviewed', 'command': 'aidlc-change', 'title': 'Carry out a reviewed plan',
+     'summary': 'A plan a reviewer approved locally, fixed by its digest: same targets and kind, local, normal tests.',
+     'options': {'project': _SERVICE, 'prompt_file': 'changes/refund-status.md', 'llm': 'profile:simulated',
+                 'reviewed_plan': 'review/plan.json',
+                 'reviewed_digest': '0' * 64}},
+    {'id': 'session-read-only', 'command': 'aidlc-session', 'title': 'A read-only engineering session',
+     'summary': 'Questions about granted files and a change record, over one committed snapshot.',
+     'options': {'repository': '.', 'allow': [f'{_SERVICE}/src/orders_service/agents/router_agent.py'],
+                 'allow_spec': [f'{_SERVICE}/docs/a2c/spec.md'], 'allow_change': ['orders-service:chg-1a2b3c4d']}},
+    {'id': 'verify-pr', 'command': 'aidlc-verify', 'title': 'Gate a pull request',
+     'summary': 'Paths, compile, conformance, secret scan, critic concurrency and the project tests.',
+     'options': {'project': _SERVICE, 'base': 'origin/main', 'test_command': 'pytest -q'}},
+    {'id': 'provenance-report', 'command': 'aidlc-provenance report', 'title': 'What happened to the generated files',
+     'summary': 'Unchanged, completed, corrected or unclassified; fail while any change has no disposition.',
+     'options': {'project': _SERVICE, 'json': True, 'require_disposition': True}},
+    {'id': 'provenance-mark', 'command': 'aidlc-provenance mark', 'title': 'Record why generated files changed',
+     'summary': 'A developer completed generated code (or corrected it); the reason is kept with the manifest.',
+     'options': {'files': [f'{_SERVICE}/src/orders_service/agents/order_agent.py'], 'disposition': 'completed',
+                 'reason': 'Order agent logic written by the team.', 'project': _SERVICE}},
+]
+
+
+def command_line(name: str, options: Dict[str, Any]) -> str:
+    """The command line for these options, in the parser's order (values quoted for a POSIX shell)."""
+    import shlex
+    spec = commands()[name]
+    parts = name.split()
+    for o in spec['options']:
+        v = options.get(o['dest'])
+        if v is None or v is False or v == [] or v == '':
+            continue
+        if o['flag'] is None:
+            parts += [shlex.quote(str(x)) for x in (v if isinstance(v, list) else [v])]
+        elif o['kind'] == 'flag':
+            parts.append(o['flag'])
+        elif o['kind'] == 'list':
+            for x in v:
+                parts += [o['flag'], shlex.quote(str(x))]
+        else:
+            parts += [o['flag'], shlex.quote(str(v))]
+    return ' '.join(parts)
+
+
+def argv(name: str, options: Dict[str, Any]) -> List[str]:
+    """The same, as the argument list the program's main() takes (a subcommand's name first)."""
+    import shlex
+    return shlex.split(command_line(name, options))[1:]
+
+
+def validate_command(name: str, options: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Problems with these options: unknown, missing, a value outside its choices or type, and the rules."""
+    spec = {o['dest']: o for o in commands()[name]['options']}
+    errors = []
+    for dest, value in options.items():
+        o = spec.get(dest)
+        if o is None:
+            errors.append({'path': dest, 'rule': 'unknown', 'message': 'not an option of this command'})
+        elif o['kind'] == 'list' and not isinstance(value, list):
+            errors.append({'path': dest, 'rule': 'type', 'message': 'a list'})
+        elif o.get('choices') and value is not None and value not in o['choices']:
+            errors.append({'path': dest, 'rule': 'enum', 'message': f'one of {o["choices"]}'})
+        elif o['type'] == 'integer' and value is not None and not (isinstance(value, int) and not isinstance(value, bool)):
+            errors.append({'path': dest, 'rule': 'type', 'message': 'an integer'})
+    for dest, o in spec.items():
+        if o['required'] and not _present(options.get(dest, _MISSING)):
+            errors.append({'path': dest, 'rule': 'required', 'message': 'required'})
+    for rule in COMMAND_RULES:
+        if rule['kind'] != 'error' or rule['scope'] != f'command:{name}':
+            continue
+        if all(_holds(c, options) for c in rule['when']):
+            for effect in rule['then']:
+                bad = _broken(effect, options)
+                if bad:
+                    errors.append({'path': bad, 'rule': rule['id'], 'message': rule['message']})
+    return errors
+
+
+def command_scenario(scenario_id: str) -> Dict[str, Any]:
+    for s in COMMAND_SCENARIOS:
+        if s['id'] == scenario_id:
+            return copy.deepcopy(s)
+    raise KeyError(scenario_id)
+
+
 def document() -> Dict[str, Any]:
     return {'$schema': 'https://json-schema.org/draft/2020-12/schema',
             'title': 'A2C request schema', 'schema_version': SCHEMA_VERSION, 'since': 'a2c-framework v1.11.0',
             'description': __doc__.split('\n\n')[0],
-            'entries': ENTRIES, '$defs': DEFS, 'x-rules': RULES, 'x-scenarios': SCENARIOS}
+            'entries': ENTRIES, '$defs': DEFS, 'x-rules': RULES, 'x-scenarios': SCENARIOS,
+            'x-commands': commands(), 'x-command-rules': COMMAND_RULES, 'x-command-scenarios': COMMAND_SCENARIOS}
 
 
 # ---------------------------------------------------------------------------- evaluation
@@ -626,7 +865,11 @@ def _broken(effect, data) -> Optional[str]:
     if 'within' in effect:
         known = set(map(str, resolve(data, effect['of'])))
         return effect['within'] if any(str(v) not in known for v in resolve(data, effect['within'])) else None
-    return None                                         # hide, options, derive: UI only
+    if 'match' in effect:                               # v1.12.0: every value at the path matches the pattern
+        values = resolve(data, effect['match'])
+        return effect['match'] if any(not (isinstance(v, str) and re.search(effect['pattern'], v))
+                                      for v in values if v is not None) else None
+    return None                                         # hide, options, derive, note: UI only
 
 
 def _instances(node, schema_node, path, out):

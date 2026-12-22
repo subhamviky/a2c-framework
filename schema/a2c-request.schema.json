@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A2C request schema",
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "since": "a2c-framework v1.11.0",
   "description": "The input of A2C's public entry points, as one machine-readable document (A2C v1.11.0).",
   "entries": {
@@ -2740,6 +2740,929 @@
         "platform": "azure",
         "project_type": "fastapi_microservice",
         "package_name": "payments_service"
+      }
+    }
+  ],
+  "x-commands": {
+    "aidlc-build": {
+      "summary": "Create a scaffold from a request, or bring an existing one to this A2C version (--upgrade).",
+      "program": "aidlc-build",
+      "subcommand": null,
+      "options": [
+        {
+          "dest": "request",
+          "flag": "--request",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "AIDLCPipelineRequest JSON file (optional with --upgrade: the manifest has it)"
+        },
+        {
+          "dest": "upgrade",
+          "flag": "--upgrade",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "bring an existing scaffold to this A2C version (replaces untouched files, writes a2c-upgrade.patch for files you changed)",
+          "metavar": "PROJECT_DIR"
+        },
+        {
+          "dest": "baseline",
+          "flag": "--baseline",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "with --upgrade: the same request built by the A2C version that scaffolded the project",
+          "metavar": "DIR"
+        },
+        {
+          "dest": "output",
+          "flag": "--output",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "directory the project folder is created in",
+          "default": "."
+        },
+        {
+          "dest": "run_tests",
+          "flag": "--run-tests",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "run the generated tests in Phase C"
+        },
+        {
+          "dest": "repository_layout",
+          "flag": "--repository-layout",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "monorepo: move the generated workflows to the repository root, scoped to the service",
+          "choices": [
+            "single",
+            "monorepo"
+          ]
+        },
+        {
+          "dest": "commit",
+          "flag": "--commit",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "v1.5 (AD-01): commit the result on a new branch, authored by you, with the Assisted-by trailer and a change record (needs a clean git working tree)"
+        },
+        {
+          "dest": "author",
+          "flag": "--author",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "with --commit, locally: \"Name <email>\"; the email must be your git identity"
+        },
+        {
+          "dest": "signoff",
+          "flag": "--signoff",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "with --commit: add your Signed-off-by (the tool never adds it on its own)"
+        },
+        {
+          "dest": "verbose",
+          "flag": "--verbose",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": ""
+        }
+      ]
+    },
+    "aidlc-change": {
+      "summary": "Change an existing project from a prompt: a plan, edits, the tests, a commit with a change record (and a pull request with --pr).",
+      "program": "aidlc-change",
+      "subcommand": null,
+      "options": [
+        {
+          "dest": "project",
+          "flag": "--project",
+          "kind": "value",
+          "type": "string",
+          "required": true,
+          "help": "the project folder (with src/ and tests/)"
+        },
+        {
+          "dest": "prompt",
+          "flag": "--prompt",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "the change request"
+        },
+        {
+          "dest": "prompt_file",
+          "flag": "--prompt-file",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "the change request, from a file"
+        },
+        {
+          "dest": "reviewed_plan",
+          "flag": "--reviewed-plan",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "JSON plan envelope from a trusted local reviewer"
+        },
+        {
+          "dest": "reviewed_digest",
+          "flag": "--reviewed-digest",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "SHA-256 of the exact reviewed plan envelope"
+        },
+        {
+          "dest": "target",
+          "flag": "--target",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "path::Class.method (relative to the project) to change"
+        },
+        {
+          "dest": "kind",
+          "flag": "--kind",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "feature | fix | refactor | breaking (else the plan proposes)",
+          "choices": [
+            "feature",
+            "fix",
+            "refactor",
+            "breaking"
+          ]
+        },
+        {
+          "dest": "llm",
+          "flag": "--llm",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "profile:<E2A provider profile> or replay:<answers.json> (default: E2A_PROVIDER_PROFILE)"
+        },
+        {
+          "dest": "model_id",
+          "flag": "--model-id",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "the model name recorded in the trailer and the change record"
+        },
+        {
+          "dest": "record",
+          "flag": "--record",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "save the model's answers to this file, for replay"
+        },
+        {
+          "dest": "test_command",
+          "flag": "--test-command",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "how to run the project's tests (default: pytest with src/ on the path)"
+        },
+        {
+          "dest": "no_tests",
+          "flag": "--no-tests",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "do not run the tests (the project CI still does)"
+        },
+        {
+          "dest": "max_attempts",
+          "flag": "--max-attempts",
+          "kind": "value",
+          "type": "integer",
+          "required": false,
+          "help": "",
+          "default": 3
+        },
+        {
+          "dest": "allow_infra",
+          "flag": "--allow-infra",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "allow Terraform, CI and container files in the plan"
+        },
+        {
+          "dest": "author",
+          "flag": "--author",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "locally: \"Name <email>\"; the email must be your git identity"
+        },
+        {
+          "dest": "signoff",
+          "flag": "--signoff",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "add your Signed-off-by (never added on its own)"
+        },
+        {
+          "dest": "yes",
+          "flag": "--yes",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "do not ask to confirm the plan (the workflow)"
+        },
+        {
+          "dest": "pr",
+          "flag": "--pr",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "push the branch and open the pull request (gh)"
+        }
+      ]
+    },
+    "aidlc-session": {
+      "summary": "A local, read-only engineering session over a committed snapshot: it reads only the files granted; requests are typed on stdin (/read PATH, /refresh, /quit, or a question).",
+      "program": "aidlc-session",
+      "subcommand": null,
+      "options": [
+        {
+          "dest": "repository",
+          "flag": null,
+          "kind": "value",
+          "type": "string",
+          "required": true,
+          "help": ""
+        },
+        {
+          "dest": "allow",
+          "flag": "--allow",
+          "kind": "list",
+          "type": "string",
+          "required": true,
+          "help": "Grant reads of this committed repository-relative file",
+          "metavar": "PATH"
+        },
+        {
+          "dest": "allow_spec",
+          "flag": "--allow-spec",
+          "kind": "list",
+          "type": "string",
+          "required": false,
+          "help": "Grant deterministic reads of a committed specification",
+          "metavar": "PATH"
+        },
+        {
+          "dest": "allow_change",
+          "flag": "--allow-change",
+          "kind": "list",
+          "type": "string",
+          "required": false,
+          "help": "Grant read-only access to this local change record",
+          "metavar": "PROJECT:CHANGE_ID"
+        },
+        {
+          "dest": "specialist_reads",
+          "flag": "--specialist-reads",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "Delegate adaptive snapshot reads to the bounded local specialist"
+        },
+        {
+          "dest": "policy_factory",
+          "flag": "--policy-factory",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "Trusted local factory for redact, config, evaluate and prices",
+          "metavar": "MODULE:CALLABLE"
+        }
+      ]
+    },
+    "aidlc-verify": {
+      "summary": "The AI-DLC gate for a pull request, whoever or whatever wrote it.",
+      "program": "aidlc-verify",
+      "subcommand": null,
+      "options": [
+        {
+          "dest": "project",
+          "flag": "--project",
+          "kind": "value",
+          "type": "string",
+          "required": true,
+          "help": "the service folder (the repository root for a single project)"
+        },
+        {
+          "dest": "base",
+          "flag": "--base",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "the branch the pull request merges into",
+          "default": "origin/main"
+        },
+        {
+          "dest": "allow_infra",
+          "flag": "--allow-infra",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "a maintainer's allowance for infrastructure files"
+        },
+        {
+          "dest": "allow_regeneration",
+          "flag": "--allow-regeneration",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "a maintainer's allowance for A2C's records and declarations: a pull request an A2C run (aidlc-build --upgrade, aidlc-change) made"
+        },
+        {
+          "dest": "test_command",
+          "flag": "--test-command",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "run the project tests with this shell command"
+        },
+        {
+          "dest": "report",
+          "flag": "--report",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "also write the JSON report to this file"
+        }
+      ]
+    },
+    "aidlc-provenance report": {
+      "summary": "Split the generated files by what happened to them since A2C wrote them.",
+      "program": "aidlc-provenance",
+      "subcommand": "report",
+      "options": [
+        {
+          "dest": "project",
+          "flag": "--project",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "",
+          "default": "."
+        },
+        {
+          "dest": "json",
+          "flag": "--json",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": ""
+        },
+        {
+          "dest": "require_disposition",
+          "flag": "--require-disposition",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "exit 1 while any modified file has no (current) disposition"
+        }
+      ]
+    },
+    "aidlc-provenance mark": {
+      "summary": "Record why generated files were changed (completed or corrected).",
+      "program": "aidlc-provenance",
+      "subcommand": "mark",
+      "options": [
+        {
+          "dest": "files",
+          "flag": null,
+          "kind": "list",
+          "type": "string",
+          "required": true,
+          "help": "paths as in the manifest (relative to the repository root)",
+          "min_items": 1
+        },
+        {
+          "dest": "disposition",
+          "flag": "--as",
+          "kind": "value",
+          "type": "string",
+          "required": true,
+          "help": "",
+          "choices": [
+            "completed",
+            "corrected"
+          ]
+        },
+        {
+          "dest": "reason",
+          "flag": "--reason",
+          "kind": "value",
+          "type": "string",
+          "required": true,
+          "help": ""
+        },
+        {
+          "dest": "project",
+          "flag": "--project",
+          "kind": "value",
+          "type": "string",
+          "required": false,
+          "help": "",
+          "default": "."
+        }
+      ]
+    }
+  },
+  "x-command-rules": [
+    {
+      "id": "build.request_or_upgrade",
+      "scope": "command:aidlc-build",
+      "kind": "error",
+      "when": [
+        {
+          "path": "upgrade",
+          "present": false
+        }
+      ],
+      "then": [
+        {
+          "require": "request"
+        }
+      ],
+      "message": "aidlc-build needs --request, except with --upgrade (the manifest has it)",
+      "enforced_by": "aidlc-build (argument check)",
+      "example": {
+        "scenario": "build-create",
+        "unset": [
+          "request"
+        ]
+      }
+    },
+    {
+      "id": "build.author_needs_commit",
+      "scope": "command:aidlc-build",
+      "kind": "error",
+      "when": [
+        {
+          "path": "author",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "in": "commit",
+          "values": [
+            true
+          ],
+          "default": false
+        }
+      ],
+      "message": "--author goes with --commit",
+      "enforced_by": "aidlc-build (argument check)",
+      "example": {
+        "scenario": "build-create",
+        "unset": [
+          "commit",
+          "signoff"
+        ],
+        "set": {
+          "author": "Dev <dev@example.com>"
+        }
+      }
+    },
+    {
+      "id": "build.signoff_needs_commit",
+      "scope": "command:aidlc-build",
+      "kind": "error",
+      "when": [
+        {
+          "path": "signoff",
+          "eq": true
+        }
+      ],
+      "then": [
+        {
+          "in": "commit",
+          "values": [
+            true
+          ],
+          "default": false
+        }
+      ],
+      "message": "--signoff goes with --commit",
+      "enforced_by": "aidlc-build (argument check)",
+      "example": {
+        "scenario": "build-create",
+        "unset": [
+          "commit"
+        ]
+      }
+    },
+    {
+      "id": "build.baseline_with_upgrade",
+      "scope": "command:aidlc-build",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "upgrade",
+          "present": false
+        }
+      ],
+      "then": [
+        {
+          "hide": "baseline"
+        }
+      ],
+      "message": "--baseline is read only with --upgrade"
+    },
+    {
+      "id": "change.prompt",
+      "scope": "command:aidlc-change",
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "require_any": [
+            "prompt",
+            "prompt_file"
+          ]
+        }
+      ],
+      "message": "a change needs --prompt or --prompt-file",
+      "enforced_by": "aidlc-change (change)",
+      "example": {
+        "scenario": "change-feature",
+        "unset": [
+          "prompt"
+        ]
+      }
+    },
+    {
+      "id": "change.reviewed_pair",
+      "scope": "command:aidlc-change",
+      "kind": "error",
+      "when": [
+        {
+          "path": "reviewed_digest",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "require": "reviewed_plan"
+        }
+      ],
+      "message": "a reviewed change gives both --reviewed-plan and --reviewed-digest",
+      "enforced_by": "aidlc-change (reviewed_plan)",
+      "example": {
+        "scenario": "change-reviewed",
+        "unset": [
+          "reviewed_plan"
+        ]
+      }
+    },
+    {
+      "id": "change.reviewed_digest",
+      "scope": "command:aidlc-change",
+      "kind": "error",
+      "when": [
+        {
+          "path": "reviewed_plan",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "require": "reviewed_digest"
+        }
+      ],
+      "message": "a reviewed change gives both --reviewed-plan and --reviewed-digest",
+      "enforced_by": "aidlc-change (reviewed_plan)",
+      "example": {
+        "scenario": "change-reviewed",
+        "unset": [
+          "reviewed_digest"
+        ]
+      }
+    },
+    {
+      "id": "change.reviewed_local",
+      "scope": "command:aidlc-change",
+      "kind": "error",
+      "when": [
+        {
+          "path": "reviewed_plan",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "forbid": "pr"
+        },
+        {
+          "forbid": "allow_infra"
+        },
+        {
+          "forbid": "no_tests"
+        },
+        {
+          "forbid": "test_command"
+        }
+      ],
+      "message": "a reviewed change runs locally with the normal tests: no --pr, --allow-infra, --no-tests or --test-command",
+      "enforced_by": "aidlc-change (reviewed_plan)",
+      "example": {
+        "scenario": "change-reviewed",
+        "set": {
+          "pr": true
+        }
+      }
+    },
+    {
+      "id": "change.reviewed_scope",
+      "scope": "command:aidlc-change",
+      "kind": "error",
+      "when": [
+        {
+          "path": "reviewed_plan",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "forbid": "target"
+        },
+        {
+          "forbid": "kind"
+        },
+        {
+          "in": "max_attempts",
+          "values": [
+            1,
+            2,
+            3
+          ],
+          "default": 3
+        }
+      ],
+      "message": "a reviewed change uses the reviewed targets and kind, with at most 3 attempts",
+      "enforced_by": "aidlc-change (reviewed_plan)",
+      "example": {
+        "scenario": "change-reviewed",
+        "set": {
+          "kind": "fix"
+        }
+      }
+    },
+    {
+      "id": "change.unattended",
+      "scope": "command:aidlc-change",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "reviewed_plan",
+          "present": false
+        }
+      ],
+      "then": [
+        {
+          "note": "yes"
+        }
+      ],
+      "message": "without a terminal (a workflow) the plan is confirmed with --yes; the pull request review is the confirmation there"
+    },
+    {
+      "id": "change.reviewed_fields",
+      "scope": "command:aidlc-change",
+      "kind": "ui",
+      "when": [
+        {
+          "path": "reviewed_plan",
+          "present": true
+        }
+      ],
+      "then": [
+        {
+          "hide": "target"
+        },
+        {
+          "hide": "kind"
+        },
+        {
+          "hide": "pr"
+        },
+        {
+          "hide": "allow_infra"
+        },
+        {
+          "hide": "no_tests"
+        },
+        {
+          "hide": "test_command"
+        },
+        {
+          "hide": "yes"
+        }
+      ],
+      "message": "the reviewed plan fixes the targets and the kind, and runs locally"
+    },
+    {
+      "id": "session.allow_change",
+      "scope": "command:aidlc-session",
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "match": "allow_change[*]",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*:chg-[0-9a-f]{8}$"
+        }
+      ],
+      "message": "--allow-change is PROJECT:CHANGE_ID (a change id is chg- and 8 hex digits)",
+      "enforced_by": "aidlc-session (argument check)",
+      "example": {
+        "scenario": "session-read-only",
+        "set": {
+          "allow_change": [
+            "orders-service:42"
+          ]
+        }
+      }
+    },
+    {
+      "id": "session.policy_factory",
+      "scope": "command:aidlc-session",
+      "kind": "error",
+      "when": [],
+      "then": [
+        {
+          "match": "policy_factory",
+          "pattern": "^[^:]+:.+$"
+        }
+      ],
+      "message": "--policy-factory is MODULE:CALLABLE",
+      "enforced_by": "aidlc-session (argument check)",
+      "example": {
+        "scenario": "session-read-only",
+        "set": {
+          "policy_factory": "mypolicy"
+        }
+      }
+    }
+  ],
+  "x-command-scenarios": [
+    {
+      "id": "build-create",
+      "command": "aidlc-build",
+      "title": "Create a scaffold, committed like a first commit",
+      "summary": "Build from a request file on a new branch, with a provenance trailer and your sign-off.",
+      "options": {
+        "request": "request.json",
+        "output": "services",
+        "commit": true,
+        "signoff": true
+      }
+    },
+    {
+      "id": "build-upgrade",
+      "command": "aidlc-build",
+      "title": "Upgrade a project to this A2C version",
+      "summary": "The manifest holds the request. Untouched files are replaced; files you changed get a patch, files you deleted stay deleted.",
+      "options": {
+        "upgrade": "services/orders-service",
+        "output": "services"
+      }
+    },
+    {
+      "id": "build-upgrade-baseline",
+      "command": "aidlc-build",
+      "title": "Upgrade against a baseline build",
+      "summary": "For a project scaffolded before manifests: compare with the same request built by the old version.",
+      "options": {
+        "upgrade": "services/orders-service",
+        "baseline": "baseline/orders-service",
+        "request": "request.json",
+        "output": "services"
+      }
+    },
+    {
+      "id": "change-feature",
+      "command": "aidlc-change",
+      "title": "Change a project from a prompt",
+      "summary": "A model plans and edits through an E2A provider profile; the tests run; a commit with a change record follows.",
+      "options": {
+        "project": "services/orders-service",
+        "prompt": "Add a refund-status question to the status agent.",
+        "kind": "feature",
+        "llm": "profile:simulated",
+        "yes": true
+      }
+    },
+    {
+      "id": "change-replay",
+      "command": "aidlc-change",
+      "title": "Replay a recorded change, offline",
+      "summary": "Answers recorded with --record are replayed, so the change runs without a model.",
+      "options": {
+        "project": "services/orders-service",
+        "prompt_file": "changes/refund-status.md",
+        "llm": "replay:answers.json",
+        "yes": true
+      }
+    },
+    {
+      "id": "change-pr",
+      "command": "aidlc-change",
+      "title": "Change in a workflow, with a pull request",
+      "summary": "Unattended: the plan is confirmed by --yes and the pull request review.",
+      "options": {
+        "project": "services/orders-service",
+        "prompt_file": "changes/refund-status.md",
+        "llm": "profile:simulated",
+        "yes": true,
+        "pr": true
+      }
+    },
+    {
+      "id": "change-reviewed",
+      "command": "aidlc-change",
+      "title": "Carry out a reviewed plan",
+      "summary": "A plan a reviewer approved locally, fixed by its digest: same targets and kind, local, normal tests.",
+      "options": {
+        "project": "services/orders-service",
+        "prompt_file": "changes/refund-status.md",
+        "llm": "profile:simulated",
+        "reviewed_plan": "review/plan.json",
+        "reviewed_digest": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "session-read-only",
+      "command": "aidlc-session",
+      "title": "A read-only engineering session",
+      "summary": "Questions about granted files and a change record, over one committed snapshot.",
+      "options": {
+        "repository": ".",
+        "allow": [
+          "services/orders-service/src/orders_service/agents/router_agent.py"
+        ],
+        "allow_spec": [
+          "services/orders-service/docs/a2c/spec.md"
+        ],
+        "allow_change": [
+          "orders-service:chg-1a2b3c4d"
+        ]
+      }
+    },
+    {
+      "id": "verify-pr",
+      "command": "aidlc-verify",
+      "title": "Gate a pull request",
+      "summary": "Paths, compile, conformance, secret scan, critic concurrency and the project tests.",
+      "options": {
+        "project": "services/orders-service",
+        "base": "origin/main",
+        "test_command": "pytest -q"
+      }
+    },
+    {
+      "id": "provenance-report",
+      "command": "aidlc-provenance report",
+      "title": "What happened to the generated files",
+      "summary": "Unchanged, completed, corrected or unclassified; fail while any change has no disposition.",
+      "options": {
+        "project": "services/orders-service",
+        "json": true,
+        "require_disposition": true
+      }
+    },
+    {
+      "id": "provenance-mark",
+      "command": "aidlc-provenance mark",
+      "title": "Record why generated files changed",
+      "summary": "A developer completed generated code (or corrected it); the reason is kept with the manifest.",
+      "options": {
+        "files": [
+          "services/orders-service/src/orders_service/agents/order_agent.py"
+        ],
+        "disposition": "completed",
+        "reason": "Order agent logic written by the team.",
+        "project": "services/orders-service"
       }
     }
   ]
