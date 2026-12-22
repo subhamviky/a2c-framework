@@ -415,7 +415,7 @@ BootstrapAndGenerateWorkflow.execute(scaffold_request, config)
     1  RequirementsAgent validates project_type, mandatory_nfrs
     2  IaCAgent generates Terraform (ECS/EKS/Cloud Run)
     3  CodeGenAgent generates Clean Architecture microservice code
-    4  CICDAgent generates GitHub Actions with OIDC, RAGAS, Trivy
+    4  CICDAgent generates GitHub Actions with OIDC, the release gate, Trivy
     5  CodeCriticAgent validates NFR completeness score >= 0.75
 
   Output: {scaffold_result: ScaffoldResult, generation_result: DevRequest}
