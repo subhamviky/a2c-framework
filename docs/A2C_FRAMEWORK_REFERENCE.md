@@ -678,6 +678,12 @@ The baseline's conformance runs in a temporary `git worktree` of the merge base,
   - every error rule's example is refused by both;
   - four scenarios build offline, one with A2C off.
 
+**The continuing commands (v1.12.0, schema version 1.1):**
+- `x-commands` describes `aidlc-build` (create and `--upgrade`), `aidlc-change`, `aidlc-session`, `aidlc-verify` and `aidlc-provenance report` / `mark`. The options are read from each command's argparse parser (`build_parser()`; `aidlc-change`'s `parser()`).
+- `x-command-rules` holds the checks between options that each command makes. `x-command-scenarios` holds eleven ready command lines.
+- `command_line()` renders options in the parser's order; `validate_command()` checks them.
+- The smoke test runs each scenario through the command's own argument checks, and each rule's example must be refused by them.
+
 **Two facts the schema records:**
 - `aidlc-build` with A2C off (`a2c_sdlc.enabled: false`) builds the G2C classes and the P0 scaffold, skips Phase B, and Phase C checks what ran (v1.11.1; v1.11.0 failed such a build because Phase C always required A2C's artifacts).
 - An E2A v1.2 agent always takes its base class from the installed package, so "abstract and inherited in one call" is an A2C variation.
