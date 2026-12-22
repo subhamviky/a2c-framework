@@ -16,7 +16,7 @@ A2C extends E2A. E2A governs agentic AI systems. A2C uses those governed agents 
 
 ## 1. Executive Summary
 
-The Architecture-to-Code (A2C) Framework is a developer platform methodology that uses E2A-governed agentic AI to generate production-grade software artifacts: microservice code, Infrastructure-as-Code (IaC), CI/CD pipelines, and NFR implementations. It addresses a fundamental gap: code generators produce functional code but not architecturally sound code. A2C enforces enterprise architecture patterns — idempotency, circuit breakers, observability, policy-as-code — at generation time through agent governance, not through post-generation review.
+The Architecture-to-Code (A2C) Framework is a developer platform methodology that uses E2A-governed agentic AI to generate the scaffold of a service: microservice code, Infrastructure-as-Code (IaC), CI/CD pipelines, and NFR implementations. It addresses a fundamental gap: code generators produce functional code but not architecturally sound code. A2C enforces enterprise architecture patterns — idempotency, circuit breakers, observability, policy-as-code — at generation time through agent governance, not through post-generation review.
 
 A2C extends E2A in one precise direction: E2A defines how to build governed agentic AI systems. A2C uses those governed agents as the engine for a developer platform that generates governed software. The developer specifies the requirement. The agent enforces the architecture.
 
@@ -91,7 +91,7 @@ CodeGenAgent        ← generates Clean Architecture microservice code
     ↓
 IaCAgent            ← generates Terraform / Azure Bicep / CDK IaC
     ↓
-CICDAgent           ← generates GitHub Actions workflows with RAGAS gate, Trivy, rollback
+CICDAgent           ← generates GitHub Actions workflows with OIDC, Trivy, the release gate and a rollback step
     ↓
 CodeCriticAgent     ← validates all artifacts: NFRs present, architecture layers correct
     ↓
@@ -433,7 +433,7 @@ A2C applies the same NFR-First development sequence from the E2A Enterprise Fram
 | 1 | `RequirementsAgent` | Project spec: TypedDict schema, NFR list, architecture layer map, E2A class mapping | ABAP package design + transport structure + interface contract |
 | 2 | `IaCAgent` | Terraform: ECS/EKS/Cloud Run, ALB, SQS/DLQ, OpenSearch, Secrets Manager, VPC | SAP system landscape provisioning (DEV → QA → PROD) |
 | 3 | `CodeGenAgent` (Observability) | Observability module: structlog JSON, OTel tracing, CloudWatch custom metrics, SLO checker, error budget | CDS analytical views + SAP Cloud ALM integration |
-| 4 | `CICDAgent` | GitHub Actions: OIDC auth, RAGAS eval gate, Trivy scan, ECR push, ECS deploy, auto-rollback | SAP CTS+ transport with ATC approval gates |
+| 4 | `CICDAgent` | GitHub Actions: OIDC auth, tests, the E2A release gate, Trivy scan, image build, deploy, a rollback step (a placeholder until a cloud account exists) | SAP CTS+ transport with ATC approval gates |
 | 5 | `CodeGenAgent` (NFRs) | NFR module: pybreaker circuit breakers, tenacity retry, FinOps token routing, policy-as-code YAML, LLM cache | ABAP resilience framework + authorisation objects |
 | 6 | `CodeCriticAgent` | Validation report: NFR patterns confirmed present, architecture layers verified, quality score ≥ 0.75 | ATC transport check + authorisation review + quality gate |
 
