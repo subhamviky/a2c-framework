@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.11.1 · `aidlc-build` with A2C off
+
+### Fixed
+- **`aidlc-build` builds G2C and P0 alone.** With `a2c_sdlc.enabled: false`, the pipeline skips Phase B (A2C), but Phase C still required A2C's own artifacts: `.github/workflows/a2c-ci.yml`, `infra/main.tf` and `docs/a2c/spec.md`. So every such build failed. E2A's pipeline reported the failure under its generic message, "Single Public Entry Point Rule violated"; E2A's conformance check over `src/` itself passed. Phase C now requires those three only when A2C ran. It still requires CI, the Dockerfile, the build file, conformance and compilation.
+- **Correction to the v1.11.0 note.** That note said such a build also failed on the conformance of A2C's code. It did not: the missing artifacts were the only cause.
+- **Checked on the built project:** `aidlc-verify` passes on it, and `aidlc-build --upgrade` runs on it.
+
+### Changed
+- **Request schema.** Removed the error rule `aidlc.build_needs_a2c`. Added:
+  - the UI rule `aidlc.a2c_off`: delivery fields hide when A2C is off;
+  - the scenario `aidlc-without-a2c`.
+  
+  The schema now has 37 rules (23 error rules) and 12 scenarios.
+- **`smoke_test_request_schema.py`: 121 checks.** It builds the A2C-off scenario and checks three things: Phase C verified the project; there are no A2C artifacts, while P0's and G2C's are there; and the standing context and the manifest are written.
+
 ## v1.11.0 · The request schema: what each entry point takes, machine-readable
 
 ### Added

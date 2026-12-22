@@ -477,8 +477,8 @@ What each entry point takes is one machine-readable document: [`schema/a2c-reque
 - **What it covers:** the `aidlc-build`, `g2c-generate` and `p0-bootstrap` requests, with their sections (context, harness, prompt, delivery).
 - **What it holds:**
   - the cross-field rules (when a condition holds, a field is required, refused, hidden or derived);
-  - eleven ready scenarios, from "P0 only" to "abstract and inherited in one call" to a full AI-DLC build.
-- **How it is kept honest:** [`smoke_test_request_schema.py`](smoke_test_request_schema.py) checks that the schema and the code agree, rule by rule, and builds three of the scenarios.
+  - twelve ready scenarios, from "P0 only" to "abstract and inherited in one call" to "G2C and P0 only (A2C off)" to a full AI-DLC build.
+- **How it is kept honest:** [`smoke_test_request_schema.py`](smoke_test_request_schema.py) checks that the schema and the code agree, rule by rule, and builds four of the scenarios.
 - **To check a request:** `python -m a2c_request_schema check aidlc-build request.json`.
 
 ## Compatibility
