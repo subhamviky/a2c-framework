@@ -431,7 +431,8 @@ def mark_origins(project_dir: Path, rel_paths: Iterable[str], origin: str, chang
     origins = manifest.setdefault('origins', {})
     for rel in rel_paths:
         origins[rel] = {'origin': origin, 'change_id': change}
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    from a2c_upgrade import dump_manifest      # the request keeps its order
+    path.write_text(dump_manifest(manifest), encoding='utf-8')
     return True
 
 

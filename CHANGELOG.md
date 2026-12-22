@@ -9,6 +9,7 @@
 - `smoke_test_verify.py` (29 checks), added to CI.
 
 ### Fixed
+- **The manifest keeps the request's order.** `.a2c/manifest.json` was written with every key sorted, the request included, so an `aidlc-build --upgrade` that read the request back from the manifest reordered the fields of generated output models (found upgrading the GenAI assistant). Only `request` keeps its order now; the other keys stay sorted. Manifests written before this fix still hold a sorted request: pass the original with `--request`. `smoke_test_manifest_order.py` (6 checks), added to CI.
 - `a2c_change.verify()` compared conformance findings with their line numbers, so code moved down by an edit could be reported as a new finding. It now compares them without.
 
 ## v1.9.1 · Versioned direct source reads

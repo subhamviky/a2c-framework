@@ -72,11 +72,19 @@ def clean_request(request: Dict[str, Any]) -> Dict[str, Any]:
 def write_manifest(output: Path, project: str, request: Dict[str, Any]) -> Path:
     path = Path(output) / project / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({'generator': 'a2c-framework', 'version': a2c_version(),
-                                'request': clean_request(request),
-                                'files': generated_files(output, project)}, indent=2, sort_keys=True) + '\n',
-                    encoding='utf-8')
+    path.write_text(dump_manifest({'generator': 'a2c-framework', 'version': a2c_version(),
+                                   'request': clean_request(request),
+                                   'files': generated_files(output, project)}), encoding='utf-8')
     return path
+
+
+def dump_manifest(data: Dict[str, Any]) -> str:
+    """The manifest as JSON: every key sorted except inside `request`, which keeps the order the
+    user wrote. Generation follows that order (an output schema's fields become a model's fields in
+    order), so an upgrade that reads the request back from the manifest must see the same order."""
+    ordered = {k: (data[k] if k == 'request' else json.loads(json.dumps(data[k], sort_keys=True)))
+               for k in sorted(data)}
+    return json.dumps(ordered, indent=2) + '\n'
 
 
 def _text(path: Path) -> List[str]:
@@ -164,4 +172,4 @@ def write_manifest_from(project_dir: Path, request: Dict[str, Any], files: Dict[
         data['origins'] = origins                   # v1.5 (AD-01): kept across upgrades
     if dispositions:
         data['dispositions'] = dispositions         # v1.7: completed / corrected, kept across upgrades
-    path.write_text(json.dumps(data, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    path.write_text(dump_manifest(data), encoding='utf-8')

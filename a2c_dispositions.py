@@ -109,7 +109,8 @@ def mark(project_dir: Path, rel_paths: List[str], disposition: str, reason: str,
             raise DispositionError(f'{rel}: unchanged since generation, nothing to classify')
         records[rel] = {'disposition': disposition, 'reason': reason.strip(), 'by': by or getpass.getuser(),
                         'at': _now(), 'sha256': _sha(path)}
-    (project_dir / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    from a2c_upgrade import dump_manifest      # the request keeps its order
+    (project_dir / MANIFEST).write_text(dump_manifest(manifest), encoding='utf-8')
     return list(rel_paths)
 
 
