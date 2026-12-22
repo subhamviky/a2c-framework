@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · Managed coding agents: standing context and the AI-DLC gate
+## v1.10.0 · Managed coding agents: standing context and the AI-DLC gate
 
 ### Added
 - **Standing context for coding agents (backlog B-4).** `aidlc-build` writes `AGENTS.md`, `CLAUDE.md` and `.github/instructions/<project>.instructions.md` from the request, so Codex, the Copilot coding agent, Claude Code and Gemini CLI read the rules the gate enforces. Recorded in the manifest; a monorepo build moves the Copilot file to the repository root.
