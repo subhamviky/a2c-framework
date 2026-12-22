@@ -23,6 +23,7 @@ aidlc-build = "a2c_cli:main"
 aidlc-session = "a2c_interactive:main"
 aidlc-change = "a2c_change:main"
 aidlc-provenance = "a2c_dispositions:main"
+aidlc-verify = "a2c_verify:main"
 
 [project.urls]
 Repository = "https://github.com/subhamviky/a2c-framework"
@@ -44,6 +45,8 @@ py-modules = [
     "a2c_provenance",
     "a2c_settings",
     "a2c_signed_push",
+    "a2c_standing_context",
+    "a2c_verify",
     "a2c_upgrade",
     "a2c_abstract_class_generator",
     "a2c_inherited_class_generator",

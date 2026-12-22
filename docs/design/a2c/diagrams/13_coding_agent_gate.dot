@@ -1,0 +1,23 @@
+digraph gate {
+  rankdir=LR; nodesep=0.3; ranksep=0.4;
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fillcolor="#EEF3FA", color="#1F3864"];
+  edge [fontname="Helvetica", fontsize=9, color="#555555"];
+  label="Managed coding agents on an A2C service (unreleased): the request tells them the rules,\nthe gate checks their pull request like any other"; labelloc=t; fontname="Helvetica-Bold"; fontsize=12;
+
+  request [label="Request\n(.a2c/manifest.json)", fillcolor="#FFF2CC", color="#BF9000"];
+  build [label="aidlc-build\n(--upgrade)"];
+  subgraph cluster_ctx { label="Standing context (B-4)"; style=dashed; color="#999999"; fontname="Helvetica"; fontsize=10;
+    agents [label="AGENTS.md\nCodex, Copilot agent"]; claude [label="CLAUDE.md\n@AGENTS.md"]; copilot [label=".github/instructions/\n<project>.instructions.md"]; }
+  subgraph cluster_auth { label="Who writes the change"; style=dashed; color="#999999"; fontname="Helvetica"; fontsize=10;
+    person [label="A person"]; change [label="aidlc-change"]; managed [label="Managed coding agent\nClaude Code, Codex,\nCopilot agent, Gemini CLI"]; }
+  pr [label="Pull request /\nmerge request", fillcolor="#FFF2CC", color="#BF9000"];
+  labels [label="Maintainer labels\naidlc:regeneration\naidlc:allow-infra", fillcolor="#FCE5CD", color="#B45F06"];
+  gate [label="aidlc-verify\npaths, compile,\nconformance vs base,\nsecret scan, critic", fillcolor="#E2EFDA", color="#38761D"];
+  ci [label="Project CI\ntests, Terraform"];
+  review [label="Review and merge\n(branch protection:\nboth checks required)", fillcolor="#E2EFDA", color="#38761D"];
+
+  request -> build -> agents; build -> claude; build -> copilot;
+  agents -> managed [style=dashed, label="read"]; claude -> managed [style=dashed]; copilot -> managed [style=dashed];
+  person -> pr; change -> pr; managed -> pr;
+  pr -> gate; labels -> gate [style=dashed]; pr -> ci; gate -> review; ci -> review;
+}

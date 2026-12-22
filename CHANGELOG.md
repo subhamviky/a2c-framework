@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased · Managed coding agents: standing context and the AI-DLC gate
+
+### Added
+- **Standing context for coding agents (backlog B-4).** `aidlc-build` writes `AGENTS.md`, `CLAUDE.md` and `.github/instructions/<project>.instructions.md` from the request, so Codex, the Copilot coding agent, Claude Code and Gemini CLI read the rules the gate enforces. Recorded in the manifest; a monorepo build moves the Copilot file to the repository root.
+- **`aidlc-verify`** (`a2c_verify.py`): the gate for a pull request whoever wrote it. Path rules (records, declarations, infrastructure, environment files), then `a2c_change.verify()`: compile, conformance against the merge base, secret scan, critic. Exit 0, 1 or 2.
+- **CI templates:** the reusable workflow `.github/workflows/aidlc-verify.yml` and `ci-templates/aidlc-verify.gitlab-ci.yml`. A2C installs in its own virtual environment.
+- `smoke_test_verify.py` (29 checks), added to CI.
+
+### Fixed
+- `a2c_change.verify()` compared conformance findings with their line numbers, so code moved down by an edit could be reported as a new finding. It now compares them without.
+
 ## v1.9.1 · Versioned direct source reads
 
 - Route the interactive session's direct source read through its existing typed capability declaration.

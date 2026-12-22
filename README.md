@@ -403,6 +403,21 @@ aidlc-change --project orders --prompt "Refuse orders above the customer's credi
 - Python projects since v1.5.0; Java projects (Maven, e2a-java) since v1.5.1: the methods e2a-java
   declares `final` are never touched, and Maven compiles and tests every attempt.
 
+## Managed coding agents on an AI-DLC project: standing context and the gate
+
+A team can use a managed coding agent (Claude Code, OpenAI Codex, the GitHub Copilot coding agent, Gemini CLI) on a service A2C generated. Two pieces keep that agent inside the same rules as `aidlc-change`:
+
+- **Standing context (backlog B-4).** `aidlc-build` writes `AGENTS.md` (read by Codex and the Copilot coding agent), `CLAUDE.md` (Claude Code; it imports `AGENTS.md`) and `.github/instructions/<project>.instructions.md` (Copilot, scoped to the service) from the request. They state the rules below and the command that checks them. They are recorded in the manifest, so `--upgrade` keeps them current. A repository-level `AGENTS.md` written by people is never touched.
+- **The gate: `aidlc-verify`.** It checks a pull request whoever wrote it: `.a2c/` records and declarations change only in a regeneration, infrastructure only with a maintainer's allowance, `.env` files never; changed Python compiles; `e2a.conformance` finds nothing the base did not have (framework-owned methods); E2A's secret scan; the A2C critic (no provider SDK, own semaphore or rate limiter). It is `a2c_change.verify()`, the check `aidlc-change` already runs on its own model's edits.
+
+```bash
+aidlc-verify --project reconciliation-service --base origin/main      # exit 0 passed, 1 failed, 2 usage
+```
+
+In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make the job a required check. The two allowances come from labels that only maintainers may apply. A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.
+
+**What this proves, and what it does not.** `smoke_test_verify.py` builds a service and runs the gate on a passing change and on each kind of failing change, offline. The files tell a coding agent the rules; they enforce nothing. The gate enforces what it checks and nothing more: a change that passes it can still be wrong, which is why review and the project's own tests stay.
+
 ## Compatibility
 
 | a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |
