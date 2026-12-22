@@ -10,7 +10,7 @@
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
 | Source baseline | `subhamviky/a2c-framework` `v1.6.0` — `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`; on `subhamviky/e2a-framework` `v1.9.1` (the `e2a` package) |
-| Date | 22 December 2026 (Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
+| Date | 22 December 2026 (v1.11.0: the request schema, Section 5.11; Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
 | Status | Aligned to A2C v1.6.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
 
 ## Current implementation and release context
@@ -348,6 +348,25 @@ The model is bound through E2A: `--llm profile:<name>` takes any provider profil
 - An A2C upgrade from 1.2.0 with the gate workflow ([#39](https://github.com/subhamviky/payment-reconciliation-engine/pull/39)) failed the path rule on its two `.a2c/` records until the label is added.
 - A hook-level fix written by Claude Code ([#40](https://github.com/subhamviky/payment-reconciliation-engine/pull/40)) passed.
 - A dependency added by hand-editing `pyproject.toml` ([#41](https://github.com/subhamviky/payment-reconciliation-engine/pull/41)) passed the service's tests and failed the gate on that file alone.
+
+### 5.11 The request schema (v1.11.0)
+
+The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are described in one document, `a2c_request_schema` (export: `schema/a2c-request.schema.json`), so that a form, a linter or a coding agent can build a valid request without reading the code.
+
+- **The schema:** a JSON Schema subset per request.
+- **The rules:** cross-field rules in a small declarative form, each with a condition (`eq`, `ne`, `in`, `present`) and effects:
+  - error effects: `require`, `require_any`, `forbid`, `in`, `subset`, `unique`, `within`;
+  - UI-only effects: `hide`, `options`, `derive`.
+- **The scenarios:** eleven ready requests, one per supported variation.
+
+**Design choices:**
+- **Enumerations follow the code.** Values are read from the modules that enforce them (registry, factory, stages, NFR patterns), so they cannot drift.
+- **Every error rule is proved against the code.** Each names the code that enforces it, and `smoke_test_request_schema` checks that the code refuses the rule's example.
+- **Stricter in one place.** The schema refuses unknown keys, which the build ignores.
+
+**Two facts the work surfaced:**
+- `aidlc-build` needs A2C on, because Phase C verifies A2C's artifacts.
+- An E2A v1.2 agent's base class always comes from the installed package.
 
 ## 6. Data Contracts
 

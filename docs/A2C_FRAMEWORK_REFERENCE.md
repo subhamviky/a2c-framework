@@ -650,6 +650,38 @@ An `aidlc-build --upgrade` or `aidlc-change` pull request writes `.a2c/` records
 
 The baseline's conformance runs in a temporary `git worktree` of the merge base, removed afterwards. The checks after paths are `a2c_change.verify()`, unchanged except that its conformance comparison now ignores line numbers (the same fix applies to `aidlc-change`).
 
+## 13. The Request Schema (v1.11.0)
+
+`a2c_request_schema` describes the requests of the three entry points a person writes, and `schema/a2c-request.schema.json` is its export.
+
+| Entry | Request | Command |
+|---|---|---|
+| `aidlc-build` | `AIDLCPipelineRequest`: `context` (P0), `harness` (G2C), `prompt`, `a2c_sdlc` (A2C) | `aidlc-build --request request.json` |
+| `g2c-generate` | `GeneratorRequest` | `POST /generate`, or `GeneratorFactory.create(request).generate(request, config)` |
+| `p0-bootstrap` | `ScaffoldRequest` | `ProjectBootstrapperFactory.create(request, config).bootstrap(request, config)` |
+
+**What the document holds:**
+- **`$defs`:** a JSON Schema per request, with UI hints: `x-section`, `x-derived` (filled by the build) and `x-suggestions`.
+- **`x-rules`:** declarative cross-field rules.
+  - `error` rules are what the code refuses. Each names the code that enforces it and carries an example request it refuses.
+  - `ui` rules only shape a form: hide a field, offer values, derive one field from another.
+- **`x-scenarios`:** one ready request per supported variation, with the phases it runs.
+
+**How the schema follows the code:**
+- Enumerated values are read from the code that enforces them:
+  - the bootstrapper registry (only Python + Poetry and Java + Maven are registered);
+  - the generator factory;
+  - the governance stages, and e2a-java's subset of them;
+  - the NFR patterns and the evaluation keys.
+- `smoke_test_request_schema.py` checks the two agree:
+  - every example and scenario is valid for both;
+  - every error rule's example is refused by both;
+  - three scenarios build offline.
+
+**Two facts the schema records:**
+- `aidlc-build` needs A2C on: its Phase C verifies A2C's artifacts. G2C and P0 alone are the `g2c-generate` entry with a `scaffold`.
+- An E2A v1.2 agent always takes its base class from the installed package, so "abstract and inherited in one call" is an A2C variation.
+
 ## Related Documents and Diagrams
 
 The full high- and low-level design of A2C is in [`design/a2c/`](design/a2c/A2C_FRAMEWORK_DESIGN.md), with every diagram as PNG plus PlantUML or Graphviz source. This reference remains the contract; the design document explains how it fits together.
