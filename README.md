@@ -18,7 +18,11 @@ For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and
 
 ---
 
-<!-- design-docs-link -->**Design documents:** [this repository's design documents, Markdown and PDF](#design-documents) · [every design document across the portfolio](https://github.com/subhamviky/subhamviky/blob/main/DESIGN_DOCUMENTS.md)<!-- /design-docs-link -->
+<!-- design-docs-link -->
+
+**Design documents:** [this repository's design documents, Markdown and PDF](#design-documents) · [every design document across the portfolio](https://github.com/subhamviky/subhamviky/blob/main/DESIGN_DOCUMENTS.md)
+
+<!-- /design-docs-link -->
 
 ## 🏛️️ Executive Summary: The AI-Assisted SDLC as a Cloud-Native Pipeline
 
