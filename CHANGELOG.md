@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.12.2 · The requested port in the Python Makefile and `.env.example`
+
+### Fixed
+- **P0 Python: `make run` and `APP_PORT` in `.env.example` use the requested `port`.** Both templates had 8000 typed in, so a project requested with port 8080 ran its container on 8080 and `make run` on 8000. A request without a port still gets 8000. Projects already generated are not changed (A2C-004, #55).
+
 ## v1.12.1 · Neutral terms in generated READMEs
 
 ### Changed

@@ -1059,7 +1059,7 @@ htmlcov/
             '.env.example': f'''# Application
 APP_NAME={request.get("project_name", "app")}
 APP_ENV=development
-APP_PORT=8000
+APP_PORT={int(request.get('port', 8000))}
 LOG_LEVEL=INFO
 
 # Cloud Platform ({platform})
@@ -1270,7 +1270,8 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
         return files
 
     def _generate_makefile(self, request, config=None, **kwargs) -> str:
-        pkg = request.get('package_name', 'app')
+        pkg  = request.get('package_name', 'app')
+        port = int(request.get('port', 8000))
         return f'''.PHONY: install test lint build run docker-build clean
 
 install:
@@ -1287,7 +1288,7 @@ build:
 \tpoetry build
 
 run:
-\tpoetry run uvicorn {pkg}.main:app --reload --host 0.0.0.0 --port 8000
+\tpoetry run uvicorn {pkg}.main:app --reload --host 0.0.0.0 --port {port}
 
 docker-build:
 \tdocker build -t {pkg}:local .
