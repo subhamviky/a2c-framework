@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.14.1 · One broken gateway rule fails the G2C critic
+
+### Fixed
+- **A generated class that breaks one gateway rule no longer passes (A2C-020, #78).** A provider SDK import, a direct provider call, an own semaphore or rate limiter, or an agent-level `_validate_state` costs 0.25, so with one of them the score was exactly the threshold of 0.75 and the file was written. One finding now fails the gate, whatever the score and `min_critic_score`: G2C asks again and names the rule, and after three attempts the order ends with `critic_threshold_not_met`.
+
+### Changed
+- **Comments and docstrings no longer count as findings**, in Python, Java, Node and Go. A mere mention would otherwise fail the gate now. `aidlc-change` and `aidlc-verify` use the same check for Python files.
+
 ## v1.14.0 · Generating again keeps a developer's changes
 
 ### Fixed
