@@ -45,7 +45,7 @@ from a2c_base import MANDATORY_NFRS, NFR_PATTERNS
 from a2c_evaluation import EVALUATION_KEYS
 from a2c_layout import LAYOUTS
 from a2c_settings import NAME as SETTING_NAME
-from base_project_bootstrapper import BaseProjectBootstrapper, ProjectBootstrapperFactory
+from base_project_bootstrapper import PACKAGE_NAME, PROJECT_NAME, BaseProjectBootstrapper, ProjectBootstrapperFactory
 from generator_factory import GeneratorFactory
 import g2c_java12
 import g2c_v12
@@ -82,13 +82,13 @@ SCAFFOLD_PROPERTIES = {
                              'resolved by a model'),
     'config_path': _s('scaffold-config.json path'),
     'prompt': _s('Describe the project', description='Used when source is "prompt"'),
-    'project_name': _s('Project name', pattern=r'^[A-Za-z][A-Za-z0-9_-]*$'),
+    'project_name': _s('Project name', pattern=PROJECT_NAME),
     'runtime': _s('Runtime', enum=RUNTIMES, default='python'),
     'runtime_version': _s('Runtime version', **{'x-suggestions': ['3.12', '21']}),
     'build_tool': _s('Build tool', enum=sorted(BUILD_TOOL.values())),
     'platform': _s('Cloud platform', enum=PLATFORMS),
     'project_type': _s('Project type', enum=PYTHON_PROJECT_TYPES + JAVA_PROJECT_TYPES + ['langgraph_agent']),
-    'package_name': _s('Python package', pattern=r'^[a-z][a-z0-9_]*$'),
+    'package_name': _s('Python package', pattern=PACKAGE_NAME),
     'group_id': _s('Maven group id', pattern=r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'),
     'artifact_id': _s('Maven artifact id', pattern=r'^[a-z][a-z0-9-]*$'),
     'spring_boot_version': _s('Spring Boot version'),

@@ -28,6 +28,10 @@ from a2c_settings import env_example, java_yaml, normalize as normalize_settings
 
 logging.basicConfig(level=logging.INFO)
 
+# The documented form of the names that become folders (the request schema exports the same patterns)
+PROJECT_NAME = r'^[A-Za-z][A-Za-z0-9_-]*$'
+PACKAGE_NAME = r'^[a-z][a-z0-9_]*$'
+
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
 # ║  TypedDicts                                                              ║
@@ -229,6 +233,7 @@ class BaseProjectBootstrapper(ABC):
       PRIVATE   __write_file()                       — idempotent file writer
       PRIVATE   __create_directory()                 — mkdir -p
       PRIVATE   __generate_scaffold_key()            — business idempotency key
+      PRIVATE   __check_names()                      — names that become folders stay names
       PRIVATE   __is_already_scaffolded()            — idempotency check
       PRIVATE   __resolve_output_path()              — output path resolution
       PRIVATE   __write_build_manifest()             — runtime-aware manifest writer
@@ -278,7 +283,7 @@ class BaseProjectBootstrapper(ABC):
 
         Internal sequence (16 steps — fixed):
           1  Resolve config      load from JSON or prompt if source != 'inline'
-          2  Validate request    required fields, approved runtime/platform/build_tool
+          2  Validate request    required fields, approved runtime/platform/build_tool, safe names
           3  Idempotency check   skip if scaffold_key already scaffolded
           4  Plan scaffold       build ordered [{step, file, description}] task list
           5  Directory structure create project directory tree
@@ -320,6 +325,7 @@ class BaseProjectBootstrapper(ABC):
                     'fields (runtime, platform, build_tool, project_name and the '
                     "runtime-specific ones); the log names what is missing"
                 )
+            self.__check_names(request, config)
 
             # Step 3 — idempotency. With a store configured the ATOMIC CLAIM is the
             # authority (P0 Framework Reference 4.1); the directory check below is only
@@ -746,6 +752,20 @@ class BaseProjectBootstrapper(ABC):
 
     def __project_dir(self, request: ScaffoldRequest, config: dict) -> Path:
         return Path(self.__output_base(request, config)) / request.get('project_name', 'project')
+
+    def __check_names(self, request: ScaffoldRequest, config: dict) -> None:
+        """project_name and package_name become folders, so they are names, never paths (v1.12.3).
+        Base-owned: it runs for every bootstrapper, before the claim and before anything is written."""
+        names = [('project_name', PROJECT_NAME)]
+        if request.get('package_name') is not None:
+            names.append(('package_name', PACKAGE_NAME))
+        for field, pattern in names:
+            value = request.get(field)
+            if not isinstance(value, str) or not re.fullmatch(pattern.rstrip('$'), value):
+                raise ValueError(f'[{self.bootstrapper_name}] {field} {value!r} is not allowed: it must match {pattern}')
+        base = Path(self.__output_base(request, config)).resolve()
+        if base not in self.__project_dir(request, config).resolve().parents:     # e.g. a symbolic link
+            raise ValueError(f'[{self.bootstrapper_name}] the project folder is outside the output folder')
 
     def __is_already_scaffolded(self, request: ScaffoldRequest, config: dict) -> bool:
         """

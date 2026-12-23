@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.12.3 · P0 refuses project names that are paths
+
+### Security
+- **P0 checks `project_name` and `package_name` before it writes anything.** They were joined to the output folder unchecked, so a name such as `../escape` or an absolute path created the project elsewhere and returned success. Both must now have the form that the request schema already documents: `^[A-Za-z][A-Za-z0-9_-]*$` for `project_name` and `^[a-z][a-z0-9_]*$` for `package_name`. A project folder that resolves outside the output folder, for example through a symbolic link, is refused too. The check is in the base class, so it holds for every bootstrapper.
+- **Names that worked before and are refused now:** a project name with a space or a dot, or one that starts with a digit; a package name that is not snake_case (A2C-003).
+
 ## v1.12.2 · The requested port in the Python Makefile and `.env.example`
 
 ### Fixed
