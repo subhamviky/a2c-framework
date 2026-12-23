@@ -92,6 +92,27 @@ check('another runtime is a conflict', JavaMavenBootstrapper().bootstrap(java(d)
 check('the same key with a different request is a conflict',
       PythonPoetryBootstrapper().bootstrap(python(d, port=9000))['status'] == 'conflict')
 
+# with a store, a deliberate re-scaffold can change the folder after the first claim was settled
+class Again(PythonPoetryBootstrapper):
+    idempotency = False
+
+
+class AgainCrash(Again):
+    def _generate_readme_scaffold(self, *args, **kwargs):
+        raise RuntimeError('disk full')
+
+
+for name, Boot, platform, status in (('was rebuilt for another platform', Again, 'aws', 'conflict'),
+                                     ('was left half-written by a rebuild', AgainCrash, 'gcp', 'recovery_required')):
+    box, config = out(), {'idempotency_store': InMemoryClaimStore()}
+    PythonPoetryBootstrapper().bootstrap(python(box), config)
+    check('with a store: the stored answer is replayed while the folder is unchanged',
+          PythonPoetryBootstrapper().bootstrap(python(box), config)['status'] == 'replay')
+    Boot().bootstrap(python(box, platform=platform), config)
+    stale = PythonPoetryBootstrapper().bootstrap(python(box), config)
+    check(f'with a store: no stored success for a folder that {name}',
+          stale['success'] is False and stale['status'] == status)
+
 # ---- the same request is still a replay
 same = PythonPoetryBootstrapper().bootstrap(python(d), {'a2c': {'enabled': True}})
 check('the same request replays, with the A2C hand-off', same['status'] == 'replay' and same['success']

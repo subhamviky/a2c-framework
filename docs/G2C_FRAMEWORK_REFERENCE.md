@@ -955,6 +955,15 @@ Everything above describes one `generate()` call. In a shared environment severa
 
 The `generator_key` stays `name:type:runtime:platform`. In a multi-tenant deployment the claim is scoped by tenant, so two tenants generating the same agent name never collide. A run settles its claim as succeeded on success, as retryable on a transient failure (including a rejected or timed-out model call, or a cancelled run), as final when the critic threshold is not met after two retries, and as unknown (parked for reconciliation, never blindly re-run) when a failure occurs after the first file write began. The result carries a typed `status`: `generated`, `replay`, `in_progress`, `conflict`, `recovery_required`, `failed_final`, `inference_rejected`, `deadline_exceeded` or `critic_threshold_not_met`.
 
+### 17.1.1 Files a developer changed (v1.14.0)
+
+A claim protects against a second run only while its store lasts. The inherited generators therefore record the SHA-256 of every file they write in `<project>/.a2c/generated.json`, and compare before they write:
+
+- A file that is as it was generated is replaced. A missing file is written, so deleting a file is the way to have it generated again.
+- A file that was changed, or that differs and has no record, stops the run: status `conflict`, the files are named in `errors`, nothing is written, and the claim is released.
+
+`aidlc-build` makes the same check first, for every file in its manifest, before any phase runs; its report names `aidlc-build --upgrade`, which keeps changed files. The comparison comes after the model call, because only then is the new text known: with a model, a refused direct G2C run costs one generation.
+
 ### 17.2 Shared abstract classes
 
 The abstract class that `DeveloperPlatformWorkflow` places in `common/` can be shared: `abstract_class_source='path'` and `'package'` reference an existing artifact, and several `generator_key`s can point at one generated file. Two rules follow.

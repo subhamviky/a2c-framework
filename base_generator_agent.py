@@ -39,6 +39,7 @@ from a2c_concurrency import (
     ClaimGuard, DeadlineExceeded, Deadline, InferenceRejected,
     check_deadline, fingerprint_of, run_coro_sync, status_of,
 )
+from a2c_generated import refusal
 
 RUNTIME_PATTERNS = {
     'python': {'abstract_base': 'from abc import ABC, abstractmethod',
@@ -183,6 +184,10 @@ class BaseGeneratorAgent(ABC):
 
             # Step 11 — write
             check_deadline(deadline, "writing output")
+            changed = self._changed_output(response, request, config)
+            if changed:                 # nothing was written: the claim is free for the next attempt
+                guard.fail(retryable=True)
+                return self._handle_error(RuntimeError(refusal(changed)), request, result, config, status="conflict")
             writing_started = True
             files = self._write_output(response, request, config, **kwargs)
             result.update(success=True, status="generated",
@@ -280,6 +285,11 @@ class BaseGeneratorAgent(ABC):
         """Paths of an earlier run's output, or None. Consulted only when no
         idempotency store is configured. Default: None (always generate)."""
         return None
+
+    def _changed_output(self, response, request, config=None):
+        """Hook (v1.14.0): the files _write_output would overwrite although somebody changed them.
+        A non-empty list stops the run with status 'conflict'. Default: none."""
+        return []
 
     def _prepare(self, request, config=None, **kwargs) -> dict:
         """Hook between the claim and the prompts. Default: nothing.

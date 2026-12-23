@@ -33,6 +33,7 @@ import g2c_v12
 
 E2A_REF = 'v1.9.1'          # the E2A version this A2C release generates for (its own pin)
 from a2c_contracts import contracts_from
+from a2c_generated import changed_since_build, refusal
 from a2c_layout import LAYOUTS, move_workflows
 from a2c_upgrade import UpgradeError, clean_request, generated_files, upgrade, write_manifest
 from a2c_provenance import ProvenanceError, abandon_run, file_hash, finish_run, start_run
@@ -245,6 +246,11 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     facts = _prepare(request, output)
     root, runtime, cloud = facts['project_root'], facts['runtime'], facts['cloud']
     ctx = request['context']
+    changed = changed_since_build(Path(output), ctx['project_name'])
+    if changed:                       # v1.14.0 (A2C-014): stop before any phase writes
+        return {'success': False, 'phase_reached': 'REFUSED_CHANGED_FILES', 'project_root': str(root),
+                'errors': [refusal(changed)], 'retryable': False,
+                'next_step': f'use aidlc-build --upgrade {root}: it keeps your changes'}
     llm = build_template_llm()
     pipeline = ProjectStaticPipeline(root, runtime, cloud, run_tests, request['context'].get('settings', []),
                                      request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'),

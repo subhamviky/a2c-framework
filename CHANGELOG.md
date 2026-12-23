@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.14.0 · Generating again keeps a developer's changes
+
+### Fixed
+- **A second run no longer overwrites files you changed (A2C-014).** Without a lasting claim store, and with every `aidlc-build`, G2C wrote all its files again and the changes were lost while the status said `generated`. Now nothing is written and the changed files are named:
+  - **G2C called directly** records a hash of each file it writes in `<project>/.a2c/generated.json` and answers `conflict`.
+  - **`aidlc-build`** checks every file of its manifest first, also those of P0 and A2C, and points to `aidlc-build --upgrade`, which keeps your changes.
+
+- **P0 with a store checks the scaffold marker before it replays a stored answer.** After a deliberate re-scaffold (`idempotency=False`) for another platform, or one that failed halfway, the first request still got its stored success (follow-up to A2C-001 and A2C-002).
+
+### Changed
+- **To have a file generated again on purpose, delete it first.** Files nobody changed are still replaced.
+- **A file from before this version has no record.** Direct G2C refuses to replace it if the new text differs. Projects built by `aidlc-build` have a manifest and are not affected.
+- `smoke_test_regenerate.py` covers Python and Java, direct G2C, `aidlc-build` and a monorepo.
+
 ## v1.13.1 · The requested port in the Java files
 
 ### Fixed

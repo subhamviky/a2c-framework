@@ -352,7 +352,7 @@ class BaseProjectBootstrapper(ABC):
                                lease_seconds=float(config.get('claim_lease_seconds', 300)))
             claim = guard.acquire()
             if not guard.owned:
-                return self.__not_owner(claim, key, result)
+                return self.__not_owner(claim, key, result, built_from)
             if self.idempotency and self.__is_already_scaffolded(request, config):
                 # Fast path: the target directory (resolved exactly as Step 5 would
                 # resolve it) already holds a project. Return enough for the caller to
@@ -738,7 +738,7 @@ class BaseProjectBootstrapper(ABC):
             f":{request.get('platform','standalone')}"
         )
 
-    def __not_owner(self, claim, key: str, result: ScaffoldResult) -> ScaffoldResult:
+    def __not_owner(self, claim, key: str, result: ScaffoldResult, built_from: str) -> ScaffoldResult:
         """Typed outcome for a caller that does not own the scaffold_key."""
         st = status_of(claim)
         if st == 'REPLAY':
@@ -750,6 +750,12 @@ class BaseProjectBootstrapper(ABC):
                 result.update({'success': False, 'scaffold_key': key, 'status': 'recovery_required'})
                 result['errors'].append(f'replayed scaffold is missing at {root}; reconcile the '
                                         'claim before re-scaffolding')
+                return result
+            # v1.14.0: a deliberate re-scaffold may have changed the folder since the claim was settled
+            refusal = self.__check_marker(Path(root), key, built_from)[0] if root else None
+            if refusal:
+                result.update({'success': False, 'scaffold_key': key, 'status': refusal[0]})
+                result['errors'].append(refusal[1])
                 return result
             stored.update(status='replay', replayed=True)
             return stored          # nothing is written
