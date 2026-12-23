@@ -87,6 +87,14 @@ docker = (croot / 'Dockerfile').read_text()
 check('P0 python: authors come from the request', 'authors = ["Ada Lovelace <ada@example.org>"]' in (croot / 'pyproject.toml').read_text())
 check('P0 python: one port for EXPOSE, health check and uvicorn',
       'EXPOSE 8100' in docker and 'localhost:8100/health' in docker and '"--port", "8100"' in docker and '8000' not in docker)
+check('P0 python: .env.example and make run use the requested port (A2C-004)',
+      'APP_PORT=8100' in (croot / '.env.example').read_text().splitlines()
+      and '--port 8100' in (croot / 'Makefile').read_text())
+check('P0 python: no generated file still names the default port (A2C-004)',
+      not [str(f) for f in croot.rglob('*') if f.is_file() and '8000' in f.read_text(encoding='utf-8')])
+check('P0 python: without a port, .env.example and make run keep 8000',
+      'APP_PORT=8000' in (root / '.env.example').read_text().splitlines()
+      and '--port 8000' in (root / 'Makefile').read_text())
 check('P0 python: include_paths are copied into the image',
       'COPY policies/ /app/policies/' in docker and 'COPY knowledge/ /app/knowledge/' in docker)
 check('P0 python on aws: lambda_entry.py with Mangum, and mangum is a dependency',
