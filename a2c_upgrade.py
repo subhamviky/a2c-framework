@@ -34,6 +34,8 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from base_project_bootstrapper import SCAFFOLD_MARKER
+
 MANIFEST = Path('.a2c') / 'manifest.json'
 VOLATILE = {'docs/aidlc/build-report.json'}
 SKIP_DIRS = {'.a2c', '.git', '.venv', '__pycache__', 'target', '.terraform', 'node_modules', '.pytest_cache'}
@@ -233,7 +235,18 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
         elif patch.exists():
             patch.unlink()
         write_manifest_from(project_dir, request, new, origins, dispositions)
+        _update_marker(project_dir / SCAFFOLD_MARKER, Path(tmp) / project / SCAFFOLD_MARKER)
     return report
+
+
+def _update_marker(current: Path, fresh: Path) -> None:
+    """v1.13.0: P0's marker follows the upgraded request. A scaffold that never finished stays unfinished."""
+    if not fresh.is_file():
+        return
+    if current.is_file() and '"state": "complete"' not in current.read_text(encoding='utf-8'):
+        return
+    current.parent.mkdir(parents=True, exist_ok=True)
+    current.write_bytes(fresh.read_bytes())
 
 
 def write_manifest_from(project_dir: Path, request: Dict[str, Any], files: Dict[str, str],

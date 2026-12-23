@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.13.0 · P0 knows a finished project from a half-written one
+
+### Fixed
+- **A half-written project is no longer reported as finished (A2C-001, #57).** Without a store, P0 took any non-empty project folder for a finished project: after a run that failed halfway, the next one returned `success` and `replay` although files were missing. P0 now writes `<project>/.a2c/scaffold.json` first, with state `writing`, and sets it to `complete` once the output is validated. A folder that is still `writing` gives `recovery_required`.
+- **Another request is no longer answered with the existing project (A2C-002, #58).** The marker also holds the scaffold key and a hash of the request, without its output path and tenant. A folder that a different request built, for example for another platform, gives `conflict`, with and without a store.
+- **`aidlc-build` reports why P0 or G2C refused** in `errors`, which was empty, and says that a `conflict` or a `recovery_required` is not retryable.
+
+### Changed
+- **A changed request for an existing project is now a `conflict`.** Before, `aidlc-build` and `bootstrap()` returned success and ignored the change to the scaffold. Use `aidlc-build --upgrade PROJECT_DIR --request FILE`; it also updates the marker.
+- **Projects scaffolded before this version have no marker.** They are replayed as before, with a line in the result's new `warnings` field. No marker is added to them, except by `--upgrade`.
+- `smoke_test_scaffold_marker.py` covers Python and Java, with and without a store.
+
 ## v1.12.3 · P0 refuses project names that are paths
 
 ### Security

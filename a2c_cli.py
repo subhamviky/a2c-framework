@@ -262,6 +262,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     }
 
     result = AIDLCPipelineOrchestrator(config=config).execute_pipeline(request, config)
+    generator = result.get('generator_result') or {}
     report = {
         'success': bool(result.get('success')),
         'phase_reached': result.get('phase_reached'),
@@ -279,11 +280,13 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         'findings': pipeline.findings,
         'evaluation_cases': pipeline.evaluation_cases,
         'warnings': list(request.get('_warnings', [])),
-        'errors': result.get('errors', []),
+        'errors': result.get('errors') or generator.get('errors', []),    # v1.13.0: also why P0 or G2C refused
         'llm_usage': llm.usage_summary(),
     }
     if not report['success']:       # v1.6.0 (E2A v1.9.1, EV-01 2.4): can the same request simply be run again?
-        report['retryable'] = bool(result.get('retryable', True))
+        report['retryable'] = (bool(result.get('retryable', True))
+                               and (generator.get('scaffold_result') or {}).get('status')
+                               not in ('conflict', 'recovery_required'))
         if not report['retryable']:
             report['next_step'] = ('this request fails the same way every time: fix what the errors and findings '
                                    'name, then run aidlc-build again')

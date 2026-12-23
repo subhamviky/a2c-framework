@@ -32,6 +32,11 @@ logging.basicConfig(level=logging.INFO)
 PROJECT_NAME = r'^[A-Za-z][A-Za-z0-9_-]*$'
 PACKAGE_NAME = r'^[a-z][a-z0-9_]*$'
 
+# v1.13.0: which request built this folder, and whether that run finished (A2C-001, A2C-002)
+SCAFFOLD_MARKER = Path('.a2c') / 'scaffold.json'
+# where a request came from, where it writes and for whom do not change the files it produces
+_NOT_CONTENT = ('source', 'config_path', 'prompt', 'resolved_from', 'output_path', 'tenant_id')
+
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
 # ║  TypedDicts                                                              ║
@@ -129,6 +134,7 @@ class ScaffoldResult(TypedDict, total=False):
     status:               str         # scaffolded | replay | in_progress | conflict |
                                       # recovery_required | failed_final
     replayed:             bool        # True when a stored result is returned
+    warnings:             List[str]   # v1.13.0: e.g. a replay of a project that has no scaffold marker
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
@@ -235,6 +241,7 @@ class BaseProjectBootstrapper(ABC):
       PRIVATE   __generate_scaffold_key()            — business idempotency key
       PRIVATE   __check_names()                      — names that become folders stay names
       PRIVATE   __is_already_scaffolded()            — idempotency check
+      PRIVATE   __write_marker() / __check_marker()  — whose project this folder is, and whether it is finished
       PRIVATE   __resolve_output_path()              — output path resolution
       PRIVATE   __write_build_manifest()             — runtime-aware manifest writer
       PRIVATE   __build_dev_request()                — A2C handoff payload builder
@@ -332,6 +339,7 @@ class BaseProjectBootstrapper(ABC):
             # a fast path beneath it. Without a store the guarantee is single-process.
             key = self.__generate_scaffold_key(request)
             request['scaffold_key'] = key
+            built_from = fingerprint_of(request, exclude=_NOT_CONTENT)
             store = (config.get('scaffold_idempotency_store')
                      or config.get('idempotency_store'))
             # Claims are namespaced per framework ('p0:'), so a composing caller
@@ -349,8 +357,17 @@ class BaseProjectBootstrapper(ABC):
                 # Fast path: the target directory (resolved exactly as Step 5 would
                 # resolve it) already holds a project. Return enough for the caller to
                 # continue: the project root and, when enabled, the A2C hand-off.
-                logging.info(f'[{self.bootstrapper_name}] Skip — already scaffolded: {key}')
                 root = self.__project_dir(request, config)
+                refusal, warning = self.__check_marker(root, key, built_from)
+                if refusal:             # nothing was written: the claim is free for a corrected request
+                    guard.fail(retryable=True)
+                    result.update({'success': False, 'scaffold_key': key, 'status': refusal[0]})
+                    result['errors'].append(refusal[1])
+                    return result
+                if warning:
+                    logging.warning(f'[{self.bootstrapper_name}] {warning}')
+                    result['warnings'] = [warning]
+                logging.info(f'[{self.bootstrapper_name}] Skip — already scaffolded: {key}')
                 result.update({'success': True, 'scaffold_key': key, 'status': 'replay',
                                'replayed': True, 'project_root': str(root.resolve())})
                 a2c_cfg = config.get('a2c', {})
@@ -369,6 +386,7 @@ class BaseProjectBootstrapper(ABC):
             writing_started = True
             root = self.__resolve_output_path(request, config)
             before = self.__snapshot(root)
+            self.__write_marker(root, 'writing', key, built_from)
             self._scaffold_structure(request, config, root, **kwargs)
             result['project_root'] = root
 
@@ -436,6 +454,8 @@ class BaseProjectBootstrapper(ABC):
             if not self._validate_output(result, config, **kwargs):
                 output_invalid = True
                 raise ValueError(f'[{self.bootstrapper_name}] Output validation failed')
+
+            self.__write_marker(root, 'complete', key, built_from)
 
             # Step 15 — latency SLO
             latency = (time.time() - start) * 1000
@@ -775,6 +795,33 @@ class BaseProjectBootstrapper(ABC):
         """
         d = self.__project_dir(request, config)
         return d.exists() and any(d.iterdir())
+
+    def __write_marker(self, root: str, state: str, key: str, built_from: str) -> None:
+        """'writing' before the first file, 'complete' after Step 14. It holds no path and no request
+        text, so it can be committed with the project."""
+        self.__write_file(root, SCAFFOLD_MARKER.as_posix(), json.dumps(
+            {'state': state, 'scaffold_key': key, 'fingerprint': built_from}, indent=2) + '\n')
+
+    def __check_marker(self, root: Path, key: str, built_from: str):
+        """May this non-empty folder be replayed? Returns (refusal, warning), refusal = (status, reason)."""
+        path = root / SCAFFOLD_MARKER
+        again = 'delete the folder or set idempotency=False to scaffold it again'
+        if not path.exists():
+            return None, (f'{root} has no {SCAFFOLD_MARKER.as_posix()} (scaffolded before v1.13.0?): replayed without '
+                          'checking that it is complete or that this request built it')
+        try:
+            marker = json.loads(path.read_text(encoding='utf-8'))
+            state, built = marker['state'], marker['scaffold_key']
+            same = built == key and marker['fingerprint'] == built_from
+        except (OSError, ValueError, KeyError, TypeError):
+            return ('recovery_required', f'{path} cannot be read: check the project, then {again}'), None
+        if state != 'complete':
+            return ('recovery_required', f'the scaffold at {root} was not finished (or another run is still writing '
+                                         f'it): files may be missing; {again}'), None
+        if not same:
+            return ('conflict', f'{root} was scaffolded by a different request ({built}): use another output_path or '
+                                f'project_name, or {again}; aidlc-build --upgrade applies a changed request'), None
+        return None, None
 
     @staticmethod
     def __snapshot(root: str) -> set:
