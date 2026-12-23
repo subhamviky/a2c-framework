@@ -26,14 +26,17 @@ syntax-checked with `tsc` (syntax errors only: the imports are not resolved) and
 `gofmt -e`, when the tool is on PATH; a syntax error scores 0.0. Disable with
 critic_config['syntax_check'] = False. An optional model review is combined by
 BaseGeneratorAgent (lower wins) when a critic model is named. The checks are
-structural, not a proof of correctness. Deductions: 0.25 per concurrency
-finding, 0.10 per missing E2A class, 0.15 per missing required element.
+structural, not a proof of correctness. A concurrency finding fails the gate by
+itself (v1.14.1, BaseGeneratorAgent), whatever the score; comments and docstrings
+do not count as findings. Deductions: 0.25 per concurrency finding, 0.10 per missing E2A class, 0.15 per missing required element.
 """
 import ast
+import io
 import re
 import shutil
 import subprocess
 import tempfile
+import tokenize
 from pathlib import Path
 
 E2A_CLASSES = ['BaseAgent', 'BaseWorkflow', 'BaseRAGPipeline', 'BaseToolService',
@@ -43,6 +46,37 @@ A2C_ELEMENTS = ['SDLCAssistantAgent', 'DevRequest', 'SDLCWorkflow', 'CodeCriticA
 ENTRY_POINTS = ('run', 'execute', 'retrieve')
 INHERITED_HOOKS = ('_build_messages', '_evaluate_output')
 JAVA_INHERITED_HOOKS = ('buildMessages', 'evaluateOutput')
+
+# a string (kept: a vendor's name may be in one) or a comment (dropped)
+_C_STYLE = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`|(//[^\n]*|/\*.*?\*/)', re.S)
+
+
+def code_only(source, runtime='python'):
+    """The source without comments and docstrings; line breaks stay. Python that cannot be read
+    comes back unchanged."""
+    if runtime != 'python':
+        return _C_STYLE.sub(lambda m: re.sub(r'[^\n]', ' ', m.group()) if m.group(1) else m.group(), source)
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, SyntaxError):
+        return source
+    lines = list(io.StringIO(source))
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    layout = (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT)
+    quiet = (tokenize.NL, tokenize.COMMENT)
+    text, before = list(source), tokenize.NEWLINE
+    for i, token in enumerate(tokens):
+        after = next((t.type for t in tokens[i + 1:i + 3] if t.type not in quiet), None)
+        if token.type == tokenize.COMMENT or (token.type == tokenize.STRING and before in layout
+                                              and after == tokenize.NEWLINE):
+            for at in range(starts[token.start[0] - 1] + token.start[1], starts[token.end[0] - 1] + token.end[1]):
+                if text[at] != '\n':
+                    text[at] = ' '
+        if token.type not in quiet:
+            before = token.type
+    return ''.join(text)
 
 
 class GeneratorCriticAgent:
@@ -67,9 +101,10 @@ class GeneratorCriticAgent:
         self.config = config or {}
 
     # ------------------------------------------------------------------ public
-    def concurrency_findings(self, source):
-        """Violations of the shared-gateway rule found in generated source."""
-        return [msg for pattern, msg in self.CONCURRENCY_RULES if pattern.search(source or '')]
+    def concurrency_findings(self, source, runtime='python'):
+        """Violations of the shared-gateway rule found in generated source, comments left out."""
+        code = code_only(source or '', runtime)
+        return [msg for pattern, msg in self.CONCURRENCY_RULES if pattern.search(code)]
 
     def score(self, response, request):
         return self.review(response, request)['score']
@@ -79,7 +114,7 @@ class GeneratorCriticAgent:
         source = response if isinstance(response, str) else str(response or '')
         ctype = self.config.get('critic_type') or request.get('generator_type') or ''
         runtime = request.get('runtime', 'python')
-        findings = self.concurrency_findings(source)
+        findings = self.concurrency_findings(source, runtime)
         missing, passed, deduction = [], [], self.PENALTY * len(findings)
 
         tree = None

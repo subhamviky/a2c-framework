@@ -152,7 +152,7 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 | ID | Invariant |
 |---|---|
 | INV-01 | `generate()` is never overridden; its 12 steps run in order. |
-| INV-02 | No output is written unless the critic score is ≥ 0.75 (after at most two regenerations). |
+| INV-02 | No output is written unless the critic score is ≥ 0.75 and no gateway rule is broken (after at most two regenerations). |
 | INV-03 | A generator never calls a model SDK directly. |
 | INV-04 | G2C outputs are class files and P0 scaffolds only. |
 | INV-05 | Generated inherited classes do not override `run()`/`execute()`/`retrieve()`, do not use name-mangled private access, and do not define `_validate_state` (input validation lives in the `BaseValidationService` subclass as `_validate_<agent_name>`). |
@@ -462,7 +462,7 @@ Resolution order is config › environment › default.
 
 | critic_type | Checks | Deduction |
 |---|---|---|
-| all | Agent-level `_validate_state`; own semaphore; own rate limiter; provider SDK import; direct provider call | 0.25 each |
+| all | Agent-level `_validate_state`; own semaphore; own rate limiter; provider SDK import; direct provider call (comments and docstrings left out) | 0.25 each, and one is enough to fail the gate (v1.14.1) |
 | `e2a_abstract` | Nine E2A classes present; Python uses `@abstractmethod` | 0.10 per class; 0.15 |
 | `a2c_abstract` | `SDLCAssistantAgent`, `DevRequest`, `SDLCWorkflow`, `CodeCriticAgent`, `_apply_policy`, mandatory-NFR injection | 0.15 each |
 | `e2a_inherited`, `a2c_inherited` | Class `<agent_name>` exists (else 0.5); has a base (`SDLCAssistantAgent` for A2C); `_build_messages` and `_evaluate_output` overridden; no `run`/`execute`/`retrieve` override; no name-mangled private access | 0.15 each |
@@ -519,8 +519,8 @@ Resolution order is config › environment › default.
 | 7 | `__track_tokens()` ≤ `max_tokens` | Always; over budget → `ValueError`, settled final |
 | 8 | `_infer()` or `_template_output()` | Always |
 | 9 | `_evaluate_output()` | Always |
-| 10 | `_fallback()` + re-infer | Score < threshold, ≤ 2 regenerations |
-| 11 | `_write_output()` | Score ≥ threshold |
+| 10 | `_fallback()` + re-infer | Score < threshold or a broken gateway rule, ≤ 2 regenerations |
+| 11 | `_write_output()` | Score ≥ threshold and no broken gateway rule |
 | 12 | SLO + log (trace_id, latency, tokens, score, attempts, mode) | Always |
 
 ### 9.2 Critic routing

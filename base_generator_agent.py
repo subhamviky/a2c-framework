@@ -174,10 +174,12 @@ class BaseGeneratorAgent(ABC):
             result['critic_report'] = report
             threshold = _setting('min_critic_score', config, 'GENERATOR_MIN_CRITIC_SCORE',
                                  self.MIN_CRITIC_SCORE)
-            if score < threshold:
+            if not self.__passes(score, threshold, request):
                 guard.fail(retryable=False)
+                broken = report.get('findings')
                 return self._handle_error(
-                    RuntimeError(f"critic score {score:.2f} below {threshold} after "
+                    RuntimeError((f"{len(broken)} gateway rule(s) broken (critic score {score:.2f})" if broken else
+                                  f"critic score {score:.2f} below {threshold}") + " after "
                                  f"{self.MAX_REGENERATIONS} regenerations; missing: "
                                  f"{report.get('missing', [])}"),
                     request, result, config, status="critic_threshold_not_met")
@@ -425,6 +427,12 @@ class BaseGeneratorAgent(ABC):
         return self.__generate_key(request)
 
     @staticmethod
+    def __passes(score, threshold, request) -> bool:
+        """The quality gate: a high enough score, and no broken gateway rule (v1.14.1), because one
+        of those costs only 0.25 and would pass the default threshold of 0.75."""
+        return score >= threshold and not (request.get('critic_report') or {}).get('findings')
+
+    @staticmethod
     def __track_tokens(texts) -> int:
         """FinOps estimate (~4 characters per token)."""
         return max(1, sum(len(t or '') for t in texts) // 4)
@@ -467,7 +475,7 @@ class BaseGeneratorAgent(ABC):
                 score = self._evaluate_output(response, request, config, **kwargs)
             finally:
                 _CRITIC_CALL.reset(token)
-            if score >= threshold:
+            if self.__passes(score, threshold, request):
                 break
             prompt = user_prompt + "\n\n" + str(self._fallback(request, config, **kwargs))
         return response, score, attempts, mode

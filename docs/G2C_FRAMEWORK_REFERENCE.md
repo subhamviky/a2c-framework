@@ -213,7 +213,7 @@ Based on default behaviour rules: if `abstract_class_source` is not provided it 
 | 7 | Token budget check via `__track_tokens()` | Always |
 | 8 | LLM call via `_infer(messages, config)` → `config['llm_service']` | Always |
 | 9 | Quality gate via `_evaluate_output()` → `GeneratorCriticAgent` | Always |
-| 10 | Fallback regeneration via `_fallback()` if critic score < 0.75 (max 2 retries) | Only if score < 0.75 |
+| 10 | Fallback regeneration via `_fallback()` if critic score < 0.75 or a gateway rule is broken (max 2 retries) | Only then |
 | 11 | Write output files via `_write_output()` | Always on success |
 | 12 | Latency SLO check + structured observability log (trace_id, latency, tokens, score) | Always |
 
@@ -533,7 +533,7 @@ class FinancialSettlementSDLCAgent(SDLCAssistantAgent):
 
 ### 9.1 Purpose
 
-`GeneratorCriticAgent` validates the structural correctness of every generated class. It is called at Step 9 of every generator's sequence. A score below 0.75 triggers `_fallback()` and regeneration. The critic is itself an E2A-governed agent inheriting from `BaseAgent`, using a cheaper model (e.g. claude-3-haiku) for cost efficiency.
+`GeneratorCriticAgent` validates the structural correctness of every generated class. It is called at Step 9 of every generator's sequence. A score below 0.75 triggers `_fallback()` and regeneration. The critic is itself an E2A-governed agent inheriting from `BaseAgent`, using a cheaper model (e.g. claude-3-haiku) for cost efficiency. Since v1.14.1 one broken gateway rule (an agent-level `_validate_state`, an own semaphore or rate limiter, a provider SDK import or a direct provider call) also triggers it, whatever the score; comments and docstrings do not count.
 
 ### 9.2 Critic Types and Validation Rules
 
@@ -893,7 +893,7 @@ Central configuration: every key in this document is defined once, in the `E2A_C
 | `CRITIC_MODEL_ID` | `GeneratorCriticAgent` | `'anthropic.claude-3-haiku-20240307-v1:0'` | Cheaper model for quality gate (FinOps) |
 | `GENERATOR_MAX_LATENCY_MS` | `generate()` Step 12 | 60000 | Latency SLO — code generation takes longer than agent calls |
 | `GENERATOR_MAX_TOKENS` | `generate()` Step 7 | 32000 | Token budget for class generation |
-| `GENERATOR_MIN_CRITIC_SCORE` | `generate()` Step 9 | 0.75 | Quality gate threshold — regenerate if below |
+| `GENERATOR_MIN_CRITIC_SCORE` | `generate()` Step 9 | 0.75 | Quality gate threshold — regenerate if below. A broken gateway rule fails the gate whatever this is (v1.14.1) |
 | `GENERATOR_PROMPT_DIR` | `BaseGeneratorAgent.__load_prompt_file()` | `'prompts/'` | Base directory for versioned system prompt files |
 | `BOOTSTRAP_OUTPUT_PATH` | P0 `BaseProjectBootstrapper` | `'./'` | Default output directory for P0 scaffold |
 | `GENERATOR_IDEMPOTENCY_STORE` | `BaseGeneratorAgent.__ensure_idempotency()` | `'local'` | `'local'` checks directory; `'dynamodb'` for distributed (see Section 17 for what a distributed store must guarantee) |
