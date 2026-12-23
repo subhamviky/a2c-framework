@@ -104,12 +104,12 @@ class AgainCrash(Again):
 
 for name, Boot, platform, status in (('was rebuilt for another platform', Again, 'aws', 'conflict'),
                                      ('was left half-written by a rebuild', AgainCrash, 'gcp', 'recovery_required')):
-    d, config = out(), {'idempotency_store': InMemoryClaimStore()}
-    PythonPoetryBootstrapper().bootstrap(python(d), config)
+    box, config = out(), {'idempotency_store': InMemoryClaimStore()}
+    PythonPoetryBootstrapper().bootstrap(python(box), config)
     check('with a store: the stored answer is replayed while the folder is unchanged',
-          PythonPoetryBootstrapper().bootstrap(python(d), config)['status'] == 'replay')
-    Boot().bootstrap(python(d, platform=platform), config)
-    stale = PythonPoetryBootstrapper().bootstrap(python(d), config)
+          PythonPoetryBootstrapper().bootstrap(python(box), config)['status'] == 'replay')
+    Boot().bootstrap(python(box, platform=platform), config)
+    stale = PythonPoetryBootstrapper().bootstrap(python(box), config)
     check(f'with a store: no stored success for a folder that {name}',
           stale['success'] is False and stale['status'] == status)
 
