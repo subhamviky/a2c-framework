@@ -76,8 +76,8 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `runtime` | str | Yes | `'python'` \| `'java'` \| `'node'` \| `'go'` |
 | `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'` |
 | `platform` | str | Yes | `'aws'` \| `'gcp'` \| `'azure'` \| `'standalone'` |
-| `project_name` | str | Yes | PascalCase: `'SettlementEngine'` |
-| `package_name` | str | Python only | snake_case: `'settlement_engine'` |
+| `project_name` | str | Yes | PascalCase: `'SettlementEngine'`. It names the project folder: letters, digits, `-` and `_`, starting with a letter; anything else is refused (v1.12.3) |
+| `package_name` | str | Python only | snake_case: `'settlement_engine'`; anything else is refused (v1.12.3) |
 | `group_id` | str | Java only | `'com.company.domain'` |
 | `artifact_id` | str | Java only | kebab-case: `'settlement-engine'` |
 | `build_tool` | str | Yes | `'poetry'` \| `'pip'` \| `'maven'` \| `'gradle'` \| `'npm'` \| `'go_modules'` |

@@ -114,6 +114,29 @@ skip = dict(py, project_name='NoStarter', package_name='nostarter', include_star
 r = ProjectBootstrapperFactory.create(skip).bootstrap(skip)
 check('P0: include_starter=False keeps the v1.0 output', not (Path(r['project_root']) / 'src/nostarter/main.py').exists())
 
+# ---- v1.12.3 (A2C-003): a name is a name, never a path
+def refused(request, **changes):
+    box = Path(tempfile.mkdtemp())
+    result = ProjectBootstrapperFactory.create(request).bootstrap(dict(request, output_path=str(box / 'out'), **changes))
+    return result['success'] is False and bool(result['errors']) and list(box.iterdir()) == []
+
+
+BAD_NAMES = ['../escape', '..', '.', '', 'a/b', 'a\\b', 'x/../../y', '/tmp/a2c-escape', 'demo\n', 'my project', None, 7]
+for label, base in (('python', py), ('java', jv)):
+    bad = [n for n in BAD_NAMES if not refused(base, project_name=n)]
+    check(f'P0 {label}: a project_name that is not a plain name is refused before any folder is created {bad}', not bad)
+bad = [n for n in ('../../../escape', '/tmp/a2c-escape', 'a/b', 'a.b', '') if not refused(py, package_name=n)]
+check(f'P0 python: a package_name that is not a plain name is refused before any folder is created {bad}', not bad)
+box = Path(tempfile.mkdtemp())
+(box / 'out').mkdir()
+(box / 'elsewhere').mkdir()
+(box / 'out' / 'Linked').symlink_to(box / 'elsewhere', target_is_directory=True)
+r = ProjectBootstrapperFactory.create(py).bootstrap(dict(py, project_name='Linked', output_path=str(box / 'out')))
+check('P0: a project folder that resolves outside the output folder is refused',
+      r['success'] is False and list((box / 'elsewhere').iterdir()) == [])
+r = ProjectBootstrapperFactory.create(py).bootstrap(dict(py, project_name='ledger-Service_2', output_path=str(box / 'out')))
+check('P0: letters, digits, "-" and "_" stay allowed', r['success'] and (box / 'out/ledger-Service_2/pyproject.toml').is_file())
+
 # ---- template LLM routes every role
 llm = build_template_llm()
 check('template LLM registers G2C and A2C rules',
