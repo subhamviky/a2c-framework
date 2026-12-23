@@ -523,7 +523,7 @@ class FinancialSettlementSDLCAgent(SDLCAssistantAgent):
     def _build_messages(self, state, config=None, **kwargs) -> list:
         # Domain-specific generation context
         return [
-            {'role':'system','content': f'Generate SAP TM financial settlement '
+            {'role':'system','content': f'Generate a transportation financial settlement '
                                        f'microservice: {state.get("context","")}'},
             {'role':'user','content': f'Project: {state.get("project_name")}'}
         ]
@@ -716,7 +716,7 @@ A developer can drive the full pipeline from a single JSON config file. The scaf
     "agent_name": "SettlementAgent",
     "abstract_class_source": "generate",
     "abstract_class_config": { "base_class_name": "BaseSettlementAgent" },
-    "user_prompt": "SAP TM charge-to-settlement reconciliation agent",
+    "user_prompt": "Transportation charge-to-settlement reconciliation agent",
     "system_prompt_additions": "Additional NFR: double-entry ledger invariant",
     "output_path": "./generated/",
     "model_id": "anthropic.claude-3-5-sonnet-20241022-v2:0",

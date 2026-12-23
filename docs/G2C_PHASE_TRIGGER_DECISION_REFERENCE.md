@@ -10,7 +10,7 @@
 | **Classification** | Architect Reference — Internal Use |
 | **Status** | Approved |
 
-Subham Vikas | Staff Architect, SAP Labs India
+Subham Vikas | Staff Architect
 
 ## 1. Purpose and Scope
 

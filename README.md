@@ -309,7 +309,7 @@ result = workflow.generate({
     'generator_type': 'e2a_inherited',
     'runtime':        'python',
     'agent_name':     'SettlementAgent',
-    'user_prompt':    'SAP TM financial settlement agent with HMAC-SHA256 idempotency',
+    'user_prompt':    'Transportation financial settlement agent with HMAC-SHA256 idempotency',
     'output_path':    './'
 }, config)
 
@@ -526,10 +526,10 @@ A2C operates as a core pillar of the enterprise generative AI and distributed sy
 ## 👤 Author & Strategic Architecture Advisory
 
 **Subham Gupta** — Staff Architect · Distributed Systems & Enterprise Agentic Governance  
-13+ years building ledger-grade distributed systems at SAP scale.
+13+ years building ledger-grade distributed systems at enterprise scale.
 
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0077B5?logo=linkedin)](https://linkedin.com/in/subham-gupta-0a05a058)
 [![Email](https://img.shields.io/badge/Email-subhamviky@gmail.com-D14836?logo=gmail)](mailto:subhamviky@gmail.com)
 
 ---
-*Trademarks: AWS, GCP, Azure, Anthropic, Claude, OpenAI, and SAP belong to their respective owners and are used purely for architectural reference and nominative identification.*
+*Trademarks: AWS, GCP, Azure, Anthropic, Claude, and OpenAI belong to their respective owners and are used purely for architectural reference and nominative identification.*

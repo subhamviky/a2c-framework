@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Generated READMEs and source-tree comments, the G2C agent docstrings and the reference documents use neutral terms (JPA `@Entity`, Java interface, `@Service`, declared-parameter contract, change transport) instead of a vendor's product terms. Generated code behaviour is unchanged; only comments and README text differ.
+
 ## v1.12.0 · The continuing commands in the request schema
 
 ### Added
