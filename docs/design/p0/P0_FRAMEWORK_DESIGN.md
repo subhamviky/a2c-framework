@@ -366,6 +366,7 @@ A combined file carries a required `scaffold` section (the `ScaffoldRequest`) an
 | `__not_owner` | private | `(claim, key, result) → ScaffoldResult` | Typed outcome for a non-owner: stored result on `REPLAY`; `in_progress`, `conflict`, `recovery_required`, `failed_final` otherwise. |
 | `__output_base` / `__project_dir` | private | `(request, config) → str / Path` | One resolution rule: request › config › env › `./`, joined with `project_name`. |
 | `__is_already_scaffolded` | private | `(request, config) → bool` | Fast path after the claim: the Step 5 directory exists and is non-empty. |
+| `__write_marker`, `__check_marker` | private | `(root, state, key, built_from) → None`; `(root, key, built_from) → (refusal, warning)` | v1.13.0: `.a2c/scaffold.json` says which request built the folder and whether that run finished. Same request → replay; another → `conflict`; unfinished → `recovery_required`; no marker → replay with a warning. |
 | `__snapshot` | private | `(root) → set` | Files under root; used to record files created by `_scaffold_structure()`. |
 | `__resolve_output_path` | private | `(request, config) → str` | `__project_dir` resolved and created. |
 | `__write_file`, `__create_directory`, `__write_build_manifest` | private | — | `mkdir -p`; UTF-8 write; manifest name from `MANIFEST_FILENAMES`. |
@@ -398,6 +399,7 @@ SettlementEngine/
   LICENSE  Dockerfile  .dockerignore  Makefile  docker-compose.yml
   .github/workflows/            CI/CD directory (content from A2C; root workflows in a monorepo)
   .a2c/manifest.json            written by aidlc-build (v1.2), the basis of --upgrade
+  .a2c/scaffold.json            v1.13.0: which request built the folder, and whether that run finished
   src/settlement_engine/
     __init__.py  main.py  lambda_entry.py (AWS)  settings.py (v1.2, with settings)
     config/  models/  services/  routers/  tools/     each with __init__.py
@@ -492,7 +494,7 @@ Any exception in Steps 1–16 goes to `_handle_error()`, which returns `success=
 | Unregistered runtime/build tool | Factory `ValueError`; workflow returns `success=False`. |
 | Invalid request | `ValueError` at Step 2; no files, no claim. |
 | Prompt gateway failure | `RuntimeError` / `ValueError` at Step 1. |
-| Write error mid-sequence | `success=False`; claim `UNKNOWN`; partial workspace remains. |
+| Write error mid-sequence | `success=False`; claim `UNKNOWN`; partial workspace remains, with its marker at `writing`, so the next run returns `recovery_required` also without a store. |
 | Missing manifest or README | Step 14 abort; claim final. |
 | Duplicate while running | `in_progress`, no wait. |
 | Slow run | Warning log only. |

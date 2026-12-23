@@ -113,7 +113,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | Variable | Type | Default | Purpose |
 |:---|:---|:---|:---|
 | `bootstrapper_name` | str | `'BaseProjectBootstrapper'` | Governance key — set in every subclass. Used in all structured log entries. |
-| `idempotency` | bool | True | When True: skip if project directory already exists and is non-empty. Set False to re-scaffold. |
+| `idempotency` | bool | True | When True: a finished project built by the same request is replayed, not written again (Section 4.1). Set False to re-scaffold. |
 | `APPROVED_RUNTIMES` | List[str] | `['python','java','node','go']` | Governance allow-list for runtime field. |
 | `APPROVED_PLATFORMS` | List[str] | `['aws','gcp','azure','standalone']` | Governance allow-list for platform field. |
 | `APPROVED_BUILD_TOOLS` | Dict[str,List[str]] | See class | Per-runtime allow-list for build_tool field. |
@@ -157,7 +157,7 @@ The sequence below is fixed and enforced by the base class. Subclasses never mod
 |:---|:---|:---|:---|
 | 1 | Resolve config from external source | `_resolve_config()` | Only if source = 'json' or 'prompt' |
 | 2 | Validate `ScaffoldRequest` | `_validate_request()` | Always. Return False -> ValueError abort |
-| 3 | Idempotency check | `__is_already_scaffolded()` | Only if self.idempotency = True |
+| 3 | Idempotency check | `__is_already_scaffolded()`, `__check_marker()` | Only if self.idempotency = True |
 | 4 | Build scaffold plan | `_plan_scaffold()` | Always. Result stored in `request['scaffold_plan']` |
 | 5 | Create directory tree | `_scaffold_structure()` | Always |
 | 6 | Generate + write build manifest | `_generate_build_manifest()` + `__write_build_manifest()` | Always |
@@ -181,6 +181,16 @@ Step 3 is a check: it reads whether the target directory exists and is non-empty
 - **Atomic claim before Step 5.** When a distributed idempotency store is configured, `bootstrap()` claims `scaffold_key` (`name:runtime:build_tool:platform`) atomically before the first directory is created. The claim key is namespaced `p0:<scaffold_key>` so a composing caller that claims a similarly shaped key in the same store (the AI-DLC pipeline's `project:runtime:build_tool:platform`) never collides with P0. The directory check stays as a fast path beneath the claim: it is consulted only after the claim is won, so a half-written directory from a concurrent run is never mistaken for a finished scaffold. Without a store, the directory check is the only guard and the guarantee is single-process. In a multi-tenant deployment the key is scoped by tenant.
 - **Outcomes.** The caller that claims the key proceeds. A caller that finds the key already succeeded receives the stored `ScaffoldResult` without writing anything. A caller that finds it in progress receives an "in progress" outcome promptly rather than waiting without a bound. A caller that presents the same key with a different request fingerprint is rejected as a conflict.
 - **Settlement.** The claim is settled on every exit path: succeeded after Step 14 (the stored result includes `dev_request`), retryable when a step fails before any file is written, final when output validation fails at Step 14, and unknown when any other step fails after Step 5 began (a partial scaffold may exist, so it is parked for reconciliation). No automatic rollback is implemented, so "retryable after a clean rollback" applies only if a subclass's `_handle_error` performs one. A claim that expires without settling is left for reconciliation; it is not re-run blindly, because a partially created scaffold is exactly the state E-03 of the Phase Trigger Decision Reference warns about.
+- **The scaffold marker (v1.13.0).** `<project>/.a2c/scaffold.json` says which request built the folder and whether that run finished. It is written before the first file with state `writing` and set to `complete` after Step 14. It holds the `scaffold_key` and a hash of the request without its output path and tenant, so commit it with the project. A non-empty folder is judged by it, with or without a store:
+
+  | Marker | `status` | `success` |
+  |:---|:---|:---|
+  | `complete`, same request | `replay` | True |
+  | `complete`, different request (another platform, runtime or option) | `conflict` | False |
+  | `writing`, or not readable | `recovery_required`: files may be missing. Delete the folder or re-scaffold with `idempotency=False` | False |
+  | none (a project from before v1.13.0) | `replay`, with a line in `warnings` | True |
+
+  Nothing is written in any of these cases. `aidlc-build --upgrade` applies a changed request and updates the marker.
 - **`idempotency=False`.** Re-scaffolding on purpose (Pattern 4) still takes the claim (under the key `p0:<scaffold_key>#rescaffold`), so two deliberate re-scaffolds of the same target are also serialised. The claim then acts as mutual exclusion only: it settles retryable on completion, so a later deliberate re-scaffold can run again. The existing "back up the manifest and env files first" advice applies unchanged.
 - **Composition is unchanged.** `BootstrapAndGenerateWorkflow` still runs P0 followed by A2C. The A2C phase is the explicit second phase: the workflow runs `DevPlatformValidationService.validate('SDLCWorkflow', dev_request, config)` first (a failed validation returns status `INVALID` and stops), then `SDLCWorkflow(config).execute(dev_request, config)`; with `config['a2c']['handoff_only']` set it stops after P0 and returns `{status: 'ready', dev_request}`. The idempotent skip now returns the project root and, when enabled, the same `dev_request`, so a replay still feeds the A2C phase. A replay of the P0 result simply feeds the same `dev_request` into the A2C phase.
 
@@ -197,7 +207,7 @@ P0 enforces Non-Functional Requirements structurally, not through prompts. Every
 | Portability — multi-cloud | .env.example includes platform-specific vars for AWS/GCP/Azure | env.example |
 | Clean Architecture — directory structure | `src/{pkg}/models/`, `services/`, `routers/`, `tools/` matches E2A layers | Directory tree |
 | CI/CD readiness | `.github/workflows/` directory created; Makefile targets match pipeline stages | Makefile + .github/ |
-| Idempotency — same project not re-created | `__is_already_scaffolded()` checks project dir before any file writes; under concurrent callers the atomic claim of `scaffold_key` is the authority (Section 4.1) | `bootstrap()` Step 3 |
+| Idempotency — same project not re-created | `__is_already_scaffolded()` checks project dir, and `.a2c/scaffold.json` in it, before any file writes; under concurrent callers the atomic claim of `scaffold_key` is the authority (Section 4.1) | `bootstrap()` Step 3 |
 | Dev workflow — standard commands | Makefile: install, test, lint, build, run, docker-build, clean | Makefile |
 | Dependency pinning | pyproject.toml/pom.xml includes all declared deps with version ranges | Build manifest |
 | E2A attribution | README scaffold includes E2A framework link and Clean Architecture layer map | README.md |
