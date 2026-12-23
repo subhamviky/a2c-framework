@@ -1507,7 +1507,7 @@ Thumbs.db
     name: {name}
 
 server:
-  port: 8080
+  port: {int(request.get('port', 8080))}
 
 management:
   endpoints:
@@ -1666,12 +1666,13 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
                 'features': {'ghcr.io/devcontainers/features/java:1': {
                     'version': 'none', 'installMaven': 'true'}},
                 'postCreateCommand': 'mvn -B -q dependency:go-offline',
-                'forwardPorts': [8080],
+                'forwardPorts': [int(request.get('port', 8080))],
                 'customizations': {'vscode': {'extensions': [
                     'vscjava.vscode-java-pack', 'vmware.vscode-boot-dev-pack',
                     'hashicorp.terraform']}},
             }, indent=2) + '\n',
-            'docker-compose.yml': 'services:\n  app:\n    build: .\n    ports:\n      - "8080:8080"\n',
+            'docker-compose.yml': ('services:\n  app:\n    build: .\n    ports:\n'
+                                   f'      - "{int(request.get("port", 8080))}:{int(request.get("port", 8080))}"\n'),
         }
         if 'actuator' in request.get('dependencies', []):
             files[f'src/test/java/{path}/HealthEndpointTests.java'] = (

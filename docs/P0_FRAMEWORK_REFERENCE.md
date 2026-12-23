@@ -34,7 +34,7 @@ The P0 Framework fills this gap. It is a new abstract class alongside A2C — no
 | Release | Field or behaviour | Effect |
 |:---|:---|:---|
 | v1.1.2 | `authors` | Written into `pyproject.toml`; empty by default (no hard-coded author). |
-| v1.1.2 | `port` | One port for the Dockerfile (`EXPOSE`, health check, server command), `docker-compose.yml` and A2C's Terraform, and since v1.12.2 also the Python `Makefile` and `.env.example`; default 8000 (Python), 8080 (Java). |
+| v1.1.2 | `port` | One port for the Dockerfile (`EXPOSE`, health check, server command), `docker-compose.yml` and A2C's Terraform, and since v1.12.2 also the Python `Makefile` and `.env.example`, and since v1.13.1 the Java `application.yml`, `docker-compose.yml` and dev container; default 8000 (Python), 8080 (Java). |
 | v1.1.2 | `include_paths` | Extra folders copied into the Python image (`policies`, `knowledge`, …). |
 | v1.1.2 | AWS Lambda | `src/<package>/lambda_entry.py` (Mangum) and the `mangum` dependency for Python services on AWS. |
 | v1.2 | `settings` (from `a2c_sdlc.settings`) | One line per setting in `.env.example`; `src/<package>/settings.py` with `load_settings()` and `tests/test_settings.py` (Python), or an `app:` block with `${NAME[:default]}` placeholders in `application.yml` (Java). |
