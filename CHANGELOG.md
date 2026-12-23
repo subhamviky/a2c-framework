@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.13.1 · The requested port in the Java files
+
+### Fixed
+- **P0 Java: `application.yml`, `docker-compose.yml` and the dev container use the requested `port`.** The three templates had 8080 typed in, so a project requested with port 9090 listened on 9090 in its container and docker-compose published 8080. A request without a port still gets 8080. Projects already generated are not changed (A2C-005, #59).
+
 ## v1.13.0 · P0 knows a finished project from a half-written one
 
 ### Fixed

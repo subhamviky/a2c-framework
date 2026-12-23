@@ -114,6 +114,24 @@ skip = dict(py, project_name='NoStarter', package_name='nostarter', include_star
 r = ProjectBootstrapperFactory.create(skip).bootstrap(skip)
 check('P0: include_starter=False keeps the v1.0 output', not (Path(r['project_root']) / 'src/nostarter/main.py').exists())
 
+# ---- v1.13.1 (A2C-005): one port in every Java file
+def java_files(project_name, **changes):
+    result = ProjectBootstrapperFactory.create(jv).bootstrap(dict(jv, project_name=project_name, **changes))
+    folder = Path(result['project_root'])
+    return {f.relative_to(folder).as_posix(): f.read_text(encoding='utf-8') for f in folder.rglob('*') if f.is_file()}
+
+
+files = java_files('PortDemo', port=9090)
+check('P0 java: the requested port is in application.yml, docker-compose, the dev container and the Dockerfile',
+      '  port: 9090\n' in files['src/main/resources/application.yml'] and '"9090:9090"' in files['docker-compose.yml']
+      and json.loads(files['.devcontainer/devcontainer.json'])['forwardPorts'] == [9090]
+      and 'EXPOSE 9090' in files['Dockerfile'])
+left = [f for f, text in files.items() if '8080' in text]
+check(f'P0 java: no generated file still says 8080 {left}', not left)
+files = java_files('PortDefault')
+check('P0 java: without a port it is still 8080', '  port: 8080\n' in files['src/main/resources/application.yml']
+      and '"8080:8080"' in files['docker-compose.yml'])
+
 # ---- v1.12.3 (A2C-003): a name is a name, never a path
 def refused(request, **changes):
     box = Path(tempfile.mkdtemp())
