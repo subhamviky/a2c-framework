@@ -395,6 +395,7 @@ Resolution order is config › environment › default.
 | `_resolve_config` | default | `(request, config, **kw) → GeneratorRequest` | `json`: merge `generator` (+ `scaffold`) under inline fields; `prompt`: rejected (free text goes in `user_prompt`). |
 | `_apply_policy` | default | `(request, config, **kw)` | Approved runtime and type; `approved_nfrs`; `tenant_id` required with a gateway. |
 | `_existing_output` | default | `(request, config) → List[str] or None` | Earlier output, consulted only without a store (`local` mode). |
+| `_changed_output` | default | `(response, request, config) → List[str]` | v1.14.0: files the write would overwrite although somebody changed them (`a2c_generated.py`). Not empty → status `conflict`, nothing written. |
 | `_prepare` | default | `(request, config, **kw) → dict` | Hook after the claim: `{result}`, `{files_before}` or `{abort: {status, errors, retryable}}`. |
 | `_build_system_prompt` | default | `(request, config, **kw) → str` | Prompt file + `RUNTIME_PATTERNS` + additions + `_abstract_context()`; unknown placeholders render empty. |
 | `_abstract_context` | default | `(request) → str` | Base content given as context (inherited and A2C abstract generators). |

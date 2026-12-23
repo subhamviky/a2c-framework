@@ -21,6 +21,7 @@ import json
 import shutil
 from pathlib import Path
 
+from a2c_generated import changed_targets, record_outputs, refusal
 from base_generator_agent import BaseGeneratorAgent
 import generator_templates as T
 import g2c_java12
@@ -78,7 +79,10 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                     'status': 'scaffold_failed', 'errors': sr.get('errors') or [sr.get('status')],
                     'retryable': sr.get('status') not in ('conflict', 'failed_final')}}
             request['project_root'] = sr.get('project_root')
-            self._place_java_abstracts(request)
+            changed = self._place_java_abstracts(request)
+            if changed:
+                return {'result': out['result'], 'abort': {
+                    'status': 'conflict', 'errors': [refusal(changed)], 'retryable': True}}
         root = request.get('project_root')
         if root and request.get('java_common_package'):
             # Java abstracts already live in the Maven source tree.
@@ -131,13 +135,15 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
 
     def _place_java_abstracts(self, request):
         """Java only: copy the generated abstract files into the Maven source
-        tree as <group_id>.common, so the scaffolded project compiles."""
+        tree as <group_id>.common, so the scaffolded project compiles. Returns the
+        copies somebody changed; then nothing is written."""
         sc = request.get('scaffold_resolved') or {}
         gid, root = sc.get('group_id'), request.get('project_root')
         if request.get('runtime') != 'java' or not (gid and root):
             return
         package = f'{gid}.common'
-        target = Path(root) / 'src' / 'main' / 'java' / Path(*package.split('.'))
+        target = Path('src') / 'main' / 'java' / Path(*package.split('.'))
+        copies = {}
         for key in ('e2a_abstract_class_path', 'abstract_class_path'):
             src = request.get(key)
             if not (src and Path(src).is_file()):
@@ -148,10 +154,14 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                 lines[0] = f'package {package};'
             else:
                 lines = [f'package {package};', ''] + lines
-            dst = target / Path(src).name
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-            request[key] = str(dst.resolve())
+            copies[key] = ((target / Path(src).name).as_posix(), '\n'.join(lines) + '\n')
+        outputs = dict(copies.values())
+        changed = changed_targets(root, outputs)
+        if changed:
+            return changed
+        for key, (rel, text) in copies.items():
+            request[key] = self._write_file(root, rel, text)
+        record_outputs(root, outputs)
         request['java_common_package'] = package
         request['java_package'] = f'{gid}.service'
 
@@ -222,7 +232,8 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
     def _evaluate_output(self, response, request, config=None, **kwargs):
         return self._critic_review(response, request, config)
 
-    def _write_output(self, response, request, config=None, **kwargs):
+    def _outputs(self, response, request):
+        """(root, {path relative to root: text}): every file this run writes."""
         rt, agent = request['runtime'], request['agent_name']
         root = request.get('project_root')
         sc = request.get('scaffold_resolved') or {}
@@ -231,20 +242,14 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
             # D-01: the same declaration, generated against e2a-java
             jpkg = self._java12_package(request)
             primary = f"src/main/java/{jpkg.replace('.', '/')}/agents/{agent}.java"
-            written = [self._write_file(root, primary, response)]
-            for rel, text in g2c_java12.files(request, jpkg).items():
-                if rel != primary:
-                    written.append(self._write_file(root, rel, text))
-            return written
+            return root, {primary: response, **{rel: text for rel, text in g2c_java12.files(request, jpkg).items()
+                                                if rel != primary}}
         if self._v12(request) and root and pkg:
             # G-1/G-2: the primary agent is the model's (or template's) output; the other agents,
             # the workflow, governance, validation, tools and tests come from the declaration
             primary = f"src/{pkg}/agents/{T.snake(agent)}.py"
-            written = [self._write_file(root, primary, response)]
-            for rel, text in g2c_v12.files(request, pkg).items():
-                if rel != primary:
-                    written.append(self._write_file(root, rel, text))
-            return written
+            return root, {primary: response, **{rel: text for rel, text in g2c_v12.files(request, pkg).items()
+                                                if rel != primary}}
         if rt == 'python':
             pkg = sc.get('package_name')
             rel = f"src/{pkg}/agents/{T.snake(agent)}.py" if root and pkg else f"{T.snake(agent)}.py"
@@ -256,7 +261,16 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
             rel = f"src/agents/{agent}.ts" if root else f"{agent}.ts"
         else:
             rel = f"internal/agents/{T.snake(agent)}.go" if root else f"{T.snake(agent)}.go"
-        return [self._write_file(root or request['output_path'], rel, response)]
+        return root or request['output_path'], {rel: response}
+
+    def _changed_output(self, response, request, config=None):
+        return changed_targets(*self._outputs(response, request))
+
+    def _write_output(self, response, request, config=None, **kwargs):
+        root, outputs = self._outputs(response, request)
+        written = [self._write_file(root, rel, text) for rel, text in outputs.items()]
+        record_outputs(root, outputs)
+        return written
 
     def _template_output(self, request, config=None, **kwargs):
         if self._v12(request) and request.get('runtime') == 'java':
