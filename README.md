@@ -18,6 +18,8 @@ For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and
 
 ---
 
+<!-- design-docs-link -->**Design documents:** [this repository's design documents, Markdown and PDF](#design-documents) · [every design document across the portfolio](https://github.com/subhamviky/subhamviky/blob/main/DESIGN_DOCUMENTS.md)<!-- /design-docs-link -->
+
 ## 🏛️️ Executive Summary: The AI-Assisted SDLC as a Cloud-Native Pipeline
 
 Modern autonomous developer tooling (Claude Code, GitHub Copilot, Gemini Code Assist) accelerates coding velocity. However, without deterministic structural guardrails, generated code frequently suffers from architectural drift, omitted non-functional requirements (NFRs), and unverified deployment scripts.
@@ -533,3 +535,18 @@ A2C operates as a core pillar of the enterprise generative AI and distributed sy
 
 ---
 *Trademarks: AWS, GCP, Azure, Anthropic, Claude, and OpenAI belong to their respective owners and are used purely for architectural reference and nominative identification.*
+
+<!-- design-docs:begin -->
+## Design documents
+
+Each design document is Markdown here, with a PDF copy to view or download where one exists.
+
+| Document | Read | PDF |
+|---|---|---|
+| A2C architecture-to-code framework | [Markdown](docs/design/a2c/A2C_FRAMEWORK_DESIGN.md) | [View](docs/design/a2c/A2C_Framework_Design_Document.pdf) · [Download](https://github.com/subhamviky/a2c-framework/raw/main/docs/design/a2c/A2C_Framework_Design_Document.pdf) |
+| G2C generate-to-class framework | [Markdown](docs/design/g2c/G2C_FRAMEWORK_DESIGN.md) | [View](docs/design/g2c/G2C_Framework_Design_Document.pdf) · [Download](https://github.com/subhamviky/a2c-framework/raw/main/docs/design/g2c/G2C_Framework_Design_Document.pdf) |
+| P0 project bootstrap framework | [Markdown](docs/design/p0/P0_FRAMEWORK_DESIGN.md) | [View](docs/design/p0/P0_Framework_Design_Document.pdf) · [Download](https://github.com/subhamviky/a2c-framework/raw/main/docs/design/p0/P0_Framework_Design_Document.pdf) |
+| **Records:** Engineering records (ADRs, security, operations) | [Folder](docs/engineering/) | [View](docs/engineering/A2C_Framework_Engineering_Records.pdf) · [Download](https://github.com/subhamviky/a2c-framework/raw/main/docs/engineering/A2C_Framework_Engineering_Records.pdf) |
+
+Every design document across the portfolio, in one table: [design document index](https://github.com/subhamviky/subhamviky/blob/main/DESIGN_DOCUMENTS.md).
+<!-- design-docs:end -->
