@@ -1,7 +1,7 @@
 """A2C v1.2 (wave C note C-01): G2C generates E2A v1.2 code, several agents at once.
 
 G-1 agents + workflow + governance from one request · G-2 hooks from the declaration ·
-G-3 the BOPF-style v1.2 contract · A-4 no application-service module · X-2 one request
+G-3 the declared-parameter v1.2 contract · A-4 no application-service module · X-2 one request
 through the generated workflow."""
 import importlib
 import json

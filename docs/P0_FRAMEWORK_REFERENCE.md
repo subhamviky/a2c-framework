@@ -305,7 +305,7 @@ SettlementEngine/
         __init__.py
       models/             Pydantic BaseModel domain entities (E2A: AgentState equivalent)
         __init__.py
-      services/           Business logic classes (E2A: BIMP / @Service equivalent)
+      services/           Business logic classes (E2A: @Service equivalent)
         __init__.py
       routers/            FastAPI APIRouter (E2A: OData Service Binding equivalent)
         __init__.py
@@ -349,8 +349,8 @@ FinancialSettlementPlatform/
     main/
       java/com/subhamviky/
         config/           Spring @Configuration classes
-        domain/           JPA @Entity classes (E2A: CDS View Entity equivalent)
-        service/          @Service classes (E2A: BIMP equivalent)
+        domain/           JPA @Entity classes (E2A: declarative entity equivalent)
+        service/          @Service classes (E2A: behavior implementation equivalent)
         controller/       @RestController (E2A: OData Service Binding equivalent)
         repository/       Spring Data JPA repositories
       resources/

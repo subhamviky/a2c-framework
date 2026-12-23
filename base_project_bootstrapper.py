@@ -1124,7 +1124,7 @@ make test
 ├── src/
 │   └── {pkg}/
 │       ├── models/      # Domain entities (E2A: AgentState / TypedDict)
-│       ├── services/    # Business logic  (E2A: BIMP / @Service)
+│       ├── services/    # Business logic  (E2A: @Service)
 │       ├── routers/     # API exposure    (E2A: OData Binding / @RestController)
 │       └── tools/       # MCP tools       (E2A: BaseToolService)
 ├── tests/
@@ -1136,9 +1136,9 @@ make test
 ## Architecture
 
 Follows E2A Clean Architecture layers:
-- **Data model:** Pydantic BaseModel (equivalent: CDS View Entity / JPA @Entity)
-- **Interface contract:** Abstract base classes (equivalent: BDEF / Java Interface)
-- **Business logic:** Service classes (equivalent: BIMP / @Service)
+- **Data model:** Pydantic BaseModel (equivalent: JPA @Entity)
+- **Interface contract:** Abstract base classes (equivalent: Java Interface)
+- **Business logic:** Service classes (equivalent: @Service)
 - **Exposure layer:** FastAPI APIRouter (equivalent: OData Service Binding / @RestController)
 
 ## License
@@ -1498,8 +1498,8 @@ mvn test
 {name}/
 ├── src/main/java/{gid.replace(".", "/")}/
 │   ├── config/      # Spring configuration
-│   ├── domain/      # Domain entities (E2A: CDS View Entity / JPA @Entity)
-│   ├── service/     # Business logic  (E2A: BIMP / @Service)
+│   ├── domain/      # Domain entities (E2A: JPA @Entity)
+│   ├── service/     # Business logic  (E2A: @Service)
 │   ├── controller/  # REST controllers (E2A: OData Binding / @RestController)
 │   └── repository/  # Data access
 ├── src/main/resources/
