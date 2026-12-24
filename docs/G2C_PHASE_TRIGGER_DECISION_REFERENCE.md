@@ -1,5 +1,9 @@
 # G2C Framework — Phase Trigger Decision Reference
 
+<!-- e2a-docs-link -->
+**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Create only the classes](https://subhamviky.github.io/e2a-docs/build/guides/#create-only-the-classes) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+<!-- /e2a-docs-link -->
+
 **End-to-End Framework Class Activation Guide**
 
 | | |

@@ -941,10 +941,10 @@ def _poetry_dependency(spec: str) -> str:
 # ║  Concrete Implementation — PythonPoetryBootstrapper                     ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
-ADAPTIVE_CORE = 'e2a-framework @ git+https://github.com/subhamviky/e2a-framework.git@v1.20.1'
+ADAPTIVE_CORE = 'e2a-framework @ git+https://github.com/subhamviky/e2a-framework.git@v1.20.2'
 ADAPTIVE_EXTRA = (
     '"e2a-orchestration" = { git = "https://github.com/subhamviky/e2a-orchestration.git", '
-    'tag = "v0.4.3", python = "<4.0", extras = ["adaptive"], optional = true }'
+    'tag = "v0.4.4", python = "<4.0", extras = ["adaptive"], optional = true }'
 )
 
 
@@ -961,7 +961,7 @@ def validate_adaptive(request):
         if re.sub(r'[-_.]+', '-', _dependency_name(spec)) == 'e2a-orchestration':
             raise ValueError('the adaptive scaffold manages the orchestration dependency')
         if re.sub(r'[-_.]+', '-', _dependency_name(spec)) == 'e2a-framework' and spec != ADAPTIVE_CORE:
-            raise ValueError('adaptive scaffolds require the released E2A v1.20.1 source')
+            raise ValueError('adaptive scaffolds require the released E2A v1.20.2 source')
 
 
 class PythonPoetryBootstrapper(BaseProjectBootstrapper):

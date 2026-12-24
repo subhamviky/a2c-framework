@@ -1,5 +1,9 @@
 # A2C Architecture-to-Code Framework
 
+<!-- e2a-docs-link -->
+**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Build a service (AI-DLC, P0, G2C, A2C)](https://subhamviky.github.io/e2a-docs/build/) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+<!-- /e2a-docs-link -->
+
 ### High-Level and Low-Level Design
 
 *This document describes A2C, the framework that uses E2A-governed agents to generate the NFR and observability modules, infrastructure-as-code and CI/CD pipelines of a service, with mandatory NFRs injected before any model call, and that turns what a request declares (app settings, contracts, dependencies, repository layout) into those artifacts and keeps a scaffold upgradable. It covers the problem, use cases, HLD, the DevRequest contract, the agent, workflow, validation, artifact and tool contracts, the NFR-first generation order, the two-phase invocation with G2C and P0, the v1.2 declarations and upgrades, the v1.5 change mode (`aidlc-change`) and the developer's trail that every run leaves, and the concurrency rules, so that a reader can form a complete mental model of A2C without opening the Python source.*

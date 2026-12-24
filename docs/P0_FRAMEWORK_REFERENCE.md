@@ -1,5 +1,9 @@
 # P0 — Project Bootstrap Framework
 
+<!-- e2a-docs-link -->
+**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Create only the project](https://subhamviky.github.io/e2a-docs/build/guides/#create-only-the-project) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+<!-- /e2a-docs-link -->
+
 **Extension for the A2C Architecture-to-Code Framework**
 
 Phase Zero scaffolding: project structure, build manifest, git config, env templates, Docker, Makefile
