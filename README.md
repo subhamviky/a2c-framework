@@ -492,6 +492,7 @@ What each entry point takes is one machine-readable document: [`schema/a2c-reque
 
 | a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |
 |---|---|---|
+| `v1.14.3` | `v1.20.1`, also in generated Python services (and e2a-java `1.9.1` for Java) | `v0.2.x`, `v0.3.x` |
 | `v1.5.4` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
 | `v1.5.3` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
 | `v1.5.2` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |

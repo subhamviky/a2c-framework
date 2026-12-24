@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 import g2c_java12
-from a2c_cli import E2A_REF, build
+from a2c_cli import build
 
 passed = 0
 HERE = Path(__file__).resolve().parent
@@ -35,8 +35,8 @@ def refused(fn, text):
     return False
 
 
-check('e2a-java is pinned at the E2A version this A2C release generates for',
-      'v' + g2c_java12.E2A_JAVA_VERSION == E2A_REF)
+check('e2a-java has its own version number: the Java packages are released separately',
+      g2c_java12.E2A_JAVA_VERSION == '1.9.1')
 check('a stage e2a-java does not have is refused, naming the ones it has', refused(
     lambda: g2c_java12.normalize({'agents': ['A'], 'governance': {'stages': ['redaction']}}), 'available for Java'))
 

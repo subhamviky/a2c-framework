@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.14.3 · Generated services install the current E2A
+
+### Fixed
+- **A new Python service now installs E2A v1.20.1, the version A2C itself pins. Behaviour change.** Until now it installed v1.9.1, whatever A2C used, so it missed the later fixes: a request could approve itself (E2A-003), a failed step did not stop the workflow (E2A-001), and a posting could be repeated (E2A-002, E2A-026, E2A-027). Adaptive scaffolds move from v1.16.0 to v1.20.1, with orchestration v0.4.3. A test now compares the two pins.
+- **An existing Python service:** run `aidlc-build --upgrade <project>` and then `poetry lock`, or set the tag of `e2a-framework` in `pyproject.toml` to `v1.20.1` by hand and run `poetry lock`. Read the behaviour changes of E2A v1.20.0 and v1.20.1 first.
+
+### Changed
+- A2C pins E2A v1.20.1, and its `interactive` extra pins orchestration v0.4.3.
+- Generated Java projects are unchanged: e2a-java has its own version number (1.9.1).
+
 ## v1.14.2 · One E2A version for the family
 
 ### Changed
