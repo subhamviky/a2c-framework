@@ -152,8 +152,10 @@ def _load_json_scaffold(config_path: str) -> dict:
     return dict(data.get('scaffold', data))
 
 
-# v1.18.0 (A2C-008): a model describes the project. Whose it is, where it is written, and what P0 writes itself, it does not
-_NOT_FROM_MODEL = {*_NOT_CONTENT, 'scaffold_key', 'scaffolded_files', 'scaffold_plan', 'errors'}
+# v1.18.0 (A2C-008): a model describes the project. Whose it is, where it is written, what P0 writes itself, and what
+# aidlc-build or G2C sets (e2a_java stands in a shell line of the Dockerfile and the CI), it does not
+_NOT_FROM_MODEL = {*_NOT_CONTENT, 'scaffold_key', 'scaffolded_files', 'scaffold_plan', 'errors',
+                   'e2a_java', 'release_gate', 'evaluation_harness'}
 _FROM_MODEL = {k: v for k, v in ScaffoldRequest.__annotations__.items() if k not in _NOT_FROM_MODEL}
 
 
@@ -163,7 +165,8 @@ def _load_prompt_scaffold(prompt: str, config: dict) -> dict:
     through the E2A inference service bound at config['llm_service'] (a
     BaseLLMAgentService); P0 holds no provider SDK or credentials. Override the
     model for this step with config['model_id']. The tenant and the output folder
-    come from the caller or the configuration: a model that fills them is refused.
+    come from the caller or the configuration, and some fields are set by aidlc-build:
+    a model that fills one of them is refused.
     """
     config = config or {}
     service = config.get('llm_service')

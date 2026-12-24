@@ -150,7 +150,8 @@ class Model:
         return {'status': 'SUCCESS', 'structured_output': dict(self.answer)}
 
 
-OWNED = ('tenant_id', 'output_path', 'scaffold_key', 'scaffolded_files', 'scaffold_plan', 'errors', 'resolved_from')
+OWNED = ('tenant_id', 'output_path', 'scaffold_key', 'scaffolded_files', 'scaffold_plan', 'errors', 'resolved_from',
+         'e2a_java', 'release_gate', 'evaluation_harness')
 for field in OWNED:
     d, elsewhere, store = out(), out(), InMemoryClaimStore()
     model = Model(**python(), **{field: str(elsewhere)})
@@ -272,6 +273,20 @@ SDLCWorkflow().execute(dev(target_cloud='onprem'), config)
 SDLCWorkflow().execute(dev(target_cloud='mars'), {'idempotency_store': store})
 check('A2C-012 a refused order stays final, also without a model service', all(
     store.state_of(f'a2c:svc:FastAPI Microservice:{cloud}', 't1') == 'FAILED_FINAL' for cloud in ('onprem', 'mars')))
+
+d, real, store = out(), a2c_cli.InMemoryIdempotencyStore, InMemoryIdempotencyStore()
+a2c_cli.InMemoryIdempotencyStore = lambda: store                  # one store for both builds, as a service would have
+os.environ['A2C_SEQUENCE'] = 'nfrfirst'
+try:
+    first = attempt(aidlc(), d)
+    del os.environ['A2C_SEQUENCE']
+    second = attempt(aidlc(), d)
+finally:
+    os.environ.pop('A2C_SEQUENCE', None)
+    a2c_cli.InMemoryIdempotencyStore = real
+check('A2C-012 a misspelled A2C_SEQUENCE is named by aidlc-build, and the corrected order succeeds',
+      first['success'] is False and 'nfrfirst' in ' '.join(first['errors']) and first['retryable']
+      and second['success'], (first['errors'], second['errors']))
 
 # ---------------------------------------------------------------- A2C-037: two clouds in one request
 for platform, target in (('gcp', 'aws'), ('gcp', 'oracle'), ('oracle', 'oracle'), ('standalone', 'gcp')):
@@ -397,12 +412,33 @@ again = attempt(MONO, d)
 check('A2C-059 a second build succeeds and leaves a workflow of the team where it is', again['success']
       and mine.is_file() and {str(p.relative_to(d)) for p in (d / '.github/workflows').iterdir()} == root,
       (again['errors'], again.get('findings')))
+d = out()
+theirs = [d / f'.github/workflows/{name}.yml' for name in (f'{NAME}-deploy', f'{NAME}-api-ci')]     # the team's, another project's
+theirs[0].parent.mkdir(parents=True)
+for path in theirs:
+    path.write_text(WORKFLOW, encoding='utf-8')
+attempt(MONO, d)
+for path in theirs:
+    path.write_text(WORKFLOW + '# changed\n', encoding='utf-8')
+again = attempt(MONO, d)
+check('A2C-059 a workflow at the root with a similar name is not taken for a file of this build', again['success']
+      and all(path.read_text(encoding='utf-8').endswith('# changed\n') for path in theirs), again['errors'])
+d, real = out(), a2c_cli.write_manifest
+a2c_cli.write_manifest = lambda *a: (_ for _ in ()).throw(OSError('disk full'))
+try:
+    attempt(MONO, d)
+except OSError:
+    pass
+finally:
+    a2c_cli.write_manifest = real
+again = attempt(MONO, d)
+check('A2C-059 a build that stopped after the move knows its files at the root', again['success'], again['errors'])
 
 d = out()
 request = aidlc()
 attempt(request, d)
-(d / NAME / '.a2c/scaffold.json').unlink()
-(d / NAME / '.a2c/manifest.json').unlink()
+for name in ('scaffold.json', 'manifest.json', 'generated.json'):
+    (d / NAME / '.a2c' / name).unlink()
 mine = d / NAME / '.github/workflows/ci.yml'
 mine.write_text(WORKFLOW, encoding='utf-8')
 report = attempt(MONO, d)

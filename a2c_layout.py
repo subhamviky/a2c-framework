@@ -8,10 +8,11 @@ a successful build moves the generated workflows, and only those, to the root as
 `<project>-<name>.yml`, scoped to the service: the triggers carry `paths` filters, every job runs in the service folder, and file checks
 (`hashFiles`) and step working directories point into it.
 """
-import json
 import re
 from pathlib import Path
 from typing import Iterable, List
+
+from a2c_generated import recorded_files
 
 LAYOUTS = ('single', 'monorepo')
 GENERATED = ('a2c-ci.yml', 'ci.yml')            # A2C's delivery workflow and P0's
@@ -53,12 +54,8 @@ def to_monorepo(text: str, project: str) -> str:
 
 def foreign_root_files(output: Path, project: str, a2c: bool = True) -> List[str]:
     """v1.18.0 (A2C-059): files at the repository root that a build would replace, but that no build of this
-    project wrote (its manifest does not list them)."""
-    manifest = Path(output) / project / '.a2c' / 'manifest.json'
-    try:
-        known = json.loads(manifest.read_text(encoding='utf-8'))['files']
-    except (OSError, ValueError, KeyError, TypeError):
-        known = {}
+    project wrote. The manifest lists its files; the record also those of a build that never finished (A2C-018)."""
+    known = recorded_files(output, project)
     targets = [f'.github/workflows/{project}-{name}' for name in GENERATED if a2c or name != 'a2c-ci.yml']
     targets.append(f'.github/instructions/{project}.instructions.md')
     return [rel for rel in targets if rel not in known and (Path(output) / rel).exists()]

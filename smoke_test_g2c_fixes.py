@@ -151,6 +151,7 @@ def a2c_015_earlier_project():
         plain = dict(scaffold(), runtime='python', platform='aws', build_tool='poetry', output_path=str(out), tenant_id='t1')
         config = {'idempotency_store': store} if stored else {}
         ProjectBootstrapperFactory.create(plain, config).bootstrap(copy.deepcopy(plain), config)
+        (out / scaffold()['project_name'] / '.a2c/generated.json').unlink()       # an earlier P0 kept no record
         before = files(out)
         r = generate(agent(out, scaffold=scaffold()), **config)
         after = files(out)
@@ -561,8 +562,18 @@ def a2c_050_names():
         out, agents=[{'name': 'RouterAgent', 'reads': ['get-price', 'get_price']}], workflow=None)) and files(out) == {})
     out = folder()
     schema = {'type': 'object', 'properties': {'not a name': {'type': 'string'}}}
-    check('A2C-050: a declaration that gives invalid Python anywhere is refused before anything is written', 'valid Python' in refusal(
-        declared(out, agents=[{'name': 'RouterAgent', 'output_schema': schema}], workflow=None)) and files(out) == {})
+    r = generate(declared(out, agents=[{'name': 'RouterAgent', 'output_schema': schema}], workflow=None))
+    run = pytest(r['project_root'])
+    check('A2C-050: an answer field that is no Python name gets a safe one, and the generated tests pass (A2C-055)',
+          run.returncode == 0, run.stdout[-600:])
+    out, real = folder(), g2c_v12.files
+    g2c_v12.files = lambda *a: {**real(*a), 'src/app/broken.py': 'def (:\n'}
+    try:
+        text = refusal(declared(out))
+    finally:
+        g2c_v12.files = real
+    check('A2C-050: a declaration that gives invalid Python anywhere is refused before anything is written',
+          'valid Python' in text and 'broken.py' in text and files(out) == {}, text)
     out = folder()
     try:
         E2AAbstractClassGenerator()._write_file(out / 'in', '../out.py', 'x')

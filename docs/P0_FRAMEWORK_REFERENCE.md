@@ -76,7 +76,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 |:---|:---|:---|:---|
 | `source` | str | No | `'json'` \| `'prompt'` \| `'inline'` (default: inline) |
 | `config_path` | str | If source='json' | Path to scaffold-config.json |
-| `prompt` | str | If source='prompt' | Free-text description for LLM parsing. The model cannot set the tenant, the output folder or a field that P0 writes (v1.18.0) |
+| `prompt` | str | If source='prompt' | Free-text description for LLM parsing. The model cannot set the tenant, the output folder, a field that P0 writes, or `e2a_java`, `release_gate` and `evaluation_harness`, which `aidlc-build` sets (v1.18.0) |
 | `runtime` | str | Yes | `'python'` \| `'java'` \| `'node'` \| `'go'` |
 | `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'` |
 | `platform` | str | Yes | `'aws'` \| `'gcp'` \| `'azure'` \| `'standalone'` |

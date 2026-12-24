@@ -554,10 +554,8 @@ SEQUENCES = {'nfr_first': NFR_FIRST, 'topology': TOPOLOGY}
 
 def _sequence(name) -> list:
     """The declared order. A misspelled name is refused, never read as the other order (A2C-046)."""
-    if name not in SEQUENCES:
-        error = ValueError(f"a2c_sequence {name!r} is not known: use 'nfr_first' or 'topology'")
-        error.retryable = True                   # a setting, not the request: the same request may run once it is right
-        raise error
+    if not isinstance(name, str) or name not in SEQUENCES:
+        raise ConfigurationError(f"a2c_sequence {name!r} is not known: use 'nfr_first' or 'topology'")
     return SEQUENCES[name]
 
 

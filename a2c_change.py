@@ -1165,9 +1165,23 @@ def _finished(run) -> bool:
 def _leftovers(run, originals: Originals, known: Set[str], record: Optional[str]) -> List[str]:
     """Changed files that would not be in the commit, though the tests passed with them (A2C-063)."""
     expected = known | {run.rel(run.project_dir / rel) for rel in originals}
+    return _unexpected(run, expected, record)
+
+
+def _unexpected(run, expected: Set[str], record: Optional[str]) -> List[str]:
     if record and Path(record).resolve().is_relative_to(run.repo_root):
-        expected.add(run.rel(Path(record)))
+        expected = expected | {run.rel(Path(record))}
     return sorted(p for p in run.git.changed() - expected if not BUILD_OUTPUT & set(Path(p).parts))
+
+
+def _moved_on(run, plan: Dict[str, Any], already: Set[str], record: Optional[str]) -> Optional[str]:
+    """What the developer did while the plan was made or shown, or None. The tree was clean at the start; an
+    edit made since then would end up in the commit of this change (A2C-063)."""
+    if run.git.head() != run.base_commit or run.git.current_branch() != run.start_branch:
+        return 'the repository is on another commit or branch than when the run started'
+    planned = {run.rel(run.project_dir / rel) for rel in [t['file'] for t in plan['targets']] + plan['new_files']}
+    files = _unexpected(run, already - planned, record)
+    return f'these files changed since the run started: {", ".join(files)}' if files else None
 
 
 def _shrunk(project: Path, originals: Originals) -> List[str]:
@@ -1240,6 +1254,10 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
             raise ChangeError('repository changed after verification. Review a new plan.')
         if reviewed_plan(args, run, prompt) != exact_plan:
             raise ChangeError('reviewed plan changed after verification')
+    moved = _moved_on(run, plan, already, args.record)
+    if moved:
+        abandon_run(run, model=model.label, outcome='refused', reason=moved, stream=_stderr)
+        raise ChangeError(f'{moved}. Nothing was written; commit or stash your work, then run the command again')
     originals, attempts, result = Originals(), [], {}
     try:
         run.git.switch_new(run.branch)
@@ -1247,6 +1265,8 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
                            originals, attempts)
         if not result.get('passed'):
             return _give_up(run, model, project, plan, attempts, result.get('patch', ''))
+        if run.git.head() != run.base_commit or run.git.current_branch() != run.branch:
+            raise ChangeError('the repository moved to another commit or branch during the run, so nothing was committed')
     except BaseException as error:                   # also Ctrl-C: no edits and no empty branch are left behind
         kept = restore(project, originals)
         abandon_run(run, model=model.label, outcome='stopped', reason=f'{type(error).__name__}: {error}',

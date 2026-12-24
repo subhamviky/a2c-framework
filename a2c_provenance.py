@@ -271,6 +271,12 @@ def redact_all(value: Any, known: Iterable[str] = ()) -> Any:
     return value
 
 
+def _rewrite(path: Path, text: str) -> None:
+    """Write a text back with the line endings the file has, so that the diff shows only the change (A2C-063)."""
+    windows = path.is_file() and b'\r\n' in path.read_bytes()
+    path.write_text(text, encoding='utf-8', newline='\r\n' if windows else '\n')
+
+
 def file_hash(path: Path) -> Optional[str]:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
@@ -439,7 +445,7 @@ def bump_version(project_dir: Path, kind: str, released: Optional[str]) -> Optio
         stripped = re.sub(r'(?s)<parent>.*?</parent>', lambda m: ' ' * len(m.group(0)), text)
         found = re.search(r'<version>([^<]+)</version>', stripped)
         text = text[:found.start(1)] + new + text[found.end(1):]
-    path.write_text(text, encoding='utf-8')
+    _rewrite(path, text)
     return {'file': path.name, 'from': current, 'to': new}
 
 
@@ -470,7 +476,7 @@ def add_changelog_entry(project_dir: Path, kind: str, line: str) -> Optional[Pat
     else:
         block = block.rstrip('\n') + f'\n\n{heading}\n- {entry}\n\n'
     text = text[:start] + block + text[end:].lstrip('\n')
-    path.write_text(text.rstrip('\n') + '\n', encoding='utf-8')
+    _rewrite(path, text.rstrip('\n') + '\n')
     return path
 
 

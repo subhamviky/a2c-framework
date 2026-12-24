@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from a2c_generated import same_content
+from a2c_layout import GENERATED
 from base_project_bootstrapper import SCAFFOLD_MARKER
 
 MANIFEST = Path('.a2c') / 'manifest.json'
@@ -112,8 +113,10 @@ def generated_files(output: Path, project: str) -> Dict[str, str]:
         rel = p.relative_to(root)
         if p.is_file() and not (SKIP_DIRS & set(rel.parts)) and rel.as_posix() not in VOLATILE:
             files[f'{project}/{rel.as_posix()}'] = sha(p)
-    for p in sorted((Path(output) / '.github' / 'workflows').glob(f'{project}-*.yml')):
-        files[p.relative_to(output).as_posix()] = sha(p)
+    for name in GENERATED:                           # a monorepo's; other files with a similar name are not ours (A2C-059)
+        p = Path(output) / '.github' / 'workflows' / f'{project}-{name}'
+        if p.is_file():
+            files[p.relative_to(output).as_posix()] = sha(p)
     instructions = Path(output) / '.github' / 'instructions' / f'{project}.instructions.md'
     if instructions.is_file():                       # B-4, monorepo: Copilot's file at the repository root
         files[instructions.relative_to(output).as_posix()] = sha(instructions)
@@ -219,8 +222,9 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
                     report['kept_deleted'].append(rel)          # you deleted it: it stays deleted
                 continue
             current_hash = sha(current)
-            still = waiting.get(rel) == current_hash and not same_content(current, new_hash)     # its patch was not applied
-            if rel in waiting and waiting[rel] != current_hash:
+            as_left = rel in waiting and same_content(current, waiting[rel])    # line endings aside (A2C-019)
+            still = as_left and not same_content(current, new_hash)             # its patch was not applied
+            if rel in waiting and not as_left:
                 handled.append(rel)
             if same_content(current, new_hash):                  # line endings alone are no change (A2C-019)
                 report['unchanged'].append(rel)
@@ -232,9 +236,9 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
                 report['replaced'].append(rel)
             else:                                                # changed by you: a patch to review
                 before = Path(baseline) / rel if baseline and (Path(baseline) / rel).is_file() else current
-                if still and sha(before) == new_hash:
+                if still and same_content(before, new_hash):
                     before = current                             # the patch still waits, with this baseline too
-                if before != current and sha(before) == new_hash:
+                if before != current and same_content(before, new_hash):
                     report['unchanged'].append(rel)              # the generator did not change it
                     continue
                 label = ('from the old generated file: apply it to your file with '

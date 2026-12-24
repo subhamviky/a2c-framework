@@ -330,7 +330,9 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         'findings': pipeline.findings,
         'evaluation_cases': pipeline.evaluation_cases,
         'warnings': list(request.get('_warnings', [])),
-        'errors': result.get('errors') or generator.get('errors', []),    # v1.13.0: also why P0 or G2C refused
+        # v1.13.0: also why P0 or G2C refused; v1.18.0: and A2C, e.g. a misspelled a2c_sequence
+        'errors': (result.get('errors') or generator.get('errors')
+                   or (result.get('sdlc_result') or {}).get('errors') or []),
         'llm_usage': llm.usage_summary(),
     }
     if not report['success']:       # v1.6.0 (E2A v1.9.1, EV-01 2.4): can the same request simply be run again?
@@ -352,7 +354,9 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         report['standing_context'] = write_standing_context(root, original, a2c_version(),
                                                             monorepo=monorepo)
         if monorepo:
-            report['standing_context'] += move_instructions(Path(output), request['context']['project_name'])
+            instructions = move_instructions(Path(output), request['context']['project_name'])
+            report['standing_context'] += instructions
+            record_outputs(root, [f'../{rel}' for rel in instructions])
     if root.is_dir() and report['success']:              # v1.2 (A-6): the manifest --upgrade works from
         report['manifest'] = str(write_manifest(Path(output), request['context']['project_name'], original))
     if root.is_dir():

@@ -96,15 +96,21 @@ def as_generated(path: Path) -> bool:
     return False
 
 
+def recorded_files(output: Path, project: str) -> Dict[str, Set[str]]:
+    """{path relative to the output folder: its hashes} from the manifest and the record of `project`."""
+    root = Path(output) / project
+    known: Dict[str, Set[str]] = {rel: {sha} for rel, sha in _hashes(root / MANIFEST).items()}
+    for rel, sha in _hashes(root / RECORD).items():
+        known.setdefault(posixpath.normpath(f'{project}/{rel}'), set()).add(sha)      # '../': a monorepo's workflows
+    return known
+
+
 def changed_since_build(output: Path, project: str) -> List[str]:
     """Files of an earlier aidlc-build of `project` in `output` that were changed since. A deleted
     file is not one: it is generated again. The manifest is written at the end of a build that
     succeeded, so the record of the files as they were written is read too (A2C-018)."""
     output = Path(output)
-    known: Dict[str, Set[str]] = {rel: {sha} for rel, sha in _hashes(output / project / MANIFEST).items()}
-    for rel, sha in _hashes(output / project / RECORD).items():
-        known.setdefault(posixpath.normpath(f'{project}/{rel}'), set()).add(sha)      # '../': a monorepo's workflows
-    return sorted(rel for rel, shas in known.items()
+    return sorted(rel for rel, shas in recorded_files(output, project).items()
                   if (output / rel).is_file() and not shas & _shas((output / rel).read_bytes()))
 
 

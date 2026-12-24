@@ -201,7 +201,7 @@ P0 has three callers. A developer or CI job calls it directly or through `Bootst
 |---|---|---|
 | 1 | Inline (`source='inline'`, default) | Pass a complete `ScaffoldRequest`. Inline fields also win over loaded ones. |
 | 2 | JSON (`source='json'`) | `config_path` → `scaffold-config.json`; the `scaffold` section is merged under the inline fields. |
-| 3 | Prompt (`source='prompt'`) | Free text resolved by the inference gateway against the `ScaffoldRequest` fields that describe the project; unknown keys are rejected. The tenant, the output folder and the fields that P0 writes are not offered to the model, and an answer that fills them is refused (v1.18.0): they come from the caller or the configuration. |
+| 3 | Prompt (`source='prompt'`) | Free text resolved by the inference gateway against the `ScaffoldRequest` fields that describe the project; unknown keys are rejected. The tenant, the output folder, the fields that P0 writes and those that `aidlc-build` sets (`e2a_java`, `release_gate`, `evaluation_harness`) are not offered to the model, and an answer that fills them is refused (v1.18.0): they come from the caller or the configuration. |
 
 A resolved request has `source='inline'` and `resolved_from='json'|'prompt'`, so it is never resolved twice. The factory resolves a JSON or prompt request that lacks `runtime` or `build_tool` before choosing the class.
 

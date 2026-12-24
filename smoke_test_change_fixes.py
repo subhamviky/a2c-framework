@@ -507,6 +507,49 @@ for when in ('another file', 'the same file'):
           and target.read_text() == '# the work of the developer\n'
           and git(repo, 'branch', '--format=%(refname:short)') == 'main', json.dumps(r)[:600])
 
+for when in ('a file of the plan', 'a new file', 'a commit'):
+    repo, real = repository(files), C.make_plan
+    target = repo / ('svc/src/a.py' if when == 'a file of the plan' else 'svc/notes.txt')
+
+    def waiting(*a, **k):                            # the developer goes on working while the plan is made or shown
+        target.write_text('# the work of the developer\n')
+        if when == 'a commit':
+            git(repo, 'add', '-A')
+            git(repo, 'commit', '-q', '-m', 'work')
+        return real(*a, **k)
+    C.make_plan = waiting
+    try:
+        r = run(repo, [plan(('src/a.py', 'a')), edit('replace', 'src/a.py', 'a', 'def a():\n    return 1  # same')])
+    finally:
+        C.make_plan = real
+    check(f'work done before the edit is not committed with the change: {when}', r.code == 1
+          and 'the run started' in r['error']
+          and target.read_text() == '# the work of the developer\n'
+          and git(repo, 'branch', '--format=%(refname:short)') == 'main', json.dumps(r)[:600])
+
+repo, real = repository(BASE), C.verify
+
+
+def away(*a, **k):
+    git(repo, 'switch', '-q', 'main')
+    return real(*a, **k)
+
+
+C.verify = away
+try:
+    r = run(repo, GOOD)
+finally:
+    C.verify = real
+check('a change is never committed to another branch than its own', r.code == 1 and 'nothing was committed' in r['error']
+      and git(repo, 'log', '--oneline', 'main').count('\n') == 0 and git(repo, 'status', '--porcelain') == '', json.dumps(r)[:600])
+windows = {**BASE, 'pyproject.toml': b'[project]\r\nname = "svc"\r\nversion = "0.1.0"\r\n',
+           'CHANGELOG.md': b'# Changelog\r\n\r\n## [Unreleased]\r\n\r\n## [0.1.0]\r\n- first\r\n'}
+repo = repository(windows)
+r = run(repo, GOOD)
+stat = git(repo, 'diff', '--numstat', 'main', 'HEAD', '--', 'svc/pyproject.toml')
+check('the version and the changelog keep their line endings too', r.code == 0 and stat.startswith('1\t1\t')
+      and git(repo, 'diff', '--numstat', 'main', 'HEAD', '--', 'svc/CHANGELOG.md').split()[1] == '0', stat)
+
 # ================================================================ A2C-064: a file without regions
 README = ''.join(f'line {n}\n' for n in range(40))
 DOCS = {**BASE, 'README.md': README, 'config/rules.yaml': 'limits:\n  emea: 100\nblocked: [x]\n'}
@@ -608,6 +651,13 @@ repo, first = pending_project()
 third = upgrade(repo / 'svc', builder({'app.py': V2 + 'more()\n', 'other.py': 'o = 1\n'}))
 check('a newer version includes what still waits', '+verify(True)' in (repo / 'a2c-upgrade.patch').read_text()
       and '+more()' in (repo / 'a2c-upgrade.patch').read_text() and third['still_pending'] == ['svc/app.py'], json.dumps(third))
+
+repo, first = pending_project()
+app = repo / 'svc/app.py'
+app.write_bytes(app.read_bytes().replace(b'\n', b'\r\n'))             # Git on Windows checks the project out again (A2C-019)
+again = upgrade(repo / 'svc', builder({'app.py': V2, 'other.py': 'o = 1\n'}))
+check('other line endings do not count as handled: the patch still waits', again['still_pending'] == ['svc/app.py']
+      and '+verify(True)' in (repo / 'a2c-upgrade.patch').read_text(), json.dumps(again))
 
 # ================================================================ A2C-071: the deprecated type builds
 request = {'tenant_id': 't1',

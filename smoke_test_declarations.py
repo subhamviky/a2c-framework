@@ -143,8 +143,14 @@ with tempfile.TemporaryDirectory() as tmp:
     check('A-6 the manifest now records the new generation',
           json.loads((repo / 'svc/.a2c/manifest.json').read_text())['files']['svc/NEW.md'])
     again = upgrade(repo / 'svc', fake_build('new'))
-    check('A-6 a second upgrade with nothing new leaves your files alone, without a patch',
-          again['yours'] == [] and not (repo / 'a2c-upgrade.patch').exists())
+    check('A-6 a second upgrade before you applied the patch leaves your files alone and keeps the patch (A2C-070)',
+          again['yours'] == again['still_pending'] == ['svc/infra/main.tf'] and '+b = 3' in (repo / 'a2c-upgrade.patch').read_text()
+          and (repo / 'svc/infra/main.tf').read_text() == 'a = 9\nb = 2\n')
+    (repo / 'svc/infra/main.tf').write_text('a = 9\nb = 4\n')          # you took what you need
+    again = upgrade(repo / 'svc', fake_build('new'))
+    check('A-6 the next upgrade with nothing new leaves your files alone, without a patch',
+          again['yours'] == [] and not (repo / 'a2c-upgrade.patch').exists()
+          and (repo / 'svc/infra/main.tf').read_text() == 'a = 9\nb = 4\n')
     check('A-6 without a manifest or a baseline, the upgrade refuses',
           refused(lambda: upgrade(repo / 'other', fake_build('new')), Exception, '--baseline'))
 
