@@ -34,6 +34,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from a2c_generated import same_content
 from base_project_bootstrapper import SCAFFOLD_MARKER
 
 MANIFEST = Path('.a2c') / 'manifest.json'
@@ -210,12 +211,11 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
                 else:
                     report['kept_deleted'].append(rel)          # you deleted it: it stays deleted
                 continue
-            current_hash = sha(current)
-            if current_hash == new_hash:
+            if same_content(current, new_hash):                  # line endings alone are no change (A2C-019)
                 report['unchanged'].append(rel)
             elif old_hash == new_hash:
                 report['unchanged'].append(rel)                  # the generator's output did not change: yours stays
-            elif (old_hash is not None and current_hash == old_hash
+            elif (old_hash is not None and same_content(current, old_hash)
                   and origins.get(rel, {}).get('origin') != 'changed'):
                 current.write_bytes(fresh.read_bytes())          # untouched by you: replaced
                 report['replaced'].append(rel)

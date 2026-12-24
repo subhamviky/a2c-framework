@@ -602,7 +602,19 @@ class SDLCAgentChain:
                 return
             committed += r['status'] == 'COMMITTED'
             state['artifacts'][rel] = r['version']
+            self._remember(root, rel)
         state['outcome'] = PhysicalOutcome.COMMITTED.value if committed else None
+
+    @staticmethod
+    def _remember(root, rel):
+        """A2C-018: record each file as it is written, so that a build that never finishes still knows
+        its own files. Without a2c_generated (this file copied into a project) there is no such record."""
+        try:
+            from a2c_generated import record_outputs
+        except ImportError:
+            return
+        if (Path(root) / rel).is_file():             # not with a writer that writes somewhere else
+            record_outputs(root, [rel])
 
     @staticmethod
     def _fail(state, failed_keys, key, status):
