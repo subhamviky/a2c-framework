@@ -1,8 +1,14 @@
 # A2C: Architecture-to-Code Developer Platform Framework
 
+<!-- e2a-docs-link -->
+
+**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Build quickstart](https://subhamviky.github.io/e2a-docs/build/) · [Build guides](https://subhamviky.github.io/e2a-docs/build/guides/) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+
+<!-- /e2a-docs-link -->
+
 **Related concrete-agent implementation reference:** [Business case, use cases, HLD/LLD, security, tests and evidence limits](https://github.com/subhamviky/e2a-managed-providers/blob/main/docs/design/CONCRETE_AGENTS_DESIGN.md). The concrete-agent reference describes application behavior built on reusable runtime contracts; it is not an A2C scaffold feature or proof of automatic generation of every demonstrated agent.
 
-[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.16.0 and orchestration v0.3.1. Existing structured generation continues to use the standalone entry points.
+[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.20.2 and orchestration v0.4.4. Existing structured generation continues to use the standalone entry points.
 
 For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and how generated shells relate to E2A contracts, see the [Agent Framework Studio](https://enterprise-agentic-showcase-cvbpnzmp8t3d5r8s8eoz7j.streamlit.app/framework-studio). It does not run generators.
 
@@ -492,6 +498,7 @@ What each entry point takes is one machine-readable document: [`schema/a2c-reque
 
 | a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |
 |---|---|---|
+| `v1.14.4` | `v1.20.2`, also in generated Python services (and e2a-java `1.9.1` for Java) | `v0.2.x`, `v0.3.x` |
 | `v1.14.3` | `v1.20.1`, also in generated Python services (and e2a-java `1.9.1` for Java) | `v0.2.x`, `v0.3.x` |
 | `v1.5.4` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |
 | `v1.5.3` | `v1.6.1` (and e2a-java `1.6.1` for Java) | `v0.2.x`, `v0.3.x` |

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.14.4 · E2A v1.20.2 for A2C and generated services
+
+### Changed
+- **A2C and new Python services install E2A v1.20.2**, which no longer loses or repeats an effect after a lost database answer, a cancelled CQRS command or a cache failure. Adaptive scaffolds pin the same version, with orchestration v0.4.4. For an existing service, run `aidlc-build --upgrade <project>` and then `poetry lock`.
+- Links to the [documentation website](https://subhamviky.github.io/e2a-docs/) in the README, the references and the design documents.
+
 ## v1.14.3 · Generated services install the current E2A
 
 ### Fixed

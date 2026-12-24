@@ -1,5 +1,9 @@
 # P0 Project Bootstrap Framework
 
+<!-- e2a-docs-link -->
+**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Create only the project](https://subhamviky.github.io/e2a-docs/build/guides/#create-only-the-project) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+<!-- /e2a-docs-link -->
+
 ### High-Level and Low-Level Design
 
 *This document describes P0, the Phase Zero project bootstrap framework, from problem statement to method-level contract. P0 turns one declarative ScaffoldRequest into a correct-by-construction project workspace — build manifest, directory tree, git, environment, README, licence, container and Makefile — guarded by an atomic claim, and optionally hands a populated DevRequest to A2C. Since v1.2 it also writes what a request declares: app settings into the code and the environment template, models from JSON-Schema contracts, and Maven coordinates into the pom. It is written so that a reader can form a complete mental model of P0 without opening the Python source, which remains the reference for line-level detail.*

@@ -1,5 +1,9 @@
 # A2C Framework
 
+<!-- e2a-docs-link -->
+**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Build a service (AI-DLC, P0, G2C, A2C)](https://subhamviky.github.io/e2a-docs/build/) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+<!-- /e2a-docs-link -->
+
 **Architecture-to-Code**
 
 A Developer Platform Framework for Generating Enterprise-Grade Code, IaC, and CI/CD Using Agentic AI
