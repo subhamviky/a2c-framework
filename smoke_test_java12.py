@@ -87,6 +87,16 @@ class ModelAnswerTest {
         assertEquals(1, payments.get());
     }
 
+    @Test
+    void aFailedReadStopsTheAgentBeforeItWrites() {                              // A2C-028
+        E2AConfig config = config("{\\"intent\\":\\"ORDER\\"}").withGovernance(null).withTool("get_price", (p, c, k) -> {
+            throw new IllegalStateException("the system of record is down");
+        });
+        Map<String, Object> state = new OrderWorkflow().execute(request(), RequestContext.begin("t1").withIdempotencyKey("k2"), config);
+        assertEquals("FAILED", state.get("status"));
+        assertEquals(0, payments.get());
+    }
+
     Map<String, Object> answered(BaseAgent agent, String answer) {
         return agent.run(request(), RequestContext.begin("t1"), config(answer).withGovernance(null));
     }
@@ -143,7 +153,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check('the agents, the workflow, governance and tools are generated', all(
         (main / p).is_file() for p in ('agents/RouterAgent.java', 'agents/OrderAgent.java', 'agents/StatusAgent.java',
                                        'workflow/OrderWorkflow.java', 'governance/ServiceGovernance.java',
-                                       'tools/SubmitPaymentTool.java')))
+                                       'governance/ServiceConfig.java', 'tools/SubmitPaymentTool.java')))
     check('no E2ABase.java: the project imports e2a-java (Case 2A for Java)',
           not list(root.rglob('E2ABase.java')) and 'com.subhamviky.e2a.agent.BaseAgent' in (main / 'agents/RouterAgent.java').read_text())
     order = (main / 'agents/OrderAgent.java').read_text()

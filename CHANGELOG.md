@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.16.0 · Generated services stop on a failed read, and carry their governance
+
+### Fixed
+- **A generated agent no longer goes on after a failed read (A2C-028, #86). Behaviour change.** The error record was stored as if it were the facts. The model then answered without them, or a deterministic agent posted. Now the agent stops before that, in Python and Java. The facts that were read are also in the model's prompt, marked as data.
+- **Security: the declared governance and validation are connected (A2C-032).** The files were written, but nothing used them, so the stages and the tool allow-list had no effect. In Python, `service_config()` carries the governance engine, and the new `handle(state)` checks the request and runs the workflow. In Java, the new `ServiceConfig.build(llm, store)` returns the full config. Generated tests show that a tool outside the allow-list is refused.
+- **A Python `output_schema` may not declare a control field** such as `approval_granted` or `tenant_id`. Java has this rule since v1.14.5.
+- The day-one evaluation gives a tool that is not connected yet a stand-in, only on the `simulated` profile.
+
+### For an existing service
+Run `aidlc-build --upgrade <project>`. Files that you changed come as a patch, so check these points by hand:
+
+1. In each `_prepare` (Java: `prepare`), stop when a read failed: test `physical_success` (Java: an `error` in the body).
+2. Pass the governance engine in the config of every `execute()`: `governance_engine=ServiceGovernance()`, or `ServiceConfig.build(...)` in Java.
+3. Call the validation before the workflow, or use `handle(state)`.
+
 ## v1.15.0 · Nothing is written, checked or named by accident
 
 ### Fixed
