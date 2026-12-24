@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.14.2 · One E2A version for the family
+
+### Changed
+- **A2C pins E2A v1.20.0** (was v1.16.0), and its `interactive` extra pins orchestration v0.4.2, so A2C installs together with E2A Core, the managed providers and orchestration. Generated projects are unchanged: adaptive scaffolds still pin the set they were verified with (E2A v1.16.0, orchestration v0.3.1).
+
 ## v1.14.1 · One broken gateway rule fails the G2C critic
 
 ### Fixed
