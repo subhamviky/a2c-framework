@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.17.1 · The interactive session installs again
+
+### Fixed
+- **`a2c-framework[interactive]` can be installed again.** In v1.17.0 this extra, which `aidlc-session` needs, still named orchestration v0.4.4 and with it an older E2A, so pip refused it. It now names v0.5.2. A test compares this pin with the one that new adaptive projects get. Nothing else changes: with the plain package, you can stay on v1.17.0.
+
 ## v1.17.0 · E2A v1.22.0 for A2C and generated services
 
 ### Changed
