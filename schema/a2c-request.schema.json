@@ -1901,6 +1901,161 @@
       }
     },
     {
+      "id": "aidlc.one_cloud_aws",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "a2c_sdlc.target_cloud",
+          "eq": "aws"
+        }
+      ],
+      "then": [
+        {
+          "in": "context.platform",
+          "values": [
+            "aws"
+          ]
+        }
+      ],
+      "message": "a build is for one cloud: context.platform and a2c_sdlc.target_cloud are the same",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "a2c_sdlc.target_cloud": "aws",
+          "context.platform": "gcp"
+        }
+      }
+    },
+    {
+      "id": "aidlc.one_cloud_gcp",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "a2c_sdlc.target_cloud",
+          "eq": "gcp"
+        }
+      ],
+      "then": [
+        {
+          "in": "context.platform",
+          "values": [
+            "gcp"
+          ]
+        }
+      ],
+      "message": "a build is for one cloud: context.platform and a2c_sdlc.target_cloud are the same",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "a2c_sdlc.target_cloud": "gcp",
+          "context.platform": "aws"
+        }
+      }
+    },
+    {
+      "id": "aidlc.one_cloud_azure",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "a2c_sdlc.target_cloud",
+          "eq": "azure"
+        }
+      ],
+      "then": [
+        {
+          "in": "context.platform",
+          "values": [
+            "azure"
+          ]
+        }
+      ],
+      "message": "a build is for one cloud: context.platform and a2c_sdlc.target_cloud are the same",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "a2c_sdlc.target_cloud": "azure",
+          "context.platform": "gcp"
+        }
+      }
+    },
+    {
+      "id": "aidlc.one_cloud_standalone",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "a2c_sdlc.target_cloud",
+          "eq": "standalone"
+        }
+      ],
+      "then": [
+        {
+          "in": "context.platform",
+          "values": [
+            "standalone"
+          ]
+        }
+      ],
+      "message": "a build is for one cloud: context.platform and a2c_sdlc.target_cloud are the same",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-python",
+        "set": {
+          "a2c_sdlc.target_cloud": "standalone",
+          "context.platform": "gcp"
+        }
+      }
+    },
+    {
+      "id": "aidlc.java_aws",
+      "scope": "aidlc_request",
+      "kind": "error",
+      "when": [
+        {
+          "path": "context.runtime",
+          "eq": "java"
+        },
+        {
+          "path": "a2c_sdlc.enabled",
+          "eq": true,
+          "default": false
+        }
+      ],
+      "then": [
+        {
+          "in": "context.platform",
+          "values": [
+            "gcp",
+            "azure",
+            "standalone"
+          ]
+        },
+        {
+          "in": "a2c_sdlc.target_cloud",
+          "values": [
+            "gcp",
+            "azure",
+            "standalone"
+          ]
+        }
+      ],
+      "message": "a Java service on aws is not available yet: the AWS template runs a Python Lambda function",
+      "enforced_by": "a2c_cli._prepare",
+      "example": {
+        "scenario": "aidlc-java",
+        "set": {
+          "context.platform": "aws",
+          "a2c_sdlc.target_cloud": "aws"
+        }
+      }
+    },
+    {
       "id": "aidlc.java_stages",
       "scope": "aidlc_request",
       "kind": "error",

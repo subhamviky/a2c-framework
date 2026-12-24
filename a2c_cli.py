@@ -27,14 +27,14 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from a2c_assets import read_template
-from a2c_base import MANDATORY_NFRS
+from a2c_base import APPROVED_CLOUDS, MANDATORY_NFRS
 import g2c_java12
 import g2c_v12
 
 E2A_REF = 'v1.22.0'         # the E2A version a generated Python project installs: A2C's own pin
-from a2c_contracts import contracts_from
+from a2c_contracts import check as check_contracts, contracts_from
 from a2c_generated import changed_since_build, refusal
-from a2c_layout import LAYOUTS, move_workflows
+from a2c_layout import GENERATED, LAYOUTS, foreign_root_files, move_workflows
 from a2c_upgrade import UpgradeError, clean_request, generated_files, upgrade, write_manifest
 from a2c_provenance import ProvenanceError, abandon_run, file_hash, finish_run, start_run
 from a2c_settings import normalize as normalize_settings, terraform as settings_terraform
@@ -68,7 +68,8 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def __init__(self, project_root: Path, language: str, cloud: str, run_tests: bool = False,
                  settings: List[Dict[str, Any]] = (), e2a_contract: str = '1.1',
-                 evaluation: Dict[str, Any] = None, *, adaptive: bool = False, a2c_enabled: bool = True):
+                 evaluation: Dict[str, Any] = None, *, adaptive: bool = False, a2c_enabled: bool = True,
+                 library: bool = False, monorepo: bool = False):
         super().__init__()
         self.project_root, self.language, self.cloud = Path(project_root), language, cloud
         self.settings = list(settings)
@@ -77,6 +78,8 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
         self.run_tests = run_tests
         self.adaptive = adaptive
         self.a2c_enabled = a2c_enabled               # v1.11.1: with A2C off, Phase B wrote nothing to require
+        self.library = library                       # v1.18.0: a library has no container
+        self.monorepo = monorepo                     # P0's workflow may be at the repository root already
         self.findings: List[str] = []
 
     def _add_iac_tests(self) -> None:
@@ -114,9 +117,12 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def _verify_scaffold_contracts(self, config, **kwargs) -> bool:
         self._add_iac_tests()
-        required = ['.github/workflows/ci.yml', 'Dockerfile']
-        if self.a2c_enabled:                          # Phase B's own artifacts
-            required += ['.github/workflows/a2c-ci.yml', 'infra/main.tf', 'docs/a2c/spec.md']
+        root, name = self.project_root.parent, self.project_root.name
+        moved = self.monorepo and (root / '.github' / 'workflows' / f'{name}-ci.yml').is_file()
+        required = ([] if moved else ['.github/workflows/ci.yml']) + ([] if self.library else ['Dockerfile'])
+        if self.a2c_enabled:                          # Phase B's own artifacts; standalone has no Terraform
+            required += ['.github/workflows/a2c-ci.yml', 'docs/a2c/spec.md']
+            required += [] if self.cloud == 'standalone' else ['infra/main.tf']
         required.append('pyproject.toml' if self.language == 'python' else 'pom.xml')
         missing = [r for r in required if not (self.project_root / r).is_file()]
         self.findings += [f'missing artifact: {m}' for m in missing]
@@ -184,9 +190,18 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
         if name != 'harness.scaffold' or own:
             part['output_path'] = str(output)
     cloud = a2c.get('target_cloud') or ctx.get('platform', 'aws')
+    # v1.18.0 (A2C-037, A2C-057): one approved cloud for the whole build, before any phase writes
+    if ctx.get('platform', cloud) != cloud:
+        raise ValueError(f"context.platform is {ctx['platform']!r}, but a2c_sdlc.target_cloud is {cloud!r}: a build is "
+                         'for one cloud. Give both the same value, or leave one out')
+    if cloud not in APPROVED_CLOUDS:
+        raise ValueError(f'cloud {cloud!r} is not approved: use {", ".join(APPROVED_CLOUDS)}')
+    if a2c.get('enabled') and runtime == 'java' and cloud == 'aws':
+        raise ValueError('a Java service on aws is not available yet: the AWS template runs a Python Lambda function, '
+                         'not a container. Use gcp or azure, or standalone and your own Terraform')
     ctx.setdefault('platform', cloud)
     harness.setdefault('platform', cloud)
-    from base_project_bootstrapper import ADAPTIVE_CORE, validate_adaptive
+    from base_project_bootstrapper import ADAPTIVE_CORE, check_values, validate_adaptive
     validate_adaptive(ctx)
     # v1.3: an E2A agent (Python or Java, e2a-java) targets the E2A v1.2 contract; "1.1" was removed
     e2a_agent = harness.get('generator_type', 'e2a_inherited') == 'e2a_inherited'
@@ -235,8 +250,11 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
     ctx['release_gate'] = harness['e2a_contract'] == '1.2' and runtime == 'python'
     # v1.2 (A-5): contracts are read (and checked) once, relative to the working directory or the request
     base = Path(request.get('_request_dir', '.'))
-    ctx['contract_schemas'] = [{'path': str(p), 'schema': c.schema}
-                               for p, c in zip(a2c.get('contracts', []), contracts_from(a2c.get('contracts', []), base))]
+    contracts = contracts_from(a2c.get('contracts', []), base)
+    check_contracts(contracts, runtime == 'java')
+    ctx['contract_schemas'] = [{'path': c.path, 'schema': c.schema} for c in contracts]
+    if ctx.get('source', 'inline') == 'inline':       # v1.18.0 (A2C-007): P0 checks these too, but after G2C began
+        check_values(ctx)
     nfrs = list(dict.fromkeys(a2c.get('mandatory_nfrs', []) + MANDATORY_NFRS))
     lines = [request.get('prompt', {}).get('user_prompt', '').strip(),
              f"Project: {ctx['project_name']}; Cloud: {cloud}",
@@ -258,11 +276,20 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         return {'success': False, 'phase_reached': 'REFUSED_CHANGED_FILES', 'project_root': str(root),
                 'errors': [refusal(changed)], 'retryable': False,
                 'next_step': f'use aidlc-build --upgrade {root}: it keeps your changes'}
+    monorepo = ctx.get('repository_layout', 'single') == 'monorepo'
+    a2c_enabled = bool((request.get('a2c_sdlc') or {}).get('enabled'))
+    foreign = foreign_root_files(Path(output), ctx['project_name'], a2c_enabled) if monorepo else []
+    if foreign:                       # v1.18.0 (A2C-059): somebody else's files at the repository root
+        return {'success': False, 'phase_reached': 'REFUSED_FOREIGN_FILES', 'project_root': str(root),
+                'errors': [f'nothing was written, because this build would replace files that it did not write: '
+                           f'{", ".join(foreign)}'], 'retryable': False,
+                'next_step': 'rename or delete these files, then run aidlc-build again'}
     llm = build_template_llm()
     pipeline = ProjectStaticPipeline(root, runtime, cloud, run_tests, request['context'].get('settings', []),
                                      request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'),
                                      adaptive=ctx.get('adaptive', False),
-                                     a2c_enabled=bool((request.get('a2c_sdlc') or {}).get('enabled')))
+                                     a2c_enabled=a2c_enabled, library=ctx.get('project_type') == 'library',
+                                     monorepo=monorepo)
     config = {
         'llm_service': llm,
         'idempotency_store': InMemoryIdempotencyStore(),
@@ -303,15 +330,16 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         if not report['retryable']:
             report['next_step'] = ('this request fails the same way every time: fix what the errors and findings '
                                    'name, then run aidlc-build again')
-    layout = request['context'].get('repository_layout', 'single')
-    if root.is_dir() and layout == 'monorepo':           # v1.2 (P-6): workflows run from the repository root
-        report['root_workflows'] = move_workflows(Path(output), request['context']['project_name'])
+    if root.is_dir() and report['success'] and monorepo:  # v1.2 (P-6): workflows run from the repository root
+        from base_project_bootstrapper import SCAFFOLD_MARKER       # without it, ci.yml is not P0's
+        names = GENERATED if (root / SCAFFOLD_MARKER).is_file() else ('a2c-ci.yml',)
+        report['root_workflows'] = move_workflows(Path(output), request['context']['project_name'], names)
     if root.is_dir() and report['success']:              # B-4: coding agents read the rules the gate enforces
         from a2c_standing_context import move_instructions, write_standing_context
         from a2c_upgrade import a2c_version
         report['standing_context'] = write_standing_context(root, original, a2c_version(),
-                                                            monorepo=layout == 'monorepo')
-        if layout == 'monorepo':
+                                                            monorepo=monorepo)
+        if monorepo:
             report['standing_context'] += move_instructions(Path(output), request['context']['project_name'])
     if root.is_dir() and report['success']:              # v1.2 (A-6): the manifest --upgrade works from
         report['manifest'] = str(write_manifest(Path(output), request['context']['project_name'], original))
@@ -430,7 +458,10 @@ def _upgrade(args) -> int:
 
     def rebuild(req, output):
         req['_request_dir'] = str(project.parent)          # contracts resolve from the repository root
-        return build(req, output)
+        try:
+            return build(req, output)
+        except ValueError as error:                        # a refused request is an answer, not a crash
+            raise UpgradeError(str(error)) from error
 
     run, before = None, {}
     if args.commit:

@@ -12,12 +12,16 @@ function in all three cloud templates, a line in .env.example and an entry of th
 generated config loader; a generated `terraform test` asserts that it reaches the
 runtime. A secret is declared in the cloud's secret store and referenced; Terraform never
 holds its value.
+
+A default is text, and arrives as it was written (v1.18.0): each file escapes it. A default
+that one of the files cannot hold is refused by name.
 """
 import json
 import re
 from typing import Any, Dict, List
 
 NAME = re.compile(r'^[A-Z][A-Z0-9_]{0,62}$')
+_LINE_OR_CONTROL = re.compile('[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]')
 
 
 class SettingsError(ValueError):
@@ -39,6 +43,11 @@ def normalize(settings: Any) -> List[Dict[str, Any]]:
         if secret and item.get('default') is not None:
             raise SettingsError(f'secret {name} cannot have a default: its value lives in the secret store')
         default = item.get('default')
+        if default is not None and _LINE_OR_CONTROL.search(str(default)):
+            raise SettingsError(f'setting {name}: a default is one line of text, without line breaks or control '
+                                'characters')
+        if default is not None and re.search(r'\$\$\{|%%\{', str(default)):
+            raise SettingsError(f'setting {name}: write ${{ or %{{ once in a default; A2C escapes it for Terraform')
         expression = item.get('terraform')
         if expression is not None and (secret or default is not None):
             raise SettingsError(f'setting {name}: "terraform" (a value from your own Terraform) excludes '
@@ -63,7 +72,8 @@ def value_of(setting: Dict[str, Any]) -> str:
 
 
 def _hcl(value: str) -> str:
-    return json.dumps(value)            # a JSON string literal is a valid HCL string literal
+    """A JSON string literal is a valid HCL string literal, except that HCL also reads ${ and %{."""
+    return json.dumps(value).replace('${', '$${').replace('%{', '%%{')
 
 
 # ----------------------------------------------------------------- Terraform
@@ -148,6 +158,13 @@ def terraform_test(cloud: str, settings: List[Dict[str, Any]]) -> Dict[str, str]
 
 
 # ------------------------------------------------------------ the application
+def _env_value(value: str) -> str:
+    """Plain where possible; in single quotes where a .env reader would change or cut the value."""
+    if value == value.strip() and not re.search(r'[\'"$#`]', value):
+        return value
+    return "'" + value.replace("'", "\\'") + "'"
+
+
 def env_example(settings: List[Dict[str, Any]]) -> str:
     if not settings:
         return ''
@@ -156,7 +173,7 @@ def env_example(settings: List[Dict[str, Any]]) -> str:
         if s['secret']:
             lines.append(f'# {s["name"]}: a secret; set it in your shell or the cloud secret store, never here')
         else:
-            lines.append(f'{s["name"]}={s["default"] or ""}')
+            lines.append(f'{s["name"]}={_env_value(s["default"] or "")}')
     return '\n'.join(lines) + '\n'
 
 
@@ -230,14 +247,29 @@ def test_missing_required_settings_are_named():
 '''
 
 
+def _spring_default(setting: Dict[str, Any]) -> str:
+    """Spring reads ${ inside a default as another placeholder, and an unpaired } as the end of this one."""
+    depth, value = 0, setting['default']
+    for char in value:
+        depth += (char == '{') - (char == '}')
+        if depth < 0:
+            break
+    if '${' in value or depth:
+        raise SettingsError(f'setting {setting["name"]}: a Java service cannot have ${{ or an unpaired brace in a '
+                            'default, because Spring reads it as a placeholder; leave the default out and set the '
+                            'value at deploy time')
+    return value
+
+
 def java_yaml(settings: List[Dict[str, Any]]) -> str:
     """An `app:` section for application.yml: Spring fails at start-up on a missing
-    required placeholder, naming it."""
+    required placeholder, naming it. In a single-quoted YAML text, an apostrophe is written twice."""
     if not settings:
         return ''
     lines = ['', '# App settings (declared in the A2C request)', 'app:']
     for s in settings:
         key = s['name'].lower().replace('_', '-')
-        value = f'${{{s["name"]}}}' if s['default'] is None else f'${{{s["name"]}:{s["default"]}}}'
+        value = f'${{{s["name"]}}}' if s['default'] is None else f'${{{s["name"]}:{_spring_default(s)}}}'
+        value = value.replace("'", "''")
         lines.append(f"  {key}: '{value}'")
     return '\n'.join(lines) + '\n'

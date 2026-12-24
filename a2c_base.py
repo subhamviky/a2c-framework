@@ -29,6 +29,7 @@ _validate_state; every completion goes through config['llm_service']; no
 agent keeps its own semaphore, rate limiter or provider SDK; class generation
 (G2C) never produces IaC/CI-CD — SDLCWorkflow must be run explicitly.
 """
+import copy
 import hashlib
 import json
 import logging
@@ -44,6 +45,7 @@ from e2a_base import (BaseAgent, BaseToolService, BaseValidationService, BaseWor
 MANDATORY_NFRS = ['Idempotency', 'Observability', 'CircuitBreaker',
                   'RetryWithBackoff', 'HealthCheck', 'GracefulShutdown']
 APPROVED_CLOUDS = ['aws', 'gcp', 'azure', 'standalone']
+PROJECT_NAME = r'^[A-Za-z][A-Za-z0-9_-]*$'      # P0's rule: a project name becomes a folder and part of the key
 
 def _to_bool(v):
     return str(v).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -74,8 +76,23 @@ A2C_KEYS = ('a2c_min_confidence', 'a2c_max_latency', 'a2c_max_tokens', 'a2c_max_
             'a2c_sequence', 'a2c_write_artifacts', 'critic_model_id')
 
 
+class ConfigurationError(ValueError):
+    """A setting is wrong, not the request (v1.18.0, A2C-012): the same request may run again once it is
+    corrected, so E2A's is_retryable() settles the claim retryable."""
+    retryable = True
+
+
 def a2c_settings(config=None) -> Dict[str, Any]:
-    return {k: resolve_config(k, config) for k in A2C_KEYS}
+    settings = {}
+    numbers = {'a2c_min_confidence': float, 'a2c_max_latency': float, 'a2c_max_tokens': int, 'a2c_max_regenerations': int}
+    for k in A2C_KEYS:
+        try:
+            settings[k] = resolve_config(k, config)
+            if k in numbers:
+                settings[k] = numbers[k](settings[k])
+        except (TypeError, ValueError) as error:
+            raise ConfigurationError(f'the setting {k} is not usable: {error}') from error
+    return settings
 
 # Code patterns per NFR; matched against code with comments removed, so an
 # NFR mentioned only in a comment does not count.
@@ -208,6 +225,11 @@ def literal_secrets(text: str) -> List[str]:
 
 
 # ═══════════════════════════════════════════════════════════════════ agents
+def _standalone(state) -> bool:
+    """No cloud, so no Terraform (A2C-060)."""
+    return str(state.get('target_cloud', '')).lower() == 'standalone'
+
+
 class SDLCAssistantAgent(BaseAgent):
     """A2C base agent. run() is inherited from BaseAgent and never overridden;
     input validation is _validate_sdlc_assistant_agent on the validation
@@ -217,9 +239,9 @@ class SDLCAssistantAgent(BaseAgent):
 
     def _apply_policy(self, state, ctx) -> None:
         # 1. inject missing mandatory NFRs
-        nfrs = state.setdefault('mandatory_nfrs', [])
+        nfrs = state.get('mandatory_nfrs') or []
         injected = [n for n in MANDATORY_NFRS if n not in nfrs]
-        nfrs.extend(injected)
+        state['mandatory_nfrs'] = [*nfrs, *injected]        # a new list: the old one is the caller's
         if injected:
             logging.info(f'[{self.agent_name}] A2C policy injection: {injected}')
         # 2. approved cloud (an application setting, config['approved_clouds']). No approved_agents
@@ -245,6 +267,13 @@ class SDLCAssistantAgent(BaseAgent):
                 'private infrastructure helpers.\n'
                 '6. Model calls only through the injected llm_service; no semaphore, rate limiter '
                 'or provider SDK.\nReturn only source code.')
+
+    @staticmethod
+    def _declared(state) -> str:
+        """What the request declares, on one line of its own: never mixed with the user's text (A2C-058)."""
+        return 'Declared facts: ' + json.dumps({
+            'project': state.get('project_name'), 'cloud': state.get('target_cloud'),
+            'mandatory_nfrs': list(state.get('mandatory_nfrs', []))})
 
     def _build_messages(self, state, ctx) -> list:
         user = f'Project context: {state.get("context") or "standard microservice"}'
@@ -289,7 +318,8 @@ class RequirementsAgent(SDLCAssistantAgent):
         return ('You are a requirements architect. Produce the project specification: the '
                 'TypedDict/DTO schema, the NFR list with the enforcing mechanism for each, the '
                 'Clean Architecture layer map and the E2A class mapping. Return Markdown.\n'
-                f'Name every one of these NFRs: {", ".join(state.get("mandatory_nfrs", []))}.')
+                f'Name every one of these NFRs: {", ".join(state.get("mandatory_nfrs", []))}.\n'
+                + self._declared(state))
 
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
@@ -361,7 +391,9 @@ class CICDAgent(SDLCAssistantAgent):
     def _system_prompt(self, state) -> str:
         return ('You are a CI/CD engineer. Generate a GitHub Actions workflow: OIDC cloud auth '
                 '(id-token: write), build, tests, evaluation gate, image scan (Trivy), deploy and '
-                'automatic rollback. Return only YAML.')
+                'automatic rollback. Return only YAML.'
+                + (' There is no Terraform in this project.' if _standalone(state) else '')
+                + '\n' + self._declared(state))
 
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
@@ -492,10 +524,14 @@ class SDLCAgentChain:
     infrastructure and pipeline steps are repeated in the same way, and a secret
     as text stops the run at once. Writes artifacts only after every check
     passes. Stops at the next step boundary when the deadline
-    expires or an agent records an error."""
+    expires or an agent records an error. It works on a copy: the caller's
+    request stays as it was, and the result is what execute() returns. For
+    the cloud 'standalone' the infrastructure step does not run."""
 
     # the critic reads only the code, so these texts are checked right after their step
     CHECKED = {'RequirementsAgent': 'spec', 'IaCAgent': 'generated_iac', 'CICDAgent': 'generated_cicd'}
+
+    OUTCOME = ('errors', 'status', 'response', 'outcome', 'failure', 'replayed', 'idempotency_status')
 
     def __init__(self, agents: Dict[str, BaseAgent], writer: LocalArtifactWriter = None):
         self.agents, self.writer = agents, writer or LocalArtifactWriter()
@@ -512,6 +548,8 @@ class SDLCAgentChain:
     def run(self, state, config=None, **kw):
         config = config or {}
         cfg = a2c_settings(config)
+        # v1.18.0 (A2C-039): without the outcome that an earlier call left in the same request
+        state = {k: copy.deepcopy(v) for k, v in state.items() if k not in self.OUTCOME}
         deadline = Deadline.coerce(kw.pop('deadline', None))
         failed_keys = kw.get('failed_keys')
         if failed_keys is None:
@@ -520,7 +558,8 @@ class SDLCAgentChain:
         limits = dict(min_confidence=float(cfg['a2c_min_confidence']),
                       max_latency=float(cfg['a2c_max_latency']),
                       max_tokens=int(cfg['a2c_max_tokens']))
-        seq = NFR_FIRST if cfg['a2c_sequence'] == 'nfr_first' else TOPOLOGY
+        seq = [node for node in (NFR_FIRST if cfg['a2c_sequence'] == 'nfr_first' else TOPOLOGY)
+               if not (node[0] == 'IaCAgent' and _standalone(state))]
         root = state.get('project_root')
         versions = {}
         if root and cfg['a2c_write_artifacts']:      # version read for conditional writes
@@ -544,6 +583,9 @@ class SDLCAgentChain:
                 state.get('agent_scores', {}).pop(name, None)
                 state, failed = step(name, mode)
                 if failed:
+                    failure = state.get('failure') or {}
+                    if config.get('llm_service') is None and failure.get('error') == 'ValueError':
+                        failure['retryable'] = True        # A2C-012: no model is bound; the request is fine
                     return self._fail(state, failed_keys, base_key, 'AGENT_FAILED')
                 secrets = literal_secrets(state.get(self.CHECKED[name])) if name in self.CHECKED else []
                 if secrets:
@@ -653,6 +695,11 @@ class SDLCWorkflow(BaseWorkflow):
         return (f"a2c:{state.get('project_name')}:{state.get('project_type')}"
                 f":{state.get('target_cloud')}")
 
+    def _request_fingerprint(self, state, config=None, **kwargs) -> str:
+        """The same request object may come again: what an earlier call left in it is not part of the request."""
+        return super()._request_fingerprint(
+            {k: v for k, v in state.items() if not (v and k in SDLCAgentChain.OUTCOME)}, config, **kwargs)
+
     def _replayable_result(self, state, config=None, **kwargs) -> Dict[str, Any]:
         return {'response': state.get('response'), 'outcome': state.get('outcome')}
 
@@ -682,6 +729,11 @@ class DevPlatformValidationService(BaseValidationService):
     def _validate_sdlc_assistant_agent(self, state, config=None, **kwargs):
         required = ['project_name', 'project_type', 'mandatory_nfrs', 'target_cloud', 'tenant_id']
         errors = [f'missing field: {k}' for k in required if k not in state]
+        name, kind = state.get('project_name'), state.get('project_type')     # both are part of the business key
+        if 'project_name' in state and not (isinstance(name, str) and re.fullmatch(PROJECT_NAME.rstrip('$'), name)):
+            errors.append(f'project_name {name!r} is not allowed: it must match {PROJECT_NAME}')
+        if 'project_type' in state and not (isinstance(kind, str) and kind.strip()):
+            errors.append(f'project_type {kind!r} is not allowed: it must be a text that is not empty')
         if 'mandatory_nfrs' in state and not isinstance(state['mandatory_nfrs'], list):
             errors.append('mandatory_nfrs must be a list')
         return (not errors, errors)

@@ -6,8 +6,8 @@ deterministic artifact:
 
   G2C  E2A abstract / A2C abstract / inherited class  -> generator_templates
   A2C  RequirementsAgent  -> specification (Markdown)
-       IaCAgent           -> templates/terraform/<cloud>.tf
-       CICDAgent          -> templates/ci/delivery.yml
+       IaCAgent           -> templates/terraform/<cloud>.tf (standalone: this agent does not run)
+       CICDAgent          -> templates/ci/delivery.yml (standalone: delivery-standalone.yml)
        CodeGenAgent       -> templates/code/<language>/{observability,nfr,service}
        CodeCriticAgent    -> JSON score from the deterministic NFR pattern check
 
@@ -97,6 +97,18 @@ def _values(project: str, cloud: str = 'aws', java_package: str = None, port: in
             **{k: '' for k in SETTINGS_PLACEHOLDERS}}
 
 
+def _facts(messages) -> Dict[str, object]:
+    """v1.18.0 (A2C-058): the declared project, cloud and NFRs, from the agent's own instruction. The user's
+    text is in another message, so a sentence such as 'Project: ...' in it is never taken for a fact."""
+    return json.loads(_find(r'(?m)^Declared facts: (\{.*\})$', _system(messages), '{}'))
+
+
+def _java_package(user: str) -> Optional[str]:
+    """The line that aidlc-build writes last in the context, not one in the user's own text above it."""
+    lines = re.findall(r'(?m)^Java package: (\S+)(?=\Z|\n\nSpecification:\n|\n\nThe previous version failed review)', user)
+    return lines[-1] if lines else None
+
+
 def _nfrs_from(text: str) -> List[str]:
     """NFR names listed after 'Mandatory NFRs:' or 'Required NFRs:'."""
     raw = _find(r'(?:Mandatory|Required) NFRs:\s*(.+)', text, '')
@@ -133,17 +145,18 @@ def _g2c_inherited(kind):
         runtime = _find(r'for runtime (\w+)', user, 'python')
         import_line = _find(r'Import line: (.+)', user, '')
         package = _find(r'Java package: (\S+)', user)
-        nfrs = _nfrs_from(user) if kind == 'a2c_inherited' else None
+        # G2C writes this line after the user's text, so the last one counts
+        nfrs = _nfrs_from(user[max(user.rfind('Mandatory NFRs:'), 0):]) if kind == 'a2c_inherited' else None
         return T.inherited(kind, runtime, agent, import_line, nfrs, package=package)
     return respond
 
 
 # ------------------------------------------------------------- A2C rules
 def _a2c_spec(messages, ctx):
-    user = _user(messages)
-    project = _find(r'Project: ([^;\n]+)', user, 'the service')
+    user, facts = _user(messages), _facts(messages)
+    project = facts.get('project') or _find(r'Project: ([^;\n]+)', user, 'the service')
     context = _find(r'Project context: (.+)', user, '')
-    nfrs = list(dict.fromkeys(_nfrs_from(user) + MANDATORY_NFRS))
+    nfrs = list(dict.fromkeys((facts.get('mandatory_nfrs') or _nfrs_from(user)) + MANDATORY_NFRS))
     rows = '\n'.join(f'| {n} | {_MECHANISM.get(n, "Enforced in the NFR module and verified by tests")} |'
                      for n in nfrs)
     return f"""# {project} — specification (A2C RequirementsAgent)
@@ -191,8 +204,9 @@ _MECHANISM = {
 def _a2c_iac(messages, ctx):
     system = _system(messages)
     project = _find(r'Generate Terraform for (.+?) on (?:\w+):', system, 'service')
-    cloud = _find(r'Generate Terraform for .+? on (\w+):', system, 'aws').lower()
-    cloud = cloud if cloud in ('aws', 'gcp', 'azure') else 'aws'
+    cloud = _find(r'Generate Terraform for .+? on (\w+):', system, '').lower()
+    if cloud not in ('aws', 'gcp', 'azure'):
+        raise ValueError(f'there is no Terraform template for the cloud {cloud!r}')
     port = int(_find(r'Service port: (\d+)', system, '8080'))           # v1.1.2: the P0 port
     package = _find(r'Python package: (\w+)', system)
     settings = normalize_settings(json.loads(_find(r'App settings: (\[.*\])', system, '[]')))
@@ -201,10 +215,11 @@ def _a2c_iac(messages, ctx):
 
 
 def _a2c_cicd(messages, ctx):
-    user = _user(messages)
-    project = _find(r'Project: ([^;\n]+)', user, 'service')
-    cloud = _find(r'Cloud: (\w+)', user, 'aws')
-    return _render(read_template('ci/delivery.yml'), _values(project, cloud))
+    user, facts = _user(messages), _facts(messages)
+    project = facts.get('project') or _find(r'Project: ([^;\n]+)', user, 'service')
+    cloud = facts.get('cloud') or _find(r'Cloud: (\w+)', user, 'aws')
+    template = 'ci/delivery-standalone.yml' if cloud == 'standalone' else 'ci/delivery.yml'
+    return _render(read_template(template), _values(project, cloud))
 
 
 def _a2c_code(messages, ctx):
@@ -219,7 +234,7 @@ def _a2c_code(messages, ctx):
         mode = 'nfr'
     else:
         mode = 'business'
-    package = _find(r'Java package: (\S+)', user)
+    package = _java_package(user)
     template = read_template(f'code/{language}/{CODE_FILES[language][mode]}.tmpl')
     return _render(template, _values(project, cloud, package))
 
