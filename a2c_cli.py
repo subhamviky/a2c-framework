@@ -281,6 +281,8 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         'phase_reached': result.get('phase_reached'),
         'project_root': str(root),
         'critic_score': ((result.get('sdlc_result') or {}).get('critic_report') or {}).get('score'),
+        # A2C-038: requirements the critic has no pattern for, so no check says anything about them
+        'nfrs_not_checked': ((result.get('sdlc_result') or {}).get('critic_report') or {}).get('not_checked', []),
         'g2c_files': (result.get('generator_result') or {}).get('generated_files', []),
         'pipeline_stages': (result.get('pipeline_report') or {}).get('stages', {}),
         'stage_notes': dict(STAGE_NOTES, test_execution=(
@@ -378,7 +380,7 @@ def main(argv=None) -> int:
     if run:
         report['provenance'] = _finish_create(run, request, Path(args.output), report, args.signoff)
     print(json.dumps({k: report[k] for k in ('success', 'phase_reached', 'project_root', 'critic_score',
-                                             'findings', 'errors', 'retryable', 'next_step', 'llm_usage', 'root_workflows',
+                                             'nfrs_not_checked', 'findings', 'errors', 'retryable', 'next_step', 'llm_usage', 'root_workflows',
                                              'provenance')
                       if k in report}, indent=2, default=str))
     return 0 if report['success'] else 1

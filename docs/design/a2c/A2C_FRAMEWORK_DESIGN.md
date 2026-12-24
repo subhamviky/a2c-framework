@@ -404,7 +404,7 @@ The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are descri
 | `port`, `package_name` | int, str | P0 | The service port (one value for Dockerfile and Terraform) and the Python package (Lambda handler). |
 | `settings` | List[dict] | Developer (`a2c_sdlc.settings`) | Normalised app settings for `IaCAgent` (Section 5.6). |
 | `generated_iac`, `generated_cicd` | str | `IaCAgent`, `CICDAgent` | Terraform, workflow YAML. |
-| `critic_report` | dict | `CodeCriticAgent` | `{score, model_score, pattern_check, missing, passed, regenerations}`. |
+| `critic_report` | dict | `CodeCriticAgent` | `{score, model_score, pattern_check, missing, passed, not_checked, broken, regenerations}`. `not_checked`: requirements without a pattern; `broken`: Python texts that do not compile. |
 | `artifacts` | dict | Chain | Relative path → SHA-256 of what was written. |
 | `agent_scores` | dict | Agents | Per-agent evaluation score. |
 | `status` | str | Chain | `GENERATED`, `AGENT_FAILED`, `CRITIC_THRESHOLD_NOT_MET`, `QUALITY_THRESHOLD_NOT_MET` and `SECRET_IN_ARTIFACT` (v1.15.0), `ARTIFACT_CONFLICT`; on duplicates `REPLAYED`, `IN_PROGRESS`, `CONFLICT`, `RECOVERY_REQUIRED`, `FAILED_FINAL` (from `BaseWorkflow`). |
@@ -422,7 +422,7 @@ The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are descri
 | HealthCheck | `/health`, `healthcheck`, `actuator` |
 | GracefulShutdown | `sigterm`, `signal.`, `graceful`, `shutdown` |
 
-`nfr_pattern_report(code, nfrs)` returns `{score, passed, missing, method}`, where the score is the share of requested NFRs that have a known pattern and appear in the code. Team NFRs without a pattern do not count against the score.
+`nfr_pattern_report(code, nfrs, language=None)` returns `{score, passed, missing, method, not_checked}`, where the score is the share of requested NFRs that have a known pattern and appear in the code. Team NFRs without a pattern do not count against the score; `not_checked` names them, and so does `nfrs_not_checked` in the output of `aidlc-build`. With `language='python'`, code that does not compile scores 0.0.
 
 Since v1.6.0 (`method: ast`), Python code is read from its syntax tree: imported modules, names, dotted attributes (`logging.getLogger`, `signal.SIGTERM`), calls (`claim(`), function, class, parameter and keyword names, and string constants that are paths (`/health`). Docstrings, comments and other strings, such as log messages, are not code and do not count, so a module that only *mentions* retries in a log line no longer passes. Code that does not parse as Python, such as Java, keeps the pattern check with comments removed (`method: pattern`).
 
@@ -440,7 +440,7 @@ Since v1.6.0 (`method: ast`), Python code is read from its syntax tree: imported
 | `a2c_max_latency` (`A2C_MAX_LATENCY`) | 30 s | Per-agent latency SLO |
 | `a2c_max_tokens` (`A2C_MAX_TOKENS`) | 32 000 | Per-agent token budget |
 | `a2c_max_regenerations` (`A2C_MAX_REGENERATIONS`) | 2 | Repeats of a step whose result did not pass its check |
-| `a2c_sequence` (`A2C_SEQUENCE`) | `nfr_first` | Agent order |
+| `a2c_sequence` (`A2C_SEQUENCE`) | `nfr_first` | Agent order: `nfr_first` or `topology`; anything else is refused |
 | `a2c_write_artifacts` (`A2C_WRITE_ARTIFACTS`) | true | Write into `project_root` |
 | `critic_model_id` (`CRITIC_MODEL_ID`) | — | Model for `CodeCriticAgent` (passed as that run's `model_id`) |
 | `a2c_artifact_paths` | see Section 8.6 | Override artifact locations |
@@ -490,7 +490,7 @@ The A2C keys are registered in the E2A configuration registry at import time and
 |---|---|---|---|
 | `_apply_policy` | hook | `(state, config, **kw)` | `approved_agents` check. The cheaper model is selected by the chain (`model_id=critic_model_id`). |
 | `_build_messages` | hook | `(state, config, **kw) → list` | Senior-architect rubric over the observability and NFR modules; JSON `{score, missing, passed}`. |
-| `_evaluate_output` | hook | `(response, state, config, **kw) → float` | Parse the model score (parse error → 0); run `nfr_pattern_report` on the same code; score = minimum; store `critic_report`. |
+| `_evaluate_output` | hook | `(response, state, config, **kw) → float` | Parse the model score (parse error, or a value outside 0 to 1 → 0); run `nfr_pattern_report` on the same code; score = minimum; store `critic_report`. |
 | `_fallback`, `_handle_error` | hook | — | Degraded response; append to `errors`. |
 
 ### 8.3 Specialist agents

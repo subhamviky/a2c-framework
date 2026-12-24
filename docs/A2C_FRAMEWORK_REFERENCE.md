@@ -180,7 +180,9 @@ class CodeCriticAgent(BaseAgent):
         try:
             review = json.loads(_strip_fences(_text(response)) or '{}')
             model_score = float(review.get('score', 0.0))
-        except (json.JSONDecodeError, ValueError, TypeError):
+            if not 0.0 <= model_score <= 1.0:        # 40 for 0.40, or NaN: not a score
+                model_score = 0.0
+        except (AttributeError, ValueError, TypeError):
             review, model_score = {'parse_error': True}, 0.0
         code = '\n'.join(state.get(k, '') for k in
                          ('generated_observability', 'generated_nfr_module'))
@@ -189,12 +191,15 @@ class CodeCriticAgent(BaseAgent):
         state['critic_report'] = {'score': score, 'model_score': model_score,
                                   'pattern_check': pattern,
                                   'missing': sorted(set(review.get('missing', [])) | set(pattern['missing'])),
-                                  'passed': pattern['passed']}
+                                  'passed': pattern['passed'],
+                                  'not_checked': pattern['not_checked']}
         return score
 
     def _fallback(self, state, config=None, **kwargs):
         return {'text': 'Code review failed. Regenerating with stricter NFR prompt.', 'degraded': True}
 ```
+
+The reference implementation adds three rules. A review without a score from 0 to 1 counts as 0.0. Python code that does not compile scores 0.0, whatever the review says, and the syntax error is named in `missing`. A requirement without a pattern in `NFR_PATTERNS` does not change the score; it is listed in `not_checked`, and `aidlc-build` prints it as `nfrs_not_checked`.
 
 Do not assign `config['model_id']` inside `_apply_policy`: it mutates a dictionary shared by concurrent requests, so one request could switch another request's model. The chain passes the critic model per call instead.
 
@@ -281,7 +286,7 @@ Policy checks that depend on configuration at run time (for example the `approve
 | `a2c_max_latency` | `A2C_MAX_LATENCY` | 30.0 | Per-agent latency SLO in seconds. |
 | `a2c_max_tokens` | `A2C_MAX_TOKENS` | 32000 | Per-agent token budget. |
 | `a2c_max_regenerations` | `A2C_MAX_REGENERATIONS` | 2 | Repeats of a step whose result did not pass its check. |
-| `a2c_sequence` | `A2C_SEQUENCE` | `nfr_first` | `nfr_first` or `topology`. |
+| `a2c_sequence` | `A2C_SEQUENCE` | `nfr_first` | `nfr_first` or `topology`; any other value is refused before the first model call. |
 | `a2c_write_artifacts` | `A2C_WRITE_ARTIFACTS` | true | Write artifacts into `dev_request.project_root`. |
 | `critic_model_id` | `CRITIC_MODEL_ID` | unset | Model for `CodeCriticAgent` (a cheaper one). |
 
