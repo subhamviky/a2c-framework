@@ -33,9 +33,9 @@ import g2c_v12
 
 E2A_REF = 'v1.22.0'         # the E2A version a generated Python project installs: A2C's own pin
 from a2c_contracts import check as check_contracts, contracts_from
-from a2c_generated import changed_since_build, refusal
+from a2c_generated import changed_since_build, record_outputs, refusal
 from a2c_layout import GENERATED, LAYOUTS, foreign_root_files, move_workflows
-from a2c_upgrade import UpgradeError, clean_request, generated_files, upgrade, write_manifest
+from a2c_upgrade import MANIFEST, UpgradeError, clean_request, generated_files, upgrade, write_manifest
 from a2c_provenance import ProvenanceError, abandon_run, file_hash, finish_run, start_run
 from a2c_settings import normalize as normalize_settings, terraform as settings_terraform
 from a2c_template_llm import SETTINGS_PLACEHOLDERS, build_template_llm, code_artifact_paths
@@ -275,7 +275,10 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     if changed:                       # v1.14.0 (A2C-014): stop before any phase writes
         return {'success': False, 'phase_reached': 'REFUSED_CHANGED_FILES', 'project_root': str(root),
                 'errors': [refusal(changed)], 'retryable': False,
-                'next_step': f'use aidlc-build --upgrade {root}: it keeps your changes'}
+                'next_step': (f'use aidlc-build --upgrade {root}: it keeps your changes'
+                              if (root / MANIFEST).is_file() else          # A2C-018: no build has finished here
+                              'no build of this project has finished yet: keep a copy of your changes, delete the '
+                              'named files, run aidlc-build again, and then put your changes back')}
     monorepo = ctx.get('repository_layout', 'single') == 'monorepo'
     a2c_enabled = bool((request.get('a2c_sdlc') or {}).get('enabled'))
     foreign = foreign_root_files(Path(output), ctx['project_name'], a2c_enabled) if monorepo else []
@@ -334,6 +337,8 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         from base_project_bootstrapper import SCAFFOLD_MARKER       # without it, ci.yml is not P0's
         names = GENERATED if (root / SCAFFOLD_MARKER).is_file() else ('a2c-ci.yml',)
         report['root_workflows'] = move_workflows(Path(output), request['context']['project_name'], names)
+        if report['root_workflows']:                     # A2C-018: known also to the next build
+            record_outputs(root, [f'../{rel}' for rel in report['root_workflows']])
     if root.is_dir() and report['success']:              # B-4: coding agents read the rules the gate enforces
         from a2c_standing_context import move_instructions, write_standing_context
         from a2c_upgrade import a2c_version

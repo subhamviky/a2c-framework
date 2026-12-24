@@ -20,7 +20,7 @@ STAGES = {        # the stages e2a-java has -> (expression, TODO comment)
 
 
 def normalize(harness: Dict[str, Any]) -> Dict[str, Any]:
-    spec = g2c_v12.normalize(harness)
+    spec = g2c_v12.normalize(harness, as_key=lambda v: v if isinstance(v, str) else json.dumps(v))
     unsupported = [s for s in spec['stages'] if s not in STAGES]
     if unsupported:
         raise HarnessError(f'governance: stage(s) {unsupported} are not in e2a-java {E2A_JAVA_VERSION}; '
@@ -177,10 +177,10 @@ def workflow_source(spec: Dict[str, Any], package: str) -> str:
     steps = []
     for st in wf['steps']:
         if 'route_by' in st:
-            agents = ', '.join(f'"{k}", new {v}()' for k, v in st['agents'].items())
-            s = f'Route.by("{st["step"]}", "{st["route_by"]}", Map.of({agents}))'
+            agents = ', '.join(f'{_str(k)}, new {v}()' for k, v in st['agents'].items())
+            s = f'Route.by({_str(st["step"])}, {_str(st["route_by"])}, Map.of({agents}))'
         else:
-            s = f'Step.of("{st["step"]}", new {st["agent"]}())'
+            s = f'Step.of({_str(st["step"])}, new {st["agent"]}())'
         used = set(st['agents'].values()) if 'route_by' in st else {st['agent']}
         # e2a-java refuses a posting in a step that takes no key, so a step with a writing agent is always material
         steps.append(s + ('.materialStep()' if st.get('material') or used & writers else ''))

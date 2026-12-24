@@ -50,7 +50,7 @@ class GeneratorResult(TypedDict, total=False):
     success: bool
     status: str               # generated | replay | in_progress | conflict | recovery_required
                               # | failed_final | inference_rejected | deadline_exceeded
-                              # | critic_threshold_not_met | scaffold_failed
+                              # | critic_threshold_not_met | scaffold_failed | model_refused
     generator_key: str
     generated_files: List[str]
     abstract_class_path: str
@@ -63,4 +63,6 @@ class GeneratorResult(TypedDict, total=False):
     latency_ms: float
     errors: List[str]
     replayed: bool
-    retryable: bool
+    retryable: bool                       # False for model_refused: the same request is refused again
+    changed_files: List[str]              # with status conflict: the files that somebody changed
+    warnings: List[str]                   # e.g. fields that template mode did not follow

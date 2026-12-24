@@ -18,17 +18,21 @@ Concurrency contract (§17):
     a generator holds no semaphore, rate limiter or provider SDK.
   * request['deadline_ms'] (or config['deadline']) caps every wait and is
     checked at each step boundary; a cancelled run settles retryable.
-  * Model failures settle retryable (nothing written yet). A failure after
+  * Model failures settle retryable (nothing written yet), also an answer that was
+    cut off. A refusal by the model releases the claim too, but the result says
+    retryable=False: the same request would be refused again. A failure after
     writing began settles UNKNOWN and is left for reconciliation. A critic
     score below the threshold after two regenerations settles final.
 
 Without config['llm_service'] a generator runs in TEMPLATE mode: it emits a
 deterministic skeleton from _template_output() that passes the same critic.
 """
+import ast
 import contextvars
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from abc import ABC, abstractmethod
@@ -39,7 +43,7 @@ from a2c_concurrency import (
     ClaimGuard, ConfigurationError, DeadlineExceeded, Deadline, InferenceRejected,
     check_deadline, fingerprint_of, run_coro_sync, status_of,
 )
-from a2c_generated import refusal
+from a2c_generated import inside, refusal
 
 RUNTIME_PATTERNS = {
     'python': {'abstract_base': 'from abc import ABC, abstractmethod',
@@ -85,6 +89,11 @@ SEMANTIC_REVIEW_PROMPT = (
     'Return JSON only: {"score": float, "missing": ["..."]}')
 
 
+class ModelRefused(RuntimeError):
+    """The model declined the request on policy grounds (the gateway's status REFUSED). The same
+    request would be declined again, so it is not retryable (A2C-025)."""
+
+
 class BaseGeneratorAgent(ABC):
     generator_name = "BaseGeneratorAgent"
     generator_type = ""                 # set by each concrete generator
@@ -126,7 +135,7 @@ class BaseGeneratorAgent(ABC):
         self._apply_policy(request, config, **kwargs)
         tenant_id = request.get("tenant_id") or config.get("tenant_id")
 
-        key = self.__generate_key(request)
+        key = self.__generate_key(request, self._project_name(request))
         deadline = Deadline.from_request(request, config)
         guard = ClaimGuard(
             config.get("idempotency_store") if self.idempotency else None,
@@ -140,6 +149,9 @@ class BaseGeneratorAgent(ABC):
             claim = guard.acquire()
             if not guard.owned:
                 return self._not_owner(claim, key, trace_id)
+            earlier = self.__settled_under_old_key(guard, request, config, trace_id)
+            if earlier is not None:
+                return earlier
             if guard.store is None and self.idempotency:
                 # GENERATOR_IDEMPOTENCY_STORE='local': without a claim store the
                 # output location is the (single-process) idempotency check.
@@ -158,8 +170,16 @@ class BaseGeneratorAgent(ABC):
             if prepared.get('abort'):
                 outcome = prepared['abort']
                 result.update(status=outcome['status'], errors=outcome.get('errors', []))
+                if outcome['status'] == 'model_refused':
+                    result['retryable'] = False
                 guard.fail(retryable=outcome.get('retryable', True))
                 return result
+
+            # A changed file ends the run before a model is paid for a text that cannot be written (A2C-023)
+            if config.get('llm_service') is not None:
+                changed = self._changed_output(None, request, config)
+                if changed:
+                    return self.__refuse_changed(changed, guard, request, result, config)
 
             # Steps 5–7 — prompts and token budget
             check_deadline(deadline, "prompt build")
@@ -193,9 +213,8 @@ class BaseGeneratorAgent(ABC):
             # Step 11 — write
             check_deadline(deadline, "writing output")
             changed = self._changed_output(response, request, config)
-            if changed:                 # nothing was written: the claim is free for the next attempt
-                guard.fail(retryable=True)
-                return self._handle_error(RuntimeError(refusal(changed)), request, result, config, status="conflict")
+            if changed:
+                return self.__refuse_changed(changed, guard, request, result, config)
             writing_started = True
             files = self._write_output(response, request, config, **kwargs)
             result.update(success=True, status="generated",
@@ -204,6 +223,12 @@ class BaseGeneratorAgent(ABC):
                       'e2a_abstract_class_path', 'project_root'):
                 if request.get(k) is not None and k not in result:
                     result[k] = request[k]
+
+            ignored = self._ignored_by_template(request) if mode == 'template' else []
+            if ignored:
+                result.setdefault('warnings', []).append(
+                    f"template mode wrote the standard file: {', '.join(ignored)} had no effect. Bind an "
+                    'llm_service, or add them to the file yourself')
 
             # Step 12 — latency SLO + observability
             latency = (time.time() - start) * 1000
@@ -225,6 +250,11 @@ class BaseGeneratorAgent(ABC):
             result["retryable"] = True
             return self._handle_error(e, request, result, config, status="inference_rejected",
                                       error_text=f"{e.error_type}: {e}")
+        except ModelRefused as e:       # nothing was written: the claim is free for a request in other words
+            guard.fail(retryable=True)
+            result["retryable"] = False
+            return self._handle_error(e, request, result, config, status="model_refused",
+                                      error_text=f"ModelRefused: {e}")
         except BaseException as e:      # incl. cancellation: never leave a claim IN_PROGRESS
             guard.settle_exception(e, side_effects_possible=writing_started)
             raise
@@ -295,8 +325,18 @@ class BaseGeneratorAgent(ABC):
 
     def _changed_output(self, response, request, config=None):
         """Hook (v1.14.0): the files _write_output would overwrite although somebody changed them.
-        A non-empty list stops the run with status 'conflict'. Default: none."""
+        A non-empty list stops the run with status 'conflict'. Default: none.
+        Also called before the model with response=None: the text is not known yet (A2C-023)."""
         return []
+
+    def _ignored_by_template(self, request):
+        """Hook (A2C-017): the request fields that a template cannot follow. The result names them."""
+        return []
+
+    def _project_name(self, request) -> str:
+        """Hook (A2C-016): the project the output belongs to; it is part of the generator_key.
+        Default: none, because an abstract class is shared by the projects of a tenant."""
+        return ''
 
     def _prepare(self, request, config=None, **kwargs) -> dict:
         """Hook between the claim and the prompts. Default: nothing.
@@ -382,13 +422,13 @@ class BaseGeneratorAgent(ABC):
         out = run_coro_sync(service.process_inference(
             messages, tenant_id=call.get('tenant_id') or request.get('tenant_id'), deadline=call.get('deadline'),
             correlation_id=call.get('trace_id'), idempotency_key=call.get('key'), model_id=model_id))
-        if out.get('status') != 'SUCCESS':
-            raise InferenceRejected(out.get('error', 'critic model call failed'),
-                                    out.get('error_type', 'InferenceRejected'))
+        text = _answer_text(out, 'critic model call failed')
         try:
-            review = json.loads(_strip_fences(out.get('text', '')) or '{}')
-            score = max(0.0, min(1.0, float(review.get('score', 0.0))))
+            review = json.loads(_strip_fences(text) or '{}')
+            score = float(review.get('score', 0.0))
             missing = [str(m) for m in (review.get('missing') or [])]
+            if not 0.0 <= score <= 1.0:              # e.g. 45 for 0.45 (A2C-021): a guess could let the file pass
+                score, missing = 0.0, missing + [f'the semantic review gave the score {score}, not one from 0 to 1']
         except (json.JSONDecodeError, ValueError, TypeError, AttributeError):
             score, missing = 0.0, ['the semantic review was not readable JSON']
         return {'score': round(score, 4), 'missing': missing, 'model_id': model_id}
@@ -413,23 +453,49 @@ class BaseGeneratorAgent(ABC):
         out = run_coro_sync(service.process_inference(
             messages, tenant_id=tenant_id, deadline=deadline, correlation_id=trace_id,
             idempotency_key=idempotency_key, **extra))
-        if out.get("status") != "SUCCESS":
-            raise InferenceRejected(out.get("error", "model call failed"),
-                                    out.get("error_type", "InferenceRejected"))
-        return _strip_fences(out.get("text", ""))
+        return _strip_fences(_answer_text(out, "model call failed"))
 
     # ------------------------------------------------------------------ private
-    def __generate_key(self, request) -> str:
-        """name:type:runtime:platform (tenant scoping is applied by the claim)."""
+    def __generate_key(self, request, project='') -> str:
+        """name:type:runtime:platform, and :project when the output belongs to one (tenant scoping
+        is applied by the claim)."""
         return ":".join([str(request.get("agent_name") or request.get("base_class_name")
                              or self.generator_name),
                          str(request.get("generator_type") or self.generator_type),
                          str(request.get("runtime", "")),
-                         str(request.get("platform", "standalone"))])
+                         str(request.get("platform", "standalone"))] + ([project] if project else []))
 
     # kept for callers of the previous name
     def _generator_key(self, request) -> str:
-        return self.__generate_key(request)
+        return self.__generate_key(request, self._project_name(request))
+
+    def __settled_under_old_key(self, guard, request, config, trace_id):
+        """A2C-016: until v1.17 the key did not hold the project. A claim under that key which this very
+        request settled (or left open) still counts, so an old order is replayed and not run again. A
+        claim of another request says nothing here: it may belong to another project of the tenant."""
+        if guard.store is None or not self._project_name(request):
+            return None
+        key = self.__generate_key(request)
+        old = ClaimGuard(guard.store, f"g2c:{key}", guard.tenant_id, guard.fingerprint, config,
+                         lease_seconds=guard.lease_seconds)
+        claim = old.acquire()
+        if old.owned:                   # there was none: leave the key free
+            old.fail(retryable=True)
+            return None
+        if status_of(claim) == "CONFLICT":
+            return None
+        outcome = self._not_owner(claim, key, trace_id)
+        if outcome.get("success"):
+            guard.succeed(dict(claim.result or {}))
+        else:
+            guard.fail(retryable=status_of(claim) != "FAILED_FINAL")
+        return outcome
+
+    def __refuse_changed(self, changed, guard, request, result, config):
+        """Nothing was written, so the claim is free for the next attempt."""
+        guard.fail(retryable=True)
+        result['changed_files'] = list(changed)
+        return self._handle_error(RuntimeError(refusal(changed)), request, result, config, status="conflict")
 
     @staticmethod
     def __passes(score, threshold, request) -> bool:
@@ -454,7 +520,7 @@ class BaseGeneratorAgent(ABC):
 
     @staticmethod
     def __write_file(root, relative_path, content) -> str:
-        full = Path(root) / relative_path
+        full = inside(root, relative_path)              # A2C-050
         full.parent.mkdir(parents=True, exist_ok=True)
         full.write_text(content if content.endswith('\n') else content + '\n', encoding='utf-8')
         return str(full.resolve())
@@ -512,11 +578,43 @@ class BaseGeneratorAgent(ABC):
                 "trace_id": trace_id, "errors": [messages.get(st, st)]}
 
 
+def _answer_text(out, failed) -> str:
+    """The text of a gateway answer that can be used. Everything else is a typed failure."""
+    if out.get("status") == "REFUSED":                          # A2C-025: with the reason the gateway gives
+        refused = out.get("refusal") or {}
+        reason = " / ".join(str(refused[k]) for k in ("category", "detail") if refused.get(k))
+        who = " ".join(str(refused[k]) for k in ("provider", "model") if refused.get(k))
+        raise ModelRefused(f"the model {who + ' ' if who else ''}declined the request: {reason or 'no reason given'}")
+    if out.get("status") != "SUCCESS":
+        raise InferenceRejected(out.get("error", failed), out.get("error_type", "InferenceRejected"))
+    if out.get("truncated"):                                    # A2C-022: never write half a file
+        raise InferenceRejected("the model's answer was cut off at its output limit: raise max_output_tokens "
+                                "(LLM_MAX_OUTPUT_TOKENS) in the gateway's config", "OutputTruncated")
+    return out.get("text", "")
+
+
+_FENCED = re.compile(r'^[ \t]*```[^\n`]*\n(.*?)^[ \t]*```[ \t]*$', re.S | re.M)
+
+
 def _strip_fences(text: str) -> str:
-    """Remove a single surrounding ``` fence a model may add."""
+    """The code of an answer: without the ``` fence around it, and, when the answer holds exactly one
+    fenced block, without the sentences before and after that block (A2C-024)."""
     t = (text or '').strip()
+    if '```' in t and not (t.startswith('```') and t.endswith('```')) and not _is_python(t):
+        blocks = _FENCED.findall(t)
+        if len(blocks) == 1:
+            return blocks[0]
     if t.startswith('```'):
         t = t.split('\n', 1)[1] if '\n' in t else ''
         if t.rstrip().endswith('```'):
             t = t.rstrip()[:-3]
     return t
+
+
+def _is_python(text: str) -> bool:
+    """Code without a fence may show a fenced example in a docstring: that is not the answer."""
+    try:
+        ast.parse(text)
+        return True
+    except (SyntaxError, ValueError):
+        return False

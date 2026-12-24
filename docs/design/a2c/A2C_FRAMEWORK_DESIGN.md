@@ -533,7 +533,7 @@ The A2C keys are registered in the E2A configuration registry at import time and
 | `generated_iac` | `infra/main.tf` |
 | `generated_cicd` | `.github/workflows/a2c-ci.yml` |
 
-`LocalArtifactWriter.write(root, rel, content, expected_version)` reads the file's current SHA-256 under a per-path lock: equal to the new content → `UNCHANGED`; different from the version read at the start of the run → `CONFLICT`; otherwise write → `COMMITTED`.
+`LocalArtifactWriter.write(root, rel, content, expected_version)` reads the file's current SHA-256 under a per-path lock: equal to the new content → `UNCHANGED`; different from the version read at the start of the run → `CONFLICT`; otherwise write → `COMMITTED`. The chain then records the hash in `<project>/.a2c/generated.json`, so that `aidlc-build` finds a changed file also after a build that did not finish.
 
 **Table 15 — Remote tools (BaseToolService)**
 

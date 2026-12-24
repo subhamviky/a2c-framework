@@ -6,6 +6,7 @@ always given to the model as context; when abstract_class_source is
 No P0 scaffold."""
 from pathlib import Path
 
+from a2c_generated import changed_targets, record_outputs
 from base_generator_agent import BaseGeneratorAgent
 import generator_templates as T
 
@@ -30,8 +31,8 @@ class A2CAbstractClassGenerator(BaseGeneratorAgent):
             r = E2AAbstractClassGenerator(config).generate(sub, config)
             if not r.get('success'):
                 return {'abort': {'status': r.get('status', 'failed'), 'errors': r.get('errors', []),
-                                  'retryable': r.get('status') not in ('failed_final', 'conflict',
-                                                                      'critic_threshold_not_met')}}
+                                  'retryable': bool(r.get('changed_files')) or r.get('status') not in (
+                                      'failed_final', 'conflict', 'critic_threshold_not_met')}}
             request['abstract_class_path'] = r['generated_files'][0]
             request['abstract_class_source'] = 'path'
         return {}
@@ -54,7 +55,13 @@ class A2CAbstractClassGenerator(BaseGeneratorAgent):
 
     def _write_output(self, response, request, config=None, **kwargs):
         fname = T.ABSTRACT_FILES['a2c_abstract'][request["runtime"]]
-        return [self._write_file(request['output_path'], fname, response)]
+        written = [self._write_file(request['output_path'], fname, response)]
+        record_outputs(request['output_path'], [fname])
+        return written
+
+    def _changed_output(self, response, request, config=None):
+        """A2C-029: a shared foundation file that somebody changed is kept."""
+        return changed_targets(request['output_path'], {T.ABSTRACT_FILES['a2c_abstract'][request['runtime']]: response})
 
     def _existing_output(self, request, config=None):
         p = Path(request['output_path']) / T.ABSTRACT_FILES['a2c_abstract'][request['runtime']]

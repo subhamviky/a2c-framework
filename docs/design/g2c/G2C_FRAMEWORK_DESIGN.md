@@ -319,8 +319,8 @@ Minimum requests: abstract generators need `runtime, output_path`; inherited gen
 | Field | Meaning |
 |---|---|
 | `success` | Overall outcome. |
-| `status` | `generated`, `replay`, `in_progress`, `conflict`, `recovery_required`, `failed_final`, `inference_rejected`, `deadline_exceeded`, `critic_threshold_not_met`, `scaffold_failed`. |
-| `generator_key` | `name:type:runtime:platform`, where name is `agent_name`, else `base_class_name`, else the generator name. |
+| `status` | `generated`, `replay`, `in_progress`, `conflict`, `recovery_required`, `failed_final`, `inference_rejected`, `deadline_exceeded`, `critic_threshold_not_met`, `scaffold_failed`, `model_refused`. |
+| `generator_key` | `name:type:runtime:platform`, where name is `agent_name`, else `base_class_name`, else the generator name; `:project` is added for a request with a scaffold. |
 | `generated_files` | All files written (copied base, class file). |
 | `abstract_class_path`, `e2a_abstract_class_path` | Bases used (the second only for `a2c_inherited`). |
 | `abstract_class_generated_fresh` | This request created the base (read by AI-DLC's artifact ownership). |
@@ -409,8 +409,8 @@ Resolution order is config › environment › default.
 | `_handle_error` | default | `(error, request, result, config, status, error_text) → GeneratorResult` | Log, append to `errors`, typed status, safe result. |
 | `_critic_review` | helper | `(response, request, config) → float` | `GeneratorCriticAgent(critic_config).review()`. |
 | `_write_file` | helper | `(root, path, content) → str` | Base-owned writer for subclasses. |
-| `_infer` | base-owned | `(system, user, request, config, deadline, key, tenant, trace) → str` | `llm_service.process_inference(messages, tenant_id, deadline, correlation_id, idempotency_key[, model_id])`; non-`SUCCESS` → `InferenceRejected`; no gateway → `_template_output()`; strips code fences. |
-| `__generate_key` | private | `(request) → str` | `name:type:runtime:platform`. |
+| `_infer` | base-owned | `(system, user, request, config, deadline, key, tenant, trace) → str` | `llm_service.process_inference(messages, tenant_id, deadline, correlation_id, idempotency_key[, model_id])`; non-`SUCCESS` or a cut answer → `InferenceRejected`; `REFUSED` → `ModelRefused`; no gateway → `_template_output()`; strips code fences. |
+| `__generate_key` | private | `(request, project) → str` | `name:type:runtime:platform[:project]`. |
 | `__track_tokens` | private | `(texts) → int` | ~4 characters per token. |
 | `__load_prompt_file` | private | `(filename, config) → str` | From `prompt_dir`, then the package's `prompts/`. |
 | `__write_file` | private | `(root, path, content) → str` | `mkdir -p`; UTF-8; absolute path. |
@@ -462,7 +462,7 @@ Resolution order is config › environment › default.
 |---|---|---|
 | `review` | `(response, request) → {score, critic_type, missing, passed, findings}` | Rules of Table 8 for `config['critic_type']` or `request['generator_type']`; Python is parsed with `ast`, Java compiled with `javac`, and since v1.6.0 TypeScript (Node) checked with `tsc` (syntax errors only) and Go with `gofmt -e`, each when the tool is on `PATH`; a syntax error scores 0. `critic_config['syntax_check'] = False` turns the Node and Go checks off. |
 | `score` | `(response, request) → float` | `review()['score']`. |
-| `concurrency_findings` | `(source) → List[str]` | Shared-gateway rule violations. |
+| `concurrency_findings` | `(source, runtime, generated) → List[str]` | Shared-gateway rule violations; Python is read from its syntax tree. `generated=True` (a class G2C generated) also refuses a cloud SDK (`CLOUD_MODULES`). |
 
 **Table 8 — Critic rules**
 
@@ -476,7 +476,7 @@ Resolution order is config › environment › default.
 
 `GeneratorCriticAgent` is deterministic and makes no model call: it checks generated class structure, and A2C's `CodeCriticAgent` checks NFR patterns in generated business code.
 
-**Semantic review (v1.6.0, opt-in).** When a critic model is named (`critic_model_id` in the request or the config, or `GENERATOR_CRITIC_MODEL_ID`) and a model is bound, `BaseGeneratorAgent._critic_review` also asks that model whether the file does what the request asks, with correct logic. The review goes through `config['llm_service']` like every model call, under the run's claim (`<generator_key>:critic<attempt>`), tenant, trace and deadline. It must answer `{"score", "missing"}` as JSON; an unreadable answer scores 0.0. The reported score is the lower of the structural and the semantic one, as in A2C's `CodeCriticAgent`; both are kept in `critic_report` (`structural_score`, `semantic`), and the semantic findings are added to `missing`, which drives the regeneration prompt. Output the structural check scores 0.0 is not sent for review. A failed review call is `InferenceRejected` (retryable; nothing is written). Without a critic model the behaviour is unchanged.
+**Semantic review (v1.6.0, opt-in).** When a critic model is named (`critic_model_id` in the request or the config, or `GENERATOR_CRITIC_MODEL_ID`) and a model is bound, `BaseGeneratorAgent._critic_review` also asks that model whether the file does what the request asks, with correct logic. The review goes through `config['llm_service']` like every model call, under the run's claim (`<generator_key>:critic<attempt>`), tenant, trace and deadline. It must answer `{"score", "missing"}` as JSON; an unreadable answer, or a score that is not from 0 to 1, scores 0.0. The reported score is the lower of the structural and the semantic one, as in A2C's `CodeCriticAgent`; both are kept in `critic_report` (`structural_score`, `semantic`), and the semantic findings are added to `missing`, which drives the regeneration prompt. Output the structural check scores 0.0 is not sent for review. A failed review call is `InferenceRejected` (retryable; nothing is written). Without a critic model the behaviour is unchanged.
 
 ### 8.6 g2c_v12 (v1.2)
 
@@ -503,7 +503,7 @@ Resolution order is config › environment › default.
 |---|---|---|
 | `__init__` | `(config=None, artifact_registry=None)` | Registry from the argument, `config['artifact_registry']`, or in-memory. |
 | `generate` | `(request, config=None) → GeneratorResult` | Copy the request; default `abstract_class_source='generate'` for inherited types; `GeneratorFactory.create(request, config).generate(request, config)`; on success register this key's reference on each base (creator only when fresh). Returns the flat result. |
-| `compensate` | `(request, result) → {released, removed, removed_paths, may_delete, path}` | Release this key's references; delete a base only where the registry allows (creator, last reference, not deleted). Accepts the flat result or a wrapped `{output: ...}`. |
+| `compensate` | `(request, result, config=None) → {released, removed, removed_paths, may_delete, path, kept}` | Release this key's references; delete a base only where the registry allows (creator, last reference, not deleted) and nobody changed it, and free the claims of the removed files. Accepts the flat result or a wrapped `{output: ...}`. |
 
 ## 9. Dynamic Behaviour
 
@@ -670,7 +670,7 @@ The stubs recorded against the earlier baseline are replaced on this branch: pub
 | Term | Definition |
 |---|---|
 | G2C | Generate-to-Class: generators that produce class files. |
-| `generator_key` | `name:type:runtime:platform`; claimed as `g2c:<generator_key>`. |
+| `generator_key` | `name:type:runtime:platform[:project]`; claimed as `g2c:<generator_key>`. |
 | Abstract class source | `generate`, `path` or `package`. |
 | Template mode | Generation without a gateway, from deterministic skeletons. |
 | `e2a_contract` | `"1.2"` (default for Python `e2a_inherited`) or `"1.1"`: the E2A hook contract generated agents follow. |

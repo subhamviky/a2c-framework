@@ -18,6 +18,7 @@ their own right (claim or directory check), so they are not treated as the
 first side effect: a later model failure still settles retryable.
 """
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -60,7 +61,39 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
             return False
         if src == 'package' and not request.get('package_name'):
             return False
-        return src in ('generate', 'path', 'package')
+        if src not in ('generate', 'path', 'package'):
+            return False
+        g2c_v12.class_name(request['agent_name'], 'agent_name')       # A2C-050: it names a class and a file
+        for key in ('e2a_abstract_class_path', 'abstract_class_path') if src == 'path' else ():
+            if request.get(key) and not Path(request[key]).is_file():                          # A2C-031
+                raise ValueError(f'{key} {str(request[key])!r} is not a file: the class would extend a base that is not there')
+        if self._v12(request):
+            self._check_declaration(request)
+        return True
+
+    @staticmethod
+    def _check_declaration(request):
+        """Refuse a wrong declaration here, before the claim and before P0 writes the project (A2C-034)."""
+        java = request.get('runtime') == 'java'
+        spec = (g2c_java12 if java else g2c_v12).normalize(request)
+        names = [a['name'] for a in spec['agents']]
+        if request['agent_name'] not in names:
+            raise g2c_v12.HarnessError(f"agent_name {request['agent_name']!r} is not one of the declared agents {names}")
+        project = request.get('scaffold') is not None or (
+            not java and request.get('project_root') and request.get('project_package'))
+        if not project:                 # A2C-051: only the class of agent_name could be written
+            lost = ([f'agents {[n for n in names if n != request["agent_name"]]}'] if len(names) > 1 else []) + (
+                ['the workflow'] if spec['workflow'] else []) + (['the governance stages'] if spec['stages'] else [])
+            if lost:
+                raise g2c_v12.HarnessError(f"{', '.join(lost)} cannot be written without a project: add a scaffold "
+                                           'section (project_name, ...) to the request')
+        elif not java:
+            g2c_v12.check_sources(request)
+
+    def _project_name(self, request):
+        if request.get('scaffold') is None:
+            return ''
+        return str(request['scaffold'].get('project_name') or f"{request.get('agent_name')}Service")
 
     # ----------------------------------------------------- phases 5–8
     def _prepare(self, request, config=None, **kwargs):
@@ -71,6 +104,8 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
             if abort:
                 return abort
         out = {'result': {}, 'files_before': []}
+        if request.get('foundation_warnings'):
+            out['result']['warnings'] = list(request['foundation_warnings'])
         if request.get('scaffold') is not None:
             sr = self._scaffold(request, config)
             out['result']['scaffold_result'] = sr
@@ -90,21 +125,29 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                                     for k in ('e2a_abstract_class_path', 'abstract_class_path')
                                     if request.get(k) and Path(request[k]).is_file()]
         elif root and request['abstract_class_source'] == 'path':
+            copies = {}
             for key in ('e2a_abstract_class_path', 'abstract_class_path'):
                 src = request.get(key)
                 if src and Path(src).is_file():
                     dst = Path(root) / 'common' / Path(src).name
                     if dst.resolve() != Path(src).resolve():
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copyfile(src, dst)
+                        copies[f'common/{Path(src).name}'] = src
                     out['files_before'].append(str(dst.resolve()))
+            changed = changed_targets(root, {rel: Path(src).read_text(encoding='utf-8', errors='replace')
+                                             for rel, src in copies.items()})
+            if changed:                 # A2C-029: as with the Java copies, nothing is written
+                return {'result': out['result'], 'abort': {
+                    'status': 'conflict', 'errors': [refusal(changed)], 'retryable': True}}
+            for rel, src in copies.items():
+                (Path(root) / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, Path(root) / rel)
+            if copies:
+                record_outputs(root, copies)
         return out
 
-    def _generate_abstracts(self, request, config):
-        """Run the abstract generator(s) first; the result becomes a 'path'
-        source. The abstract output is shared across projects of a tenant
-        (output_path is excluded from its fingerprint), so several
-        generator_keys may reference one generated file."""
+    def foundation_orders(self, request, config):
+        """[(generator class, request)] for the abstract classes this request is built on, E2A first. The
+        abstract output is shared across projects of a tenant (output_path is excluded from its fingerprint)."""
         from e2a_abstract_class_generator import E2AAbstractClassGenerator
         from a2c_abstract_class_generator import A2CAbstractClassGenerator
         base_dir = config.get('abstract_class_output_path') or \
@@ -117,14 +160,21 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         if self.kind == 'a2c_inherited':
             steps.append((A2CAbstractClassGenerator, {**common, 'generator_type': 'a2c_abstract',
                                                      'abstract_class_source': 'path'}))
+        return steps
+
+    def _generate_abstracts(self, request, config):
+        """Run the abstract generator(s) first; the result becomes a 'path'
+        source. Several generator_keys may reference one generated file."""
         prev = None
-        for gen_cls, sub in steps:
+        for gen_cls, sub in self.foundation_orders(request, config):
             if prev:
                 sub['abstract_class_path'] = prev
             r = gen_cls(config).generate(sub, config)
             if not r.get('success'):
                 return {'abort': {'status': r.get('status', 'failed'), 'errors': r.get('errors', []),
-                                  'retryable': r.get('status') not in _FINAL}}
+                                  # a changed file (A2C-029) closes nothing: undo the change and order again
+                                  'retryable': r.get('status') not in _FINAL or bool(r.get('changed_files'))}}
+            request.setdefault('foundation_warnings', []).extend(r.get('warnings') or [])
             if prev is None and self.kind == 'a2c_inherited':
                 request['e2a_abstract_class_path'] = r['generated_files'][0]
             prev = r['generated_files'][0]
@@ -169,7 +219,7 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         """P0 inline. Missing scaffold fields default from the generator
         request; runtime-specific identity (package_name, group_id,
         artifact_id, project_type for Java) comes from request['scaffold']."""
-        from base_project_bootstrapper import ProjectBootstrapperFactory
+        from base_project_bootstrapper import ProjectBootstrapperFactory, resolve_scaffold_request
         sc = dict(request['scaffold'])
         rt = request.get('runtime', 'python')
         sc.setdefault('runtime', rt)
@@ -177,16 +227,55 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         sc.setdefault('build_tool', _BUILD_TOOL.get(rt))
         sc.setdefault('project_name', request['agent_name'] + 'Service')
         if rt == 'python':
-            sc.setdefault('package_name', T.snake(sc['project_name']))
+            name = T.snake(str(sc['project_name']))
+            sc.setdefault('package_name', re.sub('[-_]+', '_', name) if '-' in name else name)      # A2C-027
         sc.setdefault('output_path', request['output_path'])
         if request.get('tenant_id'):
             sc.setdefault('tenant_id', request['tenant_id'])
+        if sc.get('source', 'inline') != 'inline':          # the dependencies may be in the file or the prompt
+            try:
+                sc = resolve_scaffold_request(sc, config)
+            except (OSError, ValueError, KeyError, RuntimeError) as e:
+                return {'success': False, 'status': 'failed', 'errors': [f'scaffold: {e}']}
+        complete = self._with_needs(request, sc)
         try:
-            bootstrapper = ProjectBootstrapperFactory.create(sc, config)
+            bootstrapper = ProjectBootstrapperFactory.create(complete, config)
         except ValueError as e:
             return {'success': False, 'status': 'failed_final', 'errors': [str(e)]}
-        request['scaffold_resolved'] = sc
-        return bootstrapper.bootstrap(sc, config)
+        request['scaffold_resolved'] = complete
+        result = bootstrapper.bootstrap(complete, config)
+        if result.get('status') == 'conflict' and complete != sc:
+            # built by an earlier version, from the request without these additions: still the same project
+            earlier = ProjectBootstrapperFactory.create(sc, config).bootstrap(sc, config)
+            if earlier.get('success'):
+                added = [f'{k}: {complete[k]}' for k in complete if complete[k] != sc.get(k)]
+                earlier['warnings'] = list(earlier.get('warnings') or []) + [
+                    'this project was scaffolded by an earlier version, and its files are kept. Its build files and '
+                    f'its Dockerfile may lack what the generated code needs ({"; ".join(added)}): check them']
+                return earlier
+        return result
+
+    def _with_needs(self, request, sc):
+        """The scaffold request with what the generated code needs from the project: the E2A library at the
+        version aidlc-build uses (A2C-015), and common/ in the image (A2C-030). The request's own entries win."""
+        from base_project_bootstrapper import ADAPTIVE_CORE
+        sc, deps = dict(sc), list(sc.get('dependencies') or [])
+        if request.get('runtime') == 'java' and self._v12(request):
+            core = next((d for d in deps if d.startswith('com.subhamviky.e2a:e2a-core:')), None)
+            version = re.split('[:@]', core)[2] if core else g2c_java12.E2A_JAVA_VERSION
+            deps += [d for d in (f'com.subhamviky.e2a:e2a-core:{version}', f'com.subhamviky.e2a:e2a-test:{version}@test')
+                     if not any(own.startswith(d.rsplit(':', 1)[0] + ':') for own in deps)]
+            sc.setdefault('e2a_java', version)
+        elif request.get('runtime') == 'python' and (self._v12(request) or request['abstract_class_source'] == 'path'):
+            if not any(str(d).replace('_', '-').startswith('e2a-framework') for d in deps):
+                deps.append(ADAPTIVE_CORE)
+            if request['abstract_class_source'] == 'path':
+                sc['include_paths'] = list(sc.get('include_paths') or [])
+                if 'common' not in [str(p).strip('/') for p in sc['include_paths']]:
+                    sc['include_paths'].append('common')
+        if deps:
+            sc['dependencies'] = deps
+        return sc
 
     # ----------------------------------------------------- phases 9–14
     def _abstract_context(self, request):
