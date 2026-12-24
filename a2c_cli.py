@@ -31,7 +31,7 @@ from a2c_base import MANDATORY_NFRS
 import g2c_java12
 import g2c_v12
 
-E2A_REF = 'v1.20.2'         # the E2A version a generated Python project installs: A2C's own pin
+E2A_REF = 'v1.22.0'         # the E2A version a generated Python project installs: A2C's own pin
 from a2c_contracts import contracts_from
 from a2c_generated import changed_since_build, refusal
 from a2c_layout import LAYOUTS, move_workflows
