@@ -10,13 +10,16 @@ from typing import Any, Dict, List
 import g2c_v12
 from g2c_v12 import HarnessError, example, pascal
 
-E2A_JAVA_VERSION = '1.9.1'
+E2A_JAVA_VERSION = '1.21.0'
 STAGES = {        # the stages e2a-java has -> (expression, TODO comment)
     'capacity': ('new CapacityStage(() -> true)', 'TODO: admit only while the service has capacity'),
     'firewall': ('new FirewallStage(List.of("ignore (all )?(previous|prior) instructions"), 4000, List.of("text"))',
                  'TODO: your patterns and the fields to screen'),
-    'approval': ('new ApprovalStage((state, ctx) -> false)', 'TODO: when a human must approve'),
+    'approval': ('new ApprovalStage((state, ctx) -> false)', 'TODO: when a human must approve; pass the decision with RequestContext.withApproval'),
 }
+# Written by the runtime or set by the caller's identity: a model's answer must never name them.
+CONTROL_FIELDS = {'approval_granted', 'approved_by', 'tenant_id', 'correlation_id', 'idempotency_key', 'outcome',
+                  'refusal', 'errors', 'evaluation', 'deadline_exceeded', 'steps'}
 
 
 def normalize(harness: Dict[str, Any]) -> Dict[str, Any]:
@@ -25,6 +28,11 @@ def normalize(harness: Dict[str, Any]) -> Dict[str, Any]:
     if unsupported:
         raise HarnessError(f'governance: stage(s) {unsupported} are not in e2a-java {E2A_JAVA_VERSION}; '
                            f'available for Java: {sorted(STAGES)}')
+    for a in spec['agents']:
+        reserved = sorted(CONTROL_FIELDS & set((a.get('output_schema') or {}).get('properties') or {}))
+        if reserved:
+            raise HarnessError(f"agent {a['name']}: output_schema may not declare {reserved}: these fields control the "
+                               'run, and a model must not write them')
     return spec
 
 
@@ -34,6 +42,21 @@ def _path(package: str) -> str:
 
 def _str(value: Any) -> str:
     return json.dumps(value)            # a Java string literal for simple text
+
+
+def _allowed(field: str, values: List[Any]) -> str:
+    """The Java test that an answer's field holds one of the schema's values."""
+    if all(isinstance(v, str) for v in values):
+        return f'List.of({", ".join(_str(v) for v in values)}).contains(String.valueOf(answer.get("{field}")))'
+    literals: List[str] = []
+    for v in values:                    # Jackson reads 2 as Integer or Long and 2.0 as Double; the schema means one number
+        if v is None or isinstance(v, (bool, str)):
+            literals.append(json.dumps(v))
+        elif float(v).is_integer():
+            literals += [f'{int(v)}' if abs(v) < 2 ** 31 else f'{int(v)}L', f'{float(v)}']
+        else:
+            literals.append(f'{float(v)}')
+    return f'Arrays.<Object>asList({", ".join(literals)}).contains(answer.get("{field}"))'
 
 
 # ------------------------------------------------------------------ the agents
@@ -62,28 +85,50 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
 ''')
         schema = agent.get('output_schema') or {}
         required = list(schema.get('required') or [])
-        enums = {k: v['enum'] for k, v in (schema.get('properties') or {}).items() if isinstance(v, dict) and 'enum' in v}
+        properties = schema.get('properties') or {}
+        enums = {k: v['enum'] for k, v in properties.items() if isinstance(v, dict) and 'enum' in v}
         imports.update({'com.fasterxml.jackson.databind.ObjectMapper', 'com.subhamviky.e2a.llm.LlmResponse'})
         checks = ''.join(f'''        if (!answer.containsKey("{k}")) {{
             return 0.0;
         }}
-''' for k in required) + ''.join(f'''        if (!List.of({", ".join(_str(x) for x in v)}).contains(String.valueOf(answer.get("{k}")))) {{
+''' for k in required) + ''.join(f'''        if ({"" if k in required else f'answer.containsKey("{k}") && '}!{_allowed(k, v)}) {{
             return 0.0;
         }}
 ''' for k, v in enums.items())
+        if 'Arrays.<Object>' in checks:
+            imports.add('java.util.Arrays')
+        if schema.get('additionalProperties') is False:
+            checks += '''        if (!FIELDS.containsAll(answer.keySet())) {
+            return 0.0;                                  // the schema allows no other field
+        }
+'''
+        if schema:
+            imports.add('java.util.Set')
+            fields = ('    /** Only the fields the schema declares reach the state; anything else the model adds is dropped. */\n'
+                      f'    private static final Set<String> FIELDS = Set.of({", ".join(_str(k) for k in sorted(properties))});\n')
+            keep = '''        for (String field : FIELDS) {
+            if (answer.containsKey(field)) {
+                state.put(field, answer.get(field));
+            }
+        }
+'''
+        else:
+            fields, keep = '', f'        state.put("{g2c_v12.snake(name)}", answer);\n'
         body.append(f'''    private static final ObjectMapper JSON = new ObjectMapper();
-
+{fields}
     /** The answer must be JSON{" with " + ", ".join(required) if required else ""}; anything else falls back. */
     @Override
     protected double evaluateOutput(LlmResponse response, Map<String, Object> state, RequestContext ctx) {{
-        Map<?, ?> answer;
+        Map<String, Object> answer;
         try {{
             answer = JSON.readValue(response.text(), Map.class);
         }} catch (Exception notJson) {{
             return 0.0;
         }}
-{checks}        state.putAll((Map<String, Object>) answer);
-        return 1.0;
+        if (answer == null) {{                               // the JSON text null
+            return 0.0;
+        }}
+{checks}{keep}        return 1.0;
     }}
 
     @Override
@@ -123,6 +168,7 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
 
 def workflow_source(spec: Dict[str, Any], package: str) -> str:
     wf = spec['workflow']
+    writers = {a['name'] for a in spec['agents'] if a['writes']}
     steps = []
     for st in wf['steps']:
         if 'route_by' in st:
@@ -130,7 +176,9 @@ def workflow_source(spec: Dict[str, Any], package: str) -> str:
             s = f'Route.by("{st["step"]}", "{st["route_by"]}", Map.of({agents}))'
         else:
             s = f'Step.of("{st["step"]}", new {st["agent"]}())'
-        steps.append(s + ('.materialStep()' if st.get('material') else ''))
+        used = set(st['agents'].values()) if 'route_by' in st else {st['agent']}
+        # e2a-java refuses a posting in a step that takes no key, so a step with a writing agent is always material
+        steps.append(s + ('.materialStep()' if st.get('material') or used & writers else ''))
     imports = sorted({f'{package}.agents.{a["name"]}' for a in spec['agents']} | {
         'com.subhamviky.e2a.core.RequestContext', 'com.subhamviky.e2a.workflow.BaseWorkflow',
         'com.subhamviky.e2a.workflow.Steps', 'java.util.Map'} | (
