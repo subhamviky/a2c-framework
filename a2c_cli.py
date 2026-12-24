@@ -93,18 +93,23 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def _files(self):
         for path in self.project_root.rglob('*'):
-            if path.is_file() and not (SKIP_DIRS & set(path.parts)):
+            # the folders inside the project: the output folder itself may lie in one named target (A2C-073)
+            if path.is_file() and not (SKIP_DIRS & set(path.relative_to(self.project_root).parts)):
                 yield path
 
     def _run_static_security_scans(self, config, **kwargs) -> bool:
+        scanned = 0
         for path in self._files():
             try:
                 text = path.read_text(encoding='utf-8')
             except (UnicodeDecodeError, OSError):
                 continue
+            scanned += 1
             for name, pattern in SECRET_PATTERNS:
                 if pattern.search(text):
                     self.findings.append(f'secret scan: {name} in {path.relative_to(self.project_root)}')
+        if not scanned:
+            self.findings.append(f'secret scan: no file was scanned in {self.project_root}')
         if shutil.which('terraform') and (self.project_root / 'infra').is_dir():
             proc = subprocess.run(['terraform', 'fmt', '-check', '-recursive'],
                                   cwd=self.project_root / 'infra', capture_output=True, text=True)
@@ -455,18 +460,32 @@ def _upgrade(args) -> int:
             abandon_run(run, model='template', outcome='refused', reason=str(error), stream=_stderr)
         print(json.dumps({'success': False, 'error': str(error)}, indent=2))
         return 1
+    except BaseException as error:                   # upgrade() has put its files back: no empty branch stays
+        if run:
+            abandon_run(run, model='template', outcome='stopped', reason=f'{type(error).__name__}: {error}',
+                        stream=_stderr)
+        if not isinstance(error, ValueError):
+            raise
+        print(json.dumps({'success': False, 'error': str(error)}, indent=2))
+        return 1
     if run:
         changed = [run.rel(project.parent / rel) for rel in report['replaced'] + report['added']]
-        report['provenance'] = finish_run(
-            run, subject=f"chore({project.name}): upgrade the scaffold to a2c-framework {report['to']}",
-            body=(f"aidlc-build --upgrade from {report['from']} to {report['to']}: {len(report['replaced'])} files "
-                  f"replaced, {len(report['added'])} added; {len(report['yours'])} of your files have a patch to "
-                  'review (a2c-upgrade.patch, not committed).'),
-            model='template', files=changed, before=before, origin='generated',
-            changelog_line=f"Scaffold upgraded to a2c-framework {report['to']} (from {report['from']}).",
-            plan={'yours': report['yours'], 'no_longer_generated': report['no_longer_generated'],
-                  'moved': report['moved'], 'needs_missing_file': report['needs_missing_file']},
-            signoff=args.signoff, stream=_stderr)
+        try:
+            report['provenance'] = finish_run(
+                run, subject=f"chore({project.name}): upgrade the scaffold to a2c-framework {report['to']}",
+                body=(f"aidlc-build --upgrade from {report['from']} to {report['to']}: {len(report['replaced'])} files "
+                      f"replaced, {len(report['added'])} added; {len(report['yours'])} of your files have a patch to "
+                      'review (a2c-upgrade.patch, not committed).'),
+                model='template', files=changed, before=before, origin='generated',
+                changelog_line=f"Scaffold upgraded to a2c-framework {report['to']} (from {report['from']}).",
+                plan={'yours': report['yours'], 'no_longer_generated': report['no_longer_generated'],
+                      'moved': report['moved'], 'needs_missing_file': report['needs_missing_file']},
+                signoff=args.signoff, stream=_stderr)
+        except ProvenanceError as error:             # e.g. a hook refused the commit: the upgraded files are kept
+            print(json.dumps({'success': False, 'error': f'{error}. The upgrade is in your working tree on '
+                              f'{run.branch}, but it is NOT committed: correct the cause and commit it there, or go back '
+                              f'to {run.start_branch}, delete the branch and run the command again'}, indent=2))
+            return 1
     print(json.dumps({'success': True, **{k: v for k, v in report.items() if k != 'unchanged'},
                       'unchanged': len(report['unchanged'])}, indent=2))
     return 0
