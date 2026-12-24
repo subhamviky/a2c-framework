@@ -1036,8 +1036,8 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 
 | File | Content |
 |:---|:---|
-| `agents/<Agent>.java` | extends `com.subhamviky.e2a.agent.BaseAgent`; `buildMessages` (`null` for a deterministic agent), `evaluateOutput` checking the output schema, `fallback`, `prepare` for reads, `act` for writes |
-| `workflow/<Workflow>.java` | `Steps.of(Step…, Route….materialStep())` |
+| `agents/<Agent>.java` | extends `com.subhamviky.e2a.agent.BaseAgent`; `buildMessages` (`null` for a deterministic agent), `evaluateOutput` checking the output schema and keeping only its declared fields (v1.14.5), `fallback`, `prepare` for reads, `act` for writes |
+| `workflow/<Workflow>.java` | `Steps.of(Step…, Route….materialStep())`; a step with a writing agent is always material (v1.14.5) |
 | `governance/ServiceGovernance.java` | the stages (`capacity`, `firewall`, `approval`; others refused) and each agent's tools |
 | `tools/<Tool>Tool.java` | `ToolService` stubs, `material()` for writes |
 | `<Agent>ContractTest.java` | an `AgentContract` (e2a-test) per agent |
@@ -1047,7 +1047,11 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 - **P0** adds `e2a-core` and `e2a-test`, and installs e2a-java from E2A's tag in the generated CI and Dockerfile.
 - **The critic** checks the hooks and leaves compilation to `mvn verify`.
 
-**Tests:** `smoke_test_java12.py` (14 checks). Design: wave D note D-01.
+- **A model answer cannot steer the run (v1.14.5).** An `output_schema` that declares a control field, such as `approval_granted`, `tenant_id` or `outcome`, is refused. Without an `output_schema`, the answer is kept under one key, named after the agent.
+
+**Approvals:** when the `approval` stage pauses a step, run the request again with the same key and `ctx.withApproval(new Approval(step, approvedBy, requestedBy))`. See [e2a-java](https://github.com/subhamviky/e2a-framework/blob/v1.21.0/java/README.md).
+
+**Tests:** `smoke_test_java12.py` (18 checks with Maven). Design: wave D note D-01.
 
 ## Related Documents and Diagrams
 

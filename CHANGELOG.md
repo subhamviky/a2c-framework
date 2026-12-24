@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.14.5 · Safer Java services
+
+### Fixed
+- **A new Java service now installs e2a-java 1.21.0 (A2C-088). Behaviour change.** Until now it installed 1.9.1. With that version, a posting could be made twice after a failure or a timeout, and a request could approve itself.
+- **Security: a model answer can no longer approve a payment or change the request (A2C-047, #127).** A generated Java agent copied every field of the answer into the request's state, also fields that the schema does not name. Now only the declared fields are kept, a closed schema (`additionalProperties: false`) refuses others, and an `output_schema` that declares a control field such as `approval_granted` is refused.
+- **Valid answers are no longer rejected (A2C-052, #105).** A list of numbers was compared with text, and an optional field with a list of values had to be present.
+- **A step with a writing agent is always generated with `materialStep()`**, because e2a-java 1.21.0 refuses a posting in a step that holds no key.
+
+### For an existing Java service
+1. Set the e2a-java version to `1.21.0` in `pom.xml`, and the tag `v1.21.0` in the CI workflow and the `Dockerfile`.
+2. In each agent with a model, replace `state.putAll(...)` in `evaluateOutput` with one `state.put` for each field of the schema.
+3. Mark every step that can post with `materialStep()`.
+4. If your code sets `approval_granted`, pass an `Approval` with `RequestContext.withApproval` instead.
+
+Python services and A2C's own pin (E2A v1.20.2) are unchanged.
+
 ## v1.14.4 · E2A v1.20.2 for A2C and generated services
 
 ### Changed

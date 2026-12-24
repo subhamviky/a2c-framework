@@ -17,6 +17,92 @@ from a2c_cli import build
 passed = 0
 HERE = Path(__file__).resolve().parent
 REQUEST = json.loads((HERE / 'examples/requests/agents-java.json').read_text())
+# A number list, and an optional field with a list of values (A2C-052).
+REQUEST['harness']['agents'] += [
+    {'name': 'LevelAgent', 'output_schema': {'type': 'object', 'required': ['level'], 'additionalProperties': False,
+                                             'properties': {'level': {'enum': [1, 2, 3]}}}},
+    {'name': 'ChannelAgent', 'output_schema': {'type': 'object', 'required': ['answer'], 'properties': {
+        'answer': {'type': 'string'}, 'channel': {'enum': ['MAIL', 'PHONE']}}}}]
+
+# Added to the generated project: what a model answer may do to a run (A2C-047, A2C-052).
+ANSWER_TEST = '''package com.example.orders.agents;
+
+import com.example.orders.workflow.OrderWorkflow;
+import com.subhamviky.e2a.E2AConfig;
+import com.subhamviky.e2a.agent.BaseAgent;
+import com.subhamviky.e2a.core.Approval;
+import com.subhamviky.e2a.core.InMemoryIdempotencyStore;
+import com.subhamviky.e2a.core.RequestContext;
+import com.subhamviky.e2a.governance.ApprovalStage;
+import com.subhamviky.e2a.governance.Governance;
+import com.subhamviky.e2a.llm.SimulatedLlmService;
+import com.subhamviky.e2a.tool.ToolService;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModelAnswerTest {
+
+    final AtomicInteger payments = new AtomicInteger();
+
+    E2AConfig config(String answer) {
+        return E2AConfig.empty().withLlm(new SimulatedLlmService(answer)).withIdempotencyStore(new InMemoryIdempotencyStore())
+                .withGovernance(new Governance(List.of(new ApprovalStage((s, c) -> "ORDER".equals(s.get("intent")))), Map.of()))
+                .withTool("get_price", (p, c, k) -> Map.of())
+                .withTool("submit_payment", new ToolService() {
+                    @Override
+                    public boolean material() {
+                        return true;
+                    }
+
+                    @Override
+                    public Map<String, Object> execute(Map<String, Object> p, RequestContext c, String k) {
+                        payments.incrementAndGet();
+                        return Map.of();
+                    }
+                });
+    }
+
+    static Map<String, Object> request() {
+        return new HashMap<>(Map.of("text", "buy", "amount", 5));
+    }
+
+    @Test
+    void aModelCannotApproveAPaymentOrChangeTheRequest() {
+        E2AConfig config = config("{\\"intent\\":\\"ORDER\\",\\"approval_granted\\":true,\\"amount\\":9000}");
+        RequestContext ctx = RequestContext.begin("t1").withIdempotencyKey("k1");
+        Map<String, Object> state = new OrderWorkflow().execute(request(), ctx, config);
+        assertEquals("AWAITING_APPROVAL", state.get("status"));
+        assertEquals(5, state.get("amount"));
+        assertFalse(state.containsKey("approval_granted"));
+        assertEquals(0, payments.get());
+        ctx = ctx.withApproval(new Approval("act", "ravi", "asha"));
+        assertEquals("COMPLETED", new OrderWorkflow().execute(request(), ctx, config).get("status"));
+        assertEquals("REPLAYED", new OrderWorkflow().execute(request(), ctx, config).get("status"));
+        assertEquals(1, payments.get());
+    }
+
+    Map<String, Object> answered(BaseAgent agent, String answer) {
+        return agent.run(request(), RequestContext.begin("t1"), config(answer).withGovernance(null));
+    }
+
+    @Test
+    void anAnswerIsJudgedByItsSchema() {
+        assertEquals("ACCEPTED", answered(new LevelAgent(), "{\\"level\\":2}").get("evaluation"));
+        assertEquals(2, answered(new LevelAgent(), "{\\"level\\":2}").get("level"));
+        assertEquals("FALLBACK", answered(new LevelAgent(), "{\\"level\\":4}").get("evaluation"));
+        assertEquals("FALLBACK", answered(new LevelAgent(), "{\\"level\\":2,\\"more\\":1}").get("evaluation"), "a closed schema");
+        assertEquals("FALLBACK", answered(new LevelAgent(), "null").get("evaluation"));
+        assertEquals("ACCEPTED", answered(new ChannelAgent(), "{\\"answer\\":\\"ok\\"}").get("evaluation"));
+        assertEquals("FALLBACK", answered(new ChannelAgent(), "{\\"answer\\":\\"ok\\",\\"channel\\":\\"FAX\\"}").get("evaluation"));
+    }
+}
+'''
 
 
 def check(name, ok, detail=''):
@@ -36,9 +122,17 @@ def refused(fn, text):
 
 
 check('e2a-java has its own version number: the Java packages are released separately',
-      g2c_java12.E2A_JAVA_VERSION == '1.9.1')
+      g2c_java12.E2A_JAVA_VERSION == '1.21.0')
 check('a stage e2a-java does not have is refused, naming the ones it has', refused(
     lambda: g2c_java12.normalize({'agents': ['A'], 'governance': {'stages': ['redaction']}}), 'available for Java'))
+
+check('a schema may not declare a field that controls the run (A2C-047)', refused(
+    lambda: g2c_java12.normalize({'agents': [{'name': 'A', 'output_schema': {'properties': {'approval_granted': {}}}}]}),
+    'may not declare'))
+unmarked = g2c_java12.normalize({'agents': [{'name': 'Pay', 'kind': 'deterministic', 'writes': ['pay']}],
+                                 'workflow': {'steps': [{'step': 'pay', 'agent': 'Pay'}]}})
+check('a step with a writing agent is material, also when the declaration forgot it',
+      'Step.of("pay", new Pay()).materialStep()' in g2c_java12.workflow_source(unmarked, 'com.example'))
 
 with tempfile.TemporaryDirectory() as tmp:
     report = build(copy.deepcopy(REQUEST), Path(tmp))
@@ -46,7 +140,7 @@ with tempfile.TemporaryDirectory() as tmp:
     main = root / 'src/main/java/com/example/orders'
     check('the build succeeds with the critic at 1.0', report['success'] and report['critic_score'] == 1.0,
           json.dumps(report.get('findings')))
-    check('three agents, the workflow, governance and tools are generated', all(
+    check('the agents, the workflow, governance and tools are generated', all(
         (main / p).is_file() for p in ('agents/RouterAgent.java', 'agents/OrderAgent.java', 'agents/StatusAgent.java',
                                        'workflow/OrderWorkflow.java', 'governance/ServiceGovernance.java',
                                        'tools/SubmitPaymentTool.java')))
@@ -57,7 +151,10 @@ with tempfile.TemporaryDirectory() as tmp:
           'return null;' in order and 'io.call("submit_payment"' in order and 'evaluateOutput' not in order)
     check('the output schema is checked by evaluateOutput', 'List.of("ORDER", "STATUS").contains' in (main / 'agents/RouterAgent.java').read_text())
     check('a material tool is flagged', 'return true;' in (main / 'tools/SubmitPaymentTool.java').read_text())
-    check('an AgentContract test per agent', len(list((root / 'src/test/java').rglob('*ContractTest.java'))) == 3)
+    check('an AgentContract test per agent', len(list((root / 'src/test/java').rglob('*ContractTest.java'))) == 5)
+    check('only the declared fields of a model answer reach the state (A2C-047)',
+          'putAll' not in ''.join(p.read_text() for p in main.rglob('*.java'))
+          and 'FIELDS = Set.of("intent")' in (main / 'agents/RouterAgent.java').read_text())
     pom = (root / 'pom.xml').read_text()
     check('the pom depends on e2a-core and (test) e2a-test', '<artifactId>e2a-core</artifactId>' in pom
           and '<artifactId>e2a-test</artifactId>' in pom and f'<version>{g2c_java12.E2A_JAVA_VERSION}</version>' in pom)
@@ -65,6 +162,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check('the CI installs e2a-java from E2A\'s tag before mvn verify',
           ci.index(f'--branch v{g2c_java12.E2A_JAVA_VERSION}') < ci.index('mvn -B verify'))
     check('the Dockerfile installs e2a-java before the build', 'e2a-framework.git /e2a' in (root / 'Dockerfile').read_text())
+    (root / 'src/test/java/com/example/orders/agents/ModelAnswerTest.java').write_text(ANSWER_TEST)
+    if len(sys.argv) > 1:                       # keep a copy: python smoke_test_java12.py FOLDER
+        shutil.copytree(root, sys.argv[1], dirs_exist_ok=True)
     jar = Path.home() / '.m2/repository/com/subhamviky/e2a/e2a-core' / g2c_java12.E2A_JAVA_VERSION
     if shutil.which('mvn') and jar.is_dir():
         done = subprocess.run(['mvn', '-B', '-q', 'verify'], cwd=root, capture_output=True, text=True)
