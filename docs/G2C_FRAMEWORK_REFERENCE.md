@@ -976,7 +976,7 @@ The `generator_key` is `name:type:runtime:platform`, and `name:type:runtime:plat
 
 ### 17.1.1 Files a developer changed (v1.14.0)
 
-A claim protects against a second run only while its store lasts. The inherited generators therefore record the SHA-256 of every file they write in `<project>/.a2c/generated.json`, and compare before they write:
+A claim protects against a second run only while its store lasts. The inherited generators therefore record the SHA-256 of every file they write in `<project>/.a2c/generated.json`, and compare before they write. P0 records its own files there too, because both write some of them (for example `agents/__init__.py` with the deprecated `langgraph_agent` type):
 
 - A file that is as it was generated is replaced. A missing file is written, so deleting a file is the way to have it generated again.
 - A file that was changed, or that differs and has no record, stops the run: status `conflict`, the files are named in `errors`, nothing is written, and the claim is released.

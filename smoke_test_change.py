@@ -129,9 +129,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check('versions and dependencies are not edits',
           'not an edit' in C.check_edit(C.Edit('replace', 'pyproject.toml', '', 'x'), p, index, False))
     check('Terraform needs --allow-infra', 'allow-infra' in C.check_plan(
-        plan(targets=[{'file': 'infra/main.tf', 'region': '', 'why': ''}], new_files=[]), index, False)[0])
+        plan(targets=[{'file': 'infra/main.tf', 'region': '<file>', 'why': ''}], new_files=[]), index, False)[0])
     check('with --allow-infra it may be planned',
-          C.check_plan(plan(targets=[{'file': 'infra/main.tf', 'region': '', 'why': ''}], new_files=[]),
+          C.check_plan(plan(targets=[{'file': 'infra/main.tf', 'region': '<file>', 'why': ''}], new_files=[]),
                        index, True) == [])
 
     # Reviewed path consumes one replay response for edits, with no planning call.

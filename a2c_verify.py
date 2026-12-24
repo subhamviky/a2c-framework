@@ -13,15 +13,18 @@ repository as a pull request instead. This gate runs the same checks on that pul
                - any other `.env*` file: never
                - declarations (pyproject.toml, pom.xml, lock and requirements files): only with
                  --allow-regeneration (they come from the request: change it and regenerate)
-               - Terraform, CI, Dockerfiles, compose files: only with --allow-infra
+               - Terraform, CI, Dockerfiles, compose files (a2c_change.INFRA): only with --allow-infra
                - CHANGELOG.md and everything else: allowed
-  2. Compile   every changed Python file
+  2. Compile   every changed Python file; a Java project with Maven (without Maven, a changed Java file fails)
   3. Conformance  `e2a.conformance` over the project: no finding that the base did not have
                (framework-owned methods, the sealed lifecycle)
   4. Secret scan  E2A's secret patterns over every changed file
   5. Critic    the A2C critic's rules over every changed Python file (no provider SDK, own
                semaphore or rate limiter; the model is called through `_infer()`)
   6. Tests     only with --test-command; otherwise the project's own CI runs them
+
+The gate checks commits. When the project has changes that are not committed, it stops with a message
+instead of an answer about something else (exit status 2).
 
 The two allowances are a maintainer's decision for one pull request: in CI they come from inputs
 the caller wires to something a coding agent cannot set (a label only maintainers may apply, for
@@ -44,11 +47,11 @@ __all__ = ['path_findings', 'changed_files', 'gate', 'main']
 
 RECORDS = re.compile(r'(^|/)(\.a2c/|\.env\.example$)')
 SECRETS_FILES = re.compile(r'(^|/)\.env[^/]*$')
-DECLARATIONS = re.compile(r'(^|/)(pyproject\.toml|pom\.xml|poetry\.lock|requirements[^/]*\.txt)$')
+DECLARATIONS = C.DEPENDENCIES
 
 
 class VerifyError(RuntimeError):
-    """The gate cannot run (not a git repository, unknown base, no project)."""
+    """The gate cannot run (not a git repository, unknown base, no project, changes not committed)."""
 
 
 def path_findings(changed: List[Tuple[str, str]], allow_infra: bool, allow_regeneration: bool) -> List[str]:
@@ -91,6 +94,19 @@ def changed_files(repo: Path, project_rel: str, base: str) -> Tuple[str, List[Tu
     return merge_base, changed
 
 
+def uncommitted(repo: Path, project_rel: str) -> List[str]:
+    """Paths of the project that differ from HEAD or are new. The gate reads the list of changes from the
+    commits and the contents from the disk, so its answer is only true when the two agree (A2C-072)."""
+    out = _git(repo, 'status', '--porcelain', '--no-renames', '--untracked-files=all', '-z', '--', project_rel or '.')
+    paths = []
+    for entry in out.split('\0'):
+        status, path = entry[:2], entry[3:]
+        built = C.BUILD_OUTPUT & set(Path(path).parts) or '.egg-info/' in path
+        if path and not (status == '??' and built):              # build output is no part of the change
+            paths.append(path)
+    return paths
+
+
 def _baseline_conformance(repo: Path, project_rel: str, merge_base: str) -> List[str]:
     with tempfile.TemporaryDirectory(prefix='aidlc-verify-') as tmp:
         tree = Path(tmp) / 'base'
@@ -103,12 +119,18 @@ def _baseline_conformance(repo: Path, project_rel: str, merge_base: str) -> List
 
 
 def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration: bool = False,
-         test_command: Optional[str] = None) -> Dict[str, Any]:
+         test_command: Optional[str] = None, report_file: Optional[Path] = None) -> Dict[str, Any]:
     project = Path(project).resolve()
     if not project.is_dir():
         raise VerifyError(f'{project}: no such project folder')
     repo = Path(_git(project, 'rev-parse', '--show-toplevel').strip())
     project_rel = project.relative_to(repo).as_posix() if project != repo else ''
+    own = Path(report_file).resolve() if report_file else None       # the report of an earlier run
+    pending = [p for p in uncommitted(repo, project_rel) if repo / p != own]
+    if pending:
+        raise VerifyError(f'{len(pending)} changed file(s) are not committed: {", ".join(pending[:10])}'
+                          f'{", ..." if len(pending) > 10 else ""}. The gate checks commits: commit your work (or '
+                          'remove or ignore these files), then run it again')
     merge_base, changed = changed_files(repo, project_rel, base)
     report: Dict[str, Any] = {'project': project_rel or '.', 'base': base, 'merge_base': merge_base[:12],
                               'changed': [f'{s} {p}' for s, p in changed],
@@ -160,7 +182,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         report = gate(Path(args.project), args.base, args.allow_infra, args.allow_regeneration,
-                      args.test_command or None)
+                      args.test_command or None, args.report or None)
     except VerifyError as error:
         print(json.dumps({'passed': False, 'error': str(error)}, indent=2))
         return 2

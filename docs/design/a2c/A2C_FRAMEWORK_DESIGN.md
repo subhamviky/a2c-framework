@@ -234,7 +234,7 @@ Every project of the Order-to-Cash programme patched its scaffold by hand: envir
 
 *Figure 6 — aidlc-build --upgrade, per generated file*
 
-Every build writes `<project>/.a2c/manifest.json`: the A2C version, the request and the SHA-256 of every generated file (paths relative to the repository root, so root workflows count). `aidlc-build --upgrade <project>` regenerates the request with the installed version into a temporary folder and decides per file: untouched (current hash = manifest) → replaced; new → added; changed by you → a hunk in `a2c-upgrade.patch`, applied with `git apply --reject`; unchanged by the generator → yours stays, without a patch. Files outside the manifest are never touched and nothing is deleted. Since v1.10.1 two kinds of new file are reported, not written: a source file the new version generates under another path (`moved`: the same file name as one no longer generated, so your copy stays where it is), and a new file that imports or loads by path a generated file you deleted, or a moved file (`needs_missing_file`). Both were found in the finance rollout (a Java agent moved from `service/` to `agents/` beside the completed one, and a test for a deleted `generated/nfr.py`). A project scaffolded before v1.2 has no manifest: `--baseline <dir>` is the same request rebuilt with the project's original A2C version, which reproduces the original scaffold byte for byte (verified on reconciliation and settlement, both scaffolded with v1.1.0).
+Every build writes `<project>/.a2c/manifest.json`: the A2C version, the request and the SHA-256 of every generated file (paths relative to the repository root, so root workflows count). `aidlc-build --upgrade <project>` regenerates the request with the installed version into a temporary folder and decides per file: untouched (current hash = manifest) → replaced; new → added; changed by you → a hunk in `a2c-upgrade.patch`, applied with `git apply --reject`, and pending (named again by every upgrade, in the manifest under `pending`) until the content of the file changes; unchanged by the generator → yours stays, without a patch. Files outside the manifest are never touched and nothing is deleted. Since v1.10.1 two kinds of new file are reported, not written: a source file the new version generates under another path (`moved`: the same file name as one no longer generated, so your copy stays where it is), and a new file that imports or loads by path a generated file you deleted, or a moved file (`needs_missing_file`). Both were found in the finance rollout (a Java agent moved from `service/` to `agents/` beside the completed one, and a test for a deleted `generated/nfr.py`). A project scaffolded before v1.2 has no manifest: `--baseline <dir>` is the same request rebuilt with the project's original A2C version, which reproduces the original scaffold byte for byte (verified on reconciliation and settlement, both scaffolded with v1.1.0).
 
 ### 5.8 Evaluation sets and the release gate (v1.2.1)
 
@@ -296,29 +296,33 @@ Hub design note AD-01. Before v1.5, AI-DLC only created: nothing changed code th
 | Java: a module-level region, or an overloaded member by name | No: Java has no module-level code; overloads are changed by replacing members one at a time |
 | `.a2c/`, `.env*`, `.git/` | Never |
 | `pyproject.toml`, `pom.xml`, lock files, `CHANGELOG.md` | No: versions and the changelog are the tool's, dependencies are declarations |
-| Terraform, `.github/`, Dockerfiles, compose files | Only with `--allow-infra` |
+| Terraform, CI files (GitHub, GitLab, Jenkins, Azure Pipelines, CodeBuild, Cloud Build and others), Dockerfiles, compose files | Only with `--allow-infra` |
+| A name that exists already and is not the region of the edit | No: it needs a target of its own. New helpers, imports and constants are allowed; in Java also an overload with other parameter types |
+| A file that is neither Python nor Java | Only replaced as a whole, with the region `<file>`; `add` is refused |
+| A path through a link | No: the file is named by its real path |
 
 **Table 9 — Verification of a change**
 
 | Check | Passes when |
 |---|---|
 | Before the change | The working tree is clean and the project's tests already pass on the base commit |
-| Compile | Every changed Python file compiles; a Java project compiles with Maven (with the tests, or `test-compile` with `--no-tests`) |
+| Compile | Every changed Python file compiles; a Java project compiles with Maven (with the tests, or `test-compile` with `--no-tests` or an own test command). Without Maven a Java run is refused before the model is asked, and `aidlc-verify` fails |
 | Conformance | `e2a.conformance` reports no error that the base commit did not have; in Java, no class defines a method e2a-java declares `final` |
 | Secret scan | E2A's release-gate patterns find nothing in the changed files |
 | Critic | `GeneratorCriticAgent.concurrency_findings` finds nothing in the changed Python files; in Java, no direct provider SDK import and no own semaphore or rate limiter |
 | Tests | The project's tests pass (`pytest` with `src/` on the path; `mvn -B -q verify` for Maven; or `--test-command`) |
-| Failure after the last attempt | Files restored, branch removed, `aidlc-change.patch` and `aidlc-change-report.json` left for the developer; nothing committed |
+| Nothing else changed | No changed file is left out of the commit, except build output and what the project's tests wrote on the base commit too |
+| Failure after the last attempt, or an interruption | Files restored byte for byte, branch removed, `aidlc-change.patch` and `aidlc-change-report.json` left for the developer; nothing committed |
 
 **Table 10 — What every run records**
 
 | Record | Content |
 |---|---|
-| `.a2c/changes/<change-id>.json` | Developer and how they were identified; base commit; prompt with secrets redacted (or only its hash, with `prompt_storage: hash`); plan; A2C version and model; each file's hash before and after; the checks and attempts; the run URL |
+| `.a2c/changes/<change-id>.json` | Developer and how they were identified; base commit; prompt with secrets redacted (or only its hash, with `prompt_storage: hash`); plan and test output, redacted in the same way; A2C version and model; each file's hash before and after; the checks and attempts; the run URL |
 | Version | The next release's version, from the kind of change: breaking → major (minor before 1.0), feature → minor, fix, refactor or upgrade → patch, counted from the last release (newest semantic-version tag, else the newest release in `CHANGELOG.md`). A project never released keeps its version. Tags stay manual |
 | `CHANGELOG.md` | A Keep a Changelog entry under *Unreleased* (Added, Fixed or Changed). No AI marker in any changelog line |
 | `.a2c/manifest.json` `origins` | Each file's origin, `generated` or `changed`, and its change id. `--upgrade` never replaces a `changed` file: it gets a patch, as a hand-edited file does |
-| Audit event | One JSON line per run on the `a2c.audit` logger and stderr (`AIDLC-AUDIT`): `actor`, `actor_is_agent`, `initiated_by`, `initiated_via`, `change_id`, `kind`, `model`, `outcome` (committed, refused, declined, failed verification), `files_changed`, `run_url` |
+| Audit event | One JSON line per run on the `a2c.audit` logger and stderr (`AIDLC-AUDIT`): `actor`, `actor_is_agent`, `initiated_by`, `initiated_via`, `change_id`, `kind`, `model`, `outcome` (committed, not committed, refused, declined, failed verification, stopped), `files_changed`, `run_url` |
 
 The model is bound through E2A: `--llm profile:<name>` takes any provider profile (`e2a.bindings_from_profile`), and `replay:<file>` plays recorded answers, which is how the tests run offline and how a reviewed session can be re-run. `--record` saves a live session's answers; the `aidlc-change.yml` workflow keeps them as an artifact, and takes `llm: replay:<file>` for a landscape with no model account (v1.5.2), or Google Cloud federation inputs for the `google_vertex` profile. **Java (v1.5.1).** On a Maven project built on e2a-java, `a2c_change_java` reads the sources structurally (comments and literals masked, brace matching): a region is `Type.method` or `Type`, and a member's region starts at its Javadoc or annotations. What e2a-java owns is its `final` methods, read with `javap` from the e2a-java jars the `pom.xml` names (`run()` on `BaseAgent`, `execute()` on `BaseWorkflow`); without them A2C's older rule applies, and the compiler enforces `final` in any case. Maven compiles and tests every attempt, so a compile error goes back to the model like a failing test. A version with a suffix keeps it: `0.1.0-SNAPSHOT` becomes `0.2.0-SNAPSHOT` for a feature after release `0.1.0`.
 
@@ -338,12 +342,14 @@ The model is bound through E2A: `--llm profile:<name>` takes any provider profil
 
 | Check | Fails when |
 |---|---|
-| Paths | `.a2c/` or `.env.example` changed without the regeneration allowance; a declaration (`pyproject.toml`, `pom.xml`, lock or requirements file) changed without it; Terraform, CI, Dockerfile or compose changed without the infrastructure allowance; any other `.env*` file changed; a changed file that is not a readable file (v1.15.0; file names are read unquoted, so an umlaut or a quote hides nothing) |
-| Compile | A changed Python file does not compile |
+| Paths | `.a2c/` or `.env.example` changed without the regeneration allowance; a declaration (`pyproject.toml`, `pom.xml`, `setup.py`, lock, requirements file and others, `a2c_change.DEPENDENCIES`) changed without it; Terraform, a CI file of any provider, Dockerfile or compose (`a2c_change.INFRA`) changed without the infrastructure allowance; any other `.env*` file changed; a changed file that is not a readable file (v1.15.0; file names are read unquoted, so an umlaut or a quote hides nothing) |
+| Compile | A changed Python file does not compile; in a Maven project, a changed Java file does not compile or Maven is missing |
 | Conformance | `e2a.conformance` reports a finding the merge base did not have. Findings are compared without line numbers, so code that only moved is not new |
 | Secret scan | E2A's secret patterns match a changed file |
 | Critic | The A2C critic's rules match a changed Python file: a provider SDK import or direct call, an own semaphore or rate limiter, an agent-level `_validate_state` |
 | Tests | Only with `--test-command`; otherwise reported as not run, because the project's own CI runs them |
+
+The gate checks commits: with changes in the project that are not committed, it stops with a message (exit status 2).
 
 **Allowances are a maintainer's decision.** Every A2C run writes `.a2c/` records: an upgrade rewrites the manifest, and `aidlc-change` adds `.a2c/changes/<id>.json`. A pull request an A2C run made therefore needs the regeneration allowance. In CI, both allowances come from labels that only maintainers may apply (`aidlc:regeneration`, `aidlc:allow-infra`). The gate cannot tell a genuine record from a hand-written one; the label is the maintainer's statement that it is genuine.
 
@@ -404,7 +410,7 @@ The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are descri
 | `port`, `package_name` | int, str | P0 | The service port (one value for Dockerfile and Terraform) and the Python package (Lambda handler). |
 | `settings` | List[dict] | Developer (`a2c_sdlc.settings`) | Normalised app settings for `IaCAgent` (Section 5.6). |
 | `generated_iac`, `generated_cicd` | str | `IaCAgent`, `CICDAgent` | Terraform, workflow YAML. |
-| `critic_report` | dict | `CodeCriticAgent` | `{score, model_score, pattern_check, missing, passed, regenerations}`. |
+| `critic_report` | dict | `CodeCriticAgent` | `{score, model_score, pattern_check, missing, passed, not_checked, broken, regenerations}`. `not_checked`: requirements without a pattern; `broken`: Python texts that do not compile. |
 | `artifacts` | dict | Chain | Relative path → SHA-256 of what was written. |
 | `agent_scores` | dict | Agents | Per-agent evaluation score. |
 | `status` | str | Chain | `GENERATED`, `AGENT_FAILED`, `CRITIC_THRESHOLD_NOT_MET`, `QUALITY_THRESHOLD_NOT_MET` and `SECRET_IN_ARTIFACT` (v1.15.0), `ARTIFACT_CONFLICT`; on duplicates `REPLAYED`, `IN_PROGRESS`, `CONFLICT`, `RECOVERY_REQUIRED`, `FAILED_FINAL` (from `BaseWorkflow`). |
@@ -422,7 +428,7 @@ The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are descri
 | HealthCheck | `/health`, `healthcheck`, `actuator` |
 | GracefulShutdown | `sigterm`, `signal.`, `graceful`, `shutdown` |
 
-`nfr_pattern_report(code, nfrs)` returns `{score, passed, missing, method}`, where the score is the share of requested NFRs that have a known pattern and appear in the code. Team NFRs without a pattern do not count against the score.
+`nfr_pattern_report(code, nfrs, language=None)` returns `{score, passed, missing, method, not_checked}`, where the score is the share of requested NFRs that have a known pattern and appear in the code. Team NFRs without a pattern do not count against the score; `not_checked` names them, and so does `nfrs_not_checked` in the output of `aidlc-build`. With `language='python'`, code that does not compile scores 0.0.
 
 Since v1.6.0 (`method: ast`), Python code is read from its syntax tree: imported modules, names, dotted attributes (`logging.getLogger`, `signal.SIGTERM`), calls (`claim(`), function, class, parameter and keyword names, and string constants that are paths (`/health`). Docstrings, comments and other strings, such as log messages, are not code and do not count, so a module that only *mentions* retries in a log line no longer passes. Code that does not parse as Python, such as Java, keeps the pattern check with comments removed (`method: pattern`).
 
@@ -440,7 +446,7 @@ Since v1.6.0 (`method: ast`), Python code is read from its syntax tree: imported
 | `a2c_max_latency` (`A2C_MAX_LATENCY`) | 30 s | Per-agent latency SLO |
 | `a2c_max_tokens` (`A2C_MAX_TOKENS`) | 32 000 | Per-agent token budget |
 | `a2c_max_regenerations` (`A2C_MAX_REGENERATIONS`) | 2 | Repeats of a step whose result did not pass its check |
-| `a2c_sequence` (`A2C_SEQUENCE`) | `nfr_first` | Agent order |
+| `a2c_sequence` (`A2C_SEQUENCE`) | `nfr_first` | Agent order: `nfr_first` or `topology`; anything else is refused |
 | `a2c_write_artifacts` (`A2C_WRITE_ARTIFACTS`) | true | Write into `project_root` |
 | `critic_model_id` (`CRITIC_MODEL_ID`) | — | Model for `CodeCriticAgent` (passed as that run's `model_id`) |
 | `a2c_artifact_paths` | see Section 8.6 | Override artifact locations |
@@ -490,7 +496,7 @@ The A2C keys are registered in the E2A configuration registry at import time and
 |---|---|---|---|
 | `_apply_policy` | hook | `(state, config, **kw)` | `approved_agents` check. The cheaper model is selected by the chain (`model_id=critic_model_id`). |
 | `_build_messages` | hook | `(state, config, **kw) → list` | Senior-architect rubric over the observability and NFR modules; JSON `{score, missing, passed}`. |
-| `_evaluate_output` | hook | `(response, state, config, **kw) → float` | Parse the model score (parse error → 0); run `nfr_pattern_report` on the same code; score = minimum; store `critic_report`. |
+| `_evaluate_output` | hook | `(response, state, config, **kw) → float` | Parse the model score (parse error, or a value outside 0 to 1 → 0); run `nfr_pattern_report` on the same code; score = minimum; store `critic_report`. |
 | `_fallback`, `_handle_error` | hook | — | Degraded response; append to `errors`. |
 
 ### 8.3 Specialist agents
@@ -576,8 +582,8 @@ Runtime-configuration policy (`approved_clouds`) stays in `_apply_policy`, becau
 | Module | Contract |
 |---|---|
 | `a2c_provenance` | `resolve_developer(git, author, env) → Developer` (refuses with `ProvenanceError`); `start_run(project_dir, kind, change_parts, branch, author, env, reuse_branch) → Run` checks developer, repository, clean tree and branch before anything is written; `finish_run(run, subject, body, model, files, ...)` bumps the version, adds the changelog entry, marks origins, writes the change record, commits with `commit_message(...)` and emits the audit event; `abandon_run(run, model, outcome, reason)` returns to the starting branch, removes the run's branch and emits the event |
-| `a2c_change` | `CodeIndex(project)` (regions, owned methods, `candidates(prompt)`); `make_plan`, `check_plan`; `Edit` and `check_edit(edit, plan, index, allow_infra)`; `apply_edits` returns the originals so `restore` can undo; `verify(project, changed, baseline_conformance, test_cmd)`; `change(args)` runs the steps; `main()` is the `aidlc-change` command |
-| `a2c_change_java` | `mask`, `parse(text) → [JavaType]` with members and line ranges; `locate(text, region)`; `java_defined_names(code)`; `e2a_java_owned(project) → {class: final methods}` through `javap`; `JAVA_CRITIC`. `a2c_change.JavaIndex` and `index_for(project)` choose the index by language |
+| `a2c_change` | `CodeIndex(project)` (regions, owned methods, `candidates(prompt)`); `make_plan`, `check_plan`; `Edit` and `check_edit(edit, plan, index, allow_infra)`; `apply_edits(project, edits, originals)` keeps the bytes of each file in `originals`, which the caller owns, so `restore` can undo a half attempt too; `verify(project, changed, baseline_conformance, test_cmd)`; `change(args)` runs the steps; `main()` is the `aidlc-change` command |
+| `a2c_change_java` | `mask`, `parse(text) → [JavaType]` with members and line ranges; `locate(text, region)`; `java_defined_names(code)`; `fragment(code, owner)` reads an edit, `insert` adds a member, `outline(text)` compares a file before and after; `e2a_java_owned(project) → {class: final methods}` through `javap`; `JAVA_CRITIC`. `a2c_change.JavaIndex` and `index_for(project)` choose the index by language |
 | `a2c_signed_push` | `recreate(repo, owner_repo, branch, base, http) → [sha]`: creates the branch at the base, then one signed `createCommitOnBranch` per local commit, the developer as `Co-authored-by`; `python -m a2c_signed_push --branch <b> --base <sha>` in the workflows with `signed: true` |
 | `a2c_cli` | `--commit`, `--author`, `--signoff` for a build and for `--upgrade` |
 | `a2c_upgrade` | Keeps `origins` across upgrades; a file whose origin is `changed` is never replaced |

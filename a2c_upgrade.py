@@ -12,6 +12,11 @@ root workflows of a monorepo are included). `aidlc-build --upgrade <project>` th
      from your file to the new generated one) for you to review and apply;
   5. never touches a file that is not in the manifest, and never deletes one.
 
+A file from step 4 stays pending until you change it (A2C-070): the manifest keeps its hash, and every
+later upgrade names it again under `yours` and `still_pending` and writes its patch again. Once its content is
+different from what the upgrade saw, the patch counts as handled, and the report says so in `notes`.
+An upgrade that stops half way puts back every file it wrote.
+
 v1.10.1: step 3 skips two kinds of new file, and reports them instead:
   - moved: a source file the new version generates under another path (the same file name
     as one the old version generated and the new one no longer does). Your file stays where
@@ -166,12 +171,14 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
     old = manifest['files'] if manifest else generated_files(Path(baseline), project)
     dispositions = (manifest or {}).get('dispositions', {})   # v1.7: kept across upgrades
     origins = (manifest or {}).get('origins', {})      # v1.5 (AD-01): files aidlc-change changed are yours
+    waiting = (manifest or {}).get('pending', {})      # A2C-070: {file: its hash when its patch was written}
 
     report = {'from': (manifest or {}).get('version', 'baseline'), 'to': a2c_version(), 'replaced': [],
               'added': [], 'unchanged': [], 'yours': [], 'kept_deleted': [], 'no_longer_generated': [],
-              'moved': [], 'needs_missing_file': []}
+              'moved': [], 'needs_missing_file': [], 'still_pending': [], 'notes': []}
     patches: List[str] = []
-    with tempfile.TemporaryDirectory() as tmp:
+    pending: Dict[str, str] = {}
+    with tempfile.TemporaryDirectory() as tmp, _PutBack() as files:
         result = build(clean_request(request), Path(tmp))
         if not result.get('success'):
             raise UpgradeError(f"regeneration failed: {result.get('errors')}")
@@ -198,6 +205,7 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
                     changed = True
         for rel, old_rel in moves.items():
             report['moved'].append({'to': rel, 'from': old_rel, 'yours_kept': (repo / old_rel).exists()})
+        handled: List[str] = []
         for rel, new_hash in new.items():
             if rel in held:
                 continue
@@ -205,22 +213,27 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
             old_hash = old.get(rel)
             if not current.exists():
                 if old_hash is None:
-                    current.parent.mkdir(parents=True, exist_ok=True)
-                    current.write_bytes(fresh.read_bytes())
+                    files.write(current, fresh.read_bytes())
                     report['added'].append(rel)
                 else:
                     report['kept_deleted'].append(rel)          # you deleted it: it stays deleted
                 continue
+            current_hash = sha(current)
+            still = waiting.get(rel) == current_hash and not same_content(current, new_hash)     # its patch was not applied
+            if rel in waiting and waiting[rel] != current_hash:
+                handled.append(rel)
             if same_content(current, new_hash):                  # line endings alone are no change (A2C-019)
                 report['unchanged'].append(rel)
-            elif old_hash == new_hash:
+            elif old_hash == new_hash and not still:
                 report['unchanged'].append(rel)                  # the generator's output did not change: yours stays
-            elif (old_hash is not None and same_content(current, old_hash)
+            elif (old_hash is not None and same_content(current, old_hash) and not still
                   and origins.get(rel, {}).get('origin') != 'changed'):
-                current.write_bytes(fresh.read_bytes())          # untouched by you: replaced
+                files.write(current, fresh.read_bytes())         # untouched by you: replaced
                 report['replaced'].append(rel)
             else:                                                # changed by you: a patch to review
                 before = Path(baseline) / rel if baseline and (Path(baseline) / rel).is_file() else current
+                if still and sha(before) == new_hash:
+                    before = current                             # the patch still waits, with this baseline too
                 if before != current and sha(before) == new_hash:
                     report['unchanged'].append(rel)              # the generator did not change it
                     continue
@@ -232,16 +245,60 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
                 patches.append(f'A2C {report["to"]} upgrade of {rel}, {label}\n' + ''.join(
                     difflib.unified_diff(_text(before), _text(fresh), f'a/{rel}', f'b/{rel}')))
                 report['yours'].append(rel)
+                pending[rel] = current_hash
+                if still:
+                    report['still_pending'].append(rel)
         report['no_longer_generated'] = sorted(set(old) - set(new))
         patch = repo / 'a2c-upgrade.patch'
         if patches:
-            patch.write_text('\n'.join(patches), encoding='utf-8')
+            files.write(patch, '\n'.join(patches).encode('utf-8'))
             report['patch'] = str(patch)
         elif patch.exists():
+            files.keep(patch)
             patch.unlink()
-        write_manifest_from(project_dir, request, new, origins, dispositions)
+        if report['still_pending']:
+            report['notes'].append('not applied since an earlier upgrade, so the patch was written again: '
+                                   + ', '.join(report['still_pending']))
+        if handled:
+            report['notes'].append('counted as handled, because you changed the file after its patch was written: '
+                                   + ', '.join(handled))
+        files.keep(manifest_path)
+        files.keep(project_dir / SCAFFOLD_MARKER)
+        write_manifest_from(project_dir, request, new, origins, dispositions, pending)
         _update_marker(project_dir / SCAFFOLD_MARKER, Path(tmp) / project / SCAFFOLD_MARKER)
     return report
+
+
+class _PutBack:
+    """The files an upgrade writes. When it stops with an error, each one is put back as it was."""
+
+    def __init__(self) -> None:
+        self.before: Dict[Path, Optional[bytes]] = {}
+        self.folders: List[Path] = []
+
+    def keep(self, path: Path) -> None:
+        self.before.setdefault(path, path.read_bytes() if path.is_file() else None)
+
+    def write(self, path: Path, data: bytes) -> None:
+        self.keep(path)
+        self.folders += reversed([p for p in path.parents if not p.exists()])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def __enter__(self) -> '_PutBack':
+        return self
+
+    def __exit__(self, kind, error, trace) -> None:
+        if kind is None:
+            return
+        for path, data in self.before.items():
+            if data is not None:
+                path.write_bytes(data)
+            elif path.is_file():
+                path.unlink()
+        for folder in reversed(self.folders):
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
 
 
 def _update_marker(current: Path, fresh: Path) -> None:
@@ -256,7 +313,8 @@ def _update_marker(current: Path, fresh: Path) -> None:
 
 def write_manifest_from(project_dir: Path, request: Dict[str, Any], files: Dict[str, str],
                         origins: Optional[Dict[str, Any]] = None,
-                        dispositions: Optional[Dict[str, Any]] = None) -> None:
+                        dispositions: Optional[Dict[str, Any]] = None,
+                        pending: Optional[Dict[str, str]] = None) -> None:
     path = Path(project_dir) / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {'generator': 'a2c-framework', 'version': a2c_version(), 'request': clean_request(request), 'files': files}
@@ -264,4 +322,6 @@ def write_manifest_from(project_dir: Path, request: Dict[str, Any], files: Dict[
         data['origins'] = origins                   # v1.5 (AD-01): kept across upgrades
     if dispositions:
         data['dispositions'] = dispositions         # v1.7: completed / corrected, kept across upgrades
+    if pending:
+        data['pending'] = pending                   # A2C-070: files whose patch waits, with their hash
     path.write_text(dump_manifest(data), encoding='utf-8')

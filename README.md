@@ -454,12 +454,12 @@ aidlc-change --project orders --prompt "Refuse orders above the customer's credi
   developer passes `--signoff`: the tool never signs off on anyone's behalf.
 - **`aidlc-change`** plans the change, shows the plan, edits only what a developer could edit by hand
   (never a method E2A owns, never `.a2c/`, versions or dependencies; Terraform, CI and Dockerfiles
-  only with `--allow-infra`), then verifies: compile, E2A conformance, secret scan, the critic's
+  only with `--allow-infra`; never a member outside the plan), then verifies: compile, E2A conformance, secret scan, the critic's
   concurrency checks and the project's tests, with up to three attempts. If it still fails, nothing
   is committed: the last attempt is left in `aidlc-change.patch`.
 - **As a developer would by hand**: the version moves for the next release (semantic versioning),
   `CHANGELOG.md` gets an entry under *Unreleased*, tags stay manual. `.a2c/changes/<id>.json`
-  records the prompt (secrets redacted), the plan, the model, file hashes and the checks; one audit
+  records the prompt and the plan (secrets redacted), the model, file hashes and the checks; one audit
   event per run goes to the `a2c.audit` logger.
 - **Workflows**: `aidlc-scaffold.yml` and `aidlc-change.yml` commit as the developer (the bot is the
   committer) and keep the run's log and the model's answers. `signed: true`, for repositories that
@@ -472,10 +472,10 @@ aidlc-change --project orders --prompt "Refuse orders above the customer's credi
 A team can use a managed coding agent (Claude Code, OpenAI Codex, the GitHub Copilot coding agent, Gemini CLI) on a service A2C generated. Two pieces keep that agent inside the same rules as `aidlc-change`:
 
 - **Standing context (backlog B-4).** `aidlc-build` writes `AGENTS.md` (read by Codex and the Copilot coding agent), `CLAUDE.md` (Claude Code; it imports `AGENTS.md`) and `.github/instructions/<project>.instructions.md` (Copilot, scoped to the service) from the request. They state the rules below and the command that checks them. They are recorded in the manifest, so `--upgrade` keeps them current. A repository-level `AGENTS.md` written by people is never touched.
-- **The gate: `aidlc-verify`.** It checks a pull request whoever wrote it: `.a2c/` records and declarations change only in a regeneration, infrastructure only with a maintainer's allowance, `.env` files never; changed Python compiles; `e2a.conformance` finds nothing the base did not have (framework-owned methods); E2A's secret scan; the A2C critic (no provider SDK, own semaphore or rate limiter). It is `a2c_change.verify()`, the check `aidlc-change` already runs on its own model's edits.
+- **The gate: `aidlc-verify`.** It checks a pull request whoever wrote it: `.a2c/` records and declarations change only in a regeneration, infrastructure only with a maintainer's allowance, `.env` files never; changed Python compiles, and changed Java with Maven; `e2a.conformance` finds nothing the base did not have (framework-owned methods); E2A's secret scan; the A2C critic (no provider SDK, own semaphore or rate limiter). It is `a2c_change.verify()`, the check `aidlc-change` already runs on its own model's edits.
 
 ```bash
-aidlc-verify --project reconciliation-service --base origin/main      # exit 0 passed, 1 failed, 2 usage
+aidlc-verify --project reconciliation-service --base origin/main      # exit 0 passed, 1 failed, 2 usage or not committed
 ```
 
 In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make the job a required check. The two allowances come from labels that only maintainers may apply. A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.

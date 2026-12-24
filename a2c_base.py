@@ -180,10 +180,27 @@ def python_code_terms(code: str) -> Optional[str]:
     return '\n'.join(terms).lower()
 
 
-def nfr_pattern_report(code: str, nfrs: List[str]) -> Dict[str, Any]:
+def python_syntax_error(code: str) -> Optional[str]:
+    """Why Python code does not compile, or None. The code is compiled, never run."""
+    try:
+        compile(code or '', '<generated>', 'exec', dont_inherit=True)
+    except SyntaxError as error:
+        return f'Python syntax error: {error.msg}, line {error.lineno}'
+    except ValueError as error:                      # a null byte, in older Python versions
+        return f'Python syntax error: {error}'
+    return None
+
+
+def nfr_pattern_report(code: str, nfrs: List[str], language: Optional[str] = None) -> Dict[str, Any]:
     """Deterministic check: which requested NFRs appear as code. Python is read from its syntax
     tree (v1.6.0), so an NFR named only in a comment, docstring or log message does not count;
-    other languages use the patterns with comments removed."""
+    other languages use the patterns with comments removed. With language 'python', code that does
+    not compile scores 0.0 (A2C-045). An NFR that has no pattern is not part of the score and is
+    named in `not_checked` (A2C-038)."""
+    not_checked = [n for n in nfrs if n not in NFR_PATTERNS]
+    broken = python_syntax_error(code) if str(language or '').lower() == 'python' else None
+    if broken:
+        return {'score': 0.0, 'passed': [], 'missing': [broken], 'method': 'ast', 'not_checked': not_checked}
     terms = python_code_terms(code)
     method = 'ast' if terms is not None else 'pattern'
     body = terms if terms is not None else strip_comments(code).lower()
@@ -191,7 +208,8 @@ def nfr_pattern_report(code: str, nfrs: List[str]) -> Dict[str, Any]:
     found = [n for n in known if re.search(NFR_PATTERNS[n], body, re.I)]
     missing = [n for n in known if n not in found]
     score = (len(found) / len(known)) if known else 1.0
-    return {'score': round(score, 4), 'passed': found, 'missing': missing, 'method': method}
+    return {'score': round(score, 4), 'passed': found, 'missing': missing, 'method': method,
+            'not_checked': not_checked}
 
 
 def _text(response) -> str:
@@ -287,7 +305,8 @@ class SDLCAssistantAgent(BaseAgent):
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
         state[self.artifact_field] = text
-        report = nfr_pattern_report(text, state.get('mandatory_nfrs', MANDATORY_NFRS))
+        report = nfr_pattern_report(text, state.get('mandatory_nfrs', MANDATORY_NFRS),
+                                    state.get('language', 'python'))
         state['nfr_check_detail'] = report
         state.setdefault('agent_scores', {})[self.agent_name] = report['score']
         return report['score']
@@ -354,7 +373,8 @@ class CodeGenAgent(SDLCAssistantAgent):
         field, nfrs, _ = self._mode(state)
         text = _strip_fences(_text(response))
         state[field] = text
-        report = nfr_pattern_report(text, nfrs or state.get('mandatory_nfrs', MANDATORY_NFRS))
+        report = nfr_pattern_report(text, nfrs or state.get('mandatory_nfrs', MANDATORY_NFRS),
+                                    state.get('language', 'python'))
         state['nfr_check_detail'] = report
         state.setdefault('agent_scores', {})[f'{self.agent_name}:{state.get("codegen_mode") or "business"}'] = report['score']
         return report['score']
@@ -408,7 +428,9 @@ class CodeCriticAgent(BaseAgent):
     """Quality gate for generated code. The model reviews the code against
     the mandatory NFRs; the deterministic pattern check runs on the same code
     with comments removed. The reported score is the lower of the two, so a
-    lenient review cannot pass code whose NFRs exist only in comments.
+    lenient review cannot pass code whose NFRs exist only in comments. A review
+    without a score from 0 to 1 counts as 0.0, and so does Python code that does
+    not compile. NFRs without a pattern are reported as not checked.
     Validation: _validate_code_critic_agent on the validation service."""
     agent_name = 'CodeCriticAgent'
 
@@ -423,19 +445,31 @@ class CodeCriticAgent(BaseAgent):
                  f'Required NFRs: {", ".join(state.get("mandatory_nfrs", []))}\n\nCode:\n{code}'}]
 
     def _evaluate_output(self, response, state, ctx) -> float:
+        gaps = []
         try:
             review = json.loads(_strip_fences(_text(response)) or '{}')
-            model_score = float(review.get('score', 0.0))
-        except (json.JSONDecodeError, ValueError, TypeError):
-            review, model_score = {'parse_error': True}, 0.0
-        code = '\n'.join(state.get(k, '') for k in
-                         ('generated_observability', 'generated_nfr_module', 'generated_code'))
-        pattern = nfr_pattern_report(code, state.get('mandatory_nfrs', MANDATORY_NFRS))
+            given = review.get('score', 0.0)
+            model_score = float(given)
+            if isinstance(given, bool) or not 0.0 <= model_score <= 1.0:      # 40 for 0.40, or NaN
+                gaps, model_score = [f'the model review gave the score {given!r}, not one from 0.0 to 1.0'], 0.0
+        except (AttributeError, ValueError, TypeError):
+            review, model_score, gaps = {}, 0.0, ['the model review was not readable']
+        named = review.get('missing')
+        gaps += [str(n) for n in named] if isinstance(named, list) else []
+        fields = ('generated_observability', 'generated_nfr_module', 'generated_code')
+        pattern = nfr_pattern_report('\n'.join(state.get(k, '') for k in fields),
+                                     state.get('mandatory_nfrs', MANDATORY_NFRS))
+        broken = {}
+        if str(state.get('language', 'python')).lower() == 'python':     # each text is a module of its own
+            broken = {k: why for k in fields if (why := python_syntax_error(state.get(k, '')))}
+        if broken:
+            pattern.update(score=0.0, passed=[], missing=[f'{k}: {why}' for k, why in broken.items()])
         score = round(min(model_score, pattern['score']), 4)
         state['critic_report'] = {'score': score, 'model_score': model_score,
                                   'pattern_check': pattern,
-                                  'missing': sorted(set(review.get('missing', [])) | set(pattern['missing'])),
-                                  'passed': pattern['passed']}
+                                  'missing': sorted(set(gaps) | set(pattern['missing'])),
+                                  'passed': pattern['passed'], 'not_checked': pattern['not_checked'],
+                                  'broken': list(broken)}
         return score
 
     def _fallback(self, state, ctx):
@@ -515,6 +549,18 @@ TOPOLOGY = [('RequirementsAgent', None), ('CodeGenAgent', 'nfr'), ('IaCAgent', N
             ('CICDAgent', None), ('CodeCriticAgent', None)]
 
 
+SEQUENCES = {'nfr_first': NFR_FIRST, 'topology': TOPOLOGY}
+
+
+def _sequence(name) -> list:
+    """The declared order. A misspelled name is refused, never read as the other order (A2C-046)."""
+    if name not in SEQUENCES:
+        error = ValueError(f"a2c_sequence {name!r} is not known: use 'nfr_first' or 'topology'")
+        error.retryable = True                   # a setting, not the request: the same request may run once it is right
+        raise error
+    return SEQUENCES[name]
+
+
 class SDLCAgentChain:
     """The workflow's node sequence, run as one unit by BaseWorkflow.execute()
     (it exposes run() with the agent signature). Order is NFR-first by default
@@ -558,7 +604,7 @@ class SDLCAgentChain:
         limits = dict(min_confidence=float(cfg['a2c_min_confidence']),
                       max_latency=float(cfg['a2c_max_latency']),
                       max_tokens=int(cfg['a2c_max_tokens']))
-        seq = [node for node in (NFR_FIRST if cfg['a2c_sequence'] == 'nfr_first' else TOPOLOGY)
+        seq = [node for node in _sequence(cfg['a2c_sequence'])
                if not (node[0] == 'IaCAgent' and _standalone(state))]
         root = state.get('project_root')
         versions = {}
@@ -606,7 +652,10 @@ class SDLCAgentChain:
                 and regen < int(cfg['a2c_max_regenerations']):
             regen += 1
             state['regeneration_feedback'] = state['critic_report'].get('missing', [])
-            for name, mode in (('CodeGenAgent', 'nfr'), ('CodeCriticAgent', None)):
+            again = [('CodeGenAgent', 'nfr')]
+            if 'generated_observability' in state['critic_report'].get('broken', []):   # does not compile (A2C-045)
+                again.insert(0, ('CodeGenAgent', 'observability'))
+            for name, mode in again + [('CodeCriticAgent', None)]:
                 state, failed = step(name, mode)
                 if failed:
                     return self._fail(state, failed_keys, base_key, 'AGENT_FAILED')
@@ -694,7 +743,7 @@ class SDLCWorkflow(BaseWorkflow):
         self.writer = writer
 
     def _build_workflow(self, config=None, **kwargs):
-        seq = NFR_FIRST if resolve_config('a2c_sequence', config, kwargs) == 'nfr_first' else TOPOLOGY
+        seq = _sequence(resolve_config('a2c_sequence', config, kwargs))
         return {'nodes': list(self.agents), 'sequence': seq}
 
     def _validate_workflow(self, workflow, config=None, **kwargs):
