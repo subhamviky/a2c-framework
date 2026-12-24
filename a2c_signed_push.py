@@ -73,12 +73,13 @@ def recreate(repo: Path, owner_repo: str, branch: str, base: str, http: Http) ->
     head, created = base, []
     for sha in commits:
         additions, deletions = [], []
-        for line in _git(repo, 'diff', '--no-renames', '--name-status', f'{sha}^', sha).splitlines():
-            status_code, path = line.split('\t', 1)
+        fields = _git(repo, 'diff', '--no-renames', '--name-status', '-z', f'{sha}^', sha).split('\0')
+        for status_code, path in zip(fields[::2], fields[1::2]):     # -z: names as they are, not quoted
             if status_code == 'D':
                 deletions.append({'path': path})
             else:
-                content = subprocess.run(['git', '-C', str(repo), 'show', f'{sha}:{path}'], capture_output=True).stdout
+                content = subprocess.run(['git', '-C', str(repo), 'show', f'{sha}:{path}'], capture_output=True,
+                                         check=True).stdout
                 additions.append({'path': path, 'contents': base64.b64encode(content).decode()})
         name, email = _git(repo, 'log', '-1', '--format=%an%x00%ae', sha).strip().split('\x00')
         headline = _git(repo, 'log', '-1', '--format=%s', sha).strip()

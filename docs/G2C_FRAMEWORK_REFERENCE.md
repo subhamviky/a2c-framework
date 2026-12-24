@@ -651,6 +651,19 @@ The chain itself (generate the abstract class first, run P0 when `request['scaff
 
 Each generator is exposed as a FastAPI POST endpoint under `/api/v1/g2c/`. The router is an E2A exposure layer — no business logic, only parameter binding and response mapping. Public methods are exposed as APIs and can be linked to a UI-based application or an agentic AI-based orchestration system.
 
+**Since v1.15.0 the server names the caller and the output folder.** Start the router with your sign-in function:
+
+```python
+def tenant_of_caller(request):                 # the FastAPI request
+    user = my_sign_in(request)                 # raise HTTPException(401) to refuse
+    return user.tenant
+
+app.include_router(router)
+configure_generator({'output_path': '/srv/generated', 'llm_service': llm}, authenticate=tenant_of_caller)
+```
+
+Files go to `/srv/generated/<tenant>/`. A request cannot set `output_path`, `config_path` or `abstract_class_path`, and cannot name another tenant. Until the router is configured, it answers 503. The endpoints in short, without these checks:
+
 ```python
 from fastapi import APIRouter, Depends
 

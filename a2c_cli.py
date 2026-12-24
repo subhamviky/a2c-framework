@@ -174,8 +174,15 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
     runtime = ctx.get('runtime') or harness.get('runtime', 'python')
     ctx.setdefault('runtime', runtime)
     harness.setdefault('runtime', runtime)
-    harness.setdefault('output_path', str(output))
-    ctx.setdefault('output_path', str(output))
+    # v1.15.0 (A2C-048): --output alone names the folder. The check for changed files and the manifest use it, so
+    # a request that writes somewhere else would overwrite changes that nobody looked for
+    for name, part in (('context', ctx), ('harness', harness), ('harness.scaffold', harness.get('scaffold') or {})):
+        own = part.get('output_path')
+        if own and Path(own).resolve() != Path(output).resolve():
+            raise ValueError(f'{name}.output_path is {own!r}, but --output is {str(output)!r}: remove output_path '
+                             'from the request and use --output')
+        if name != 'harness.scaffold' or own:
+            part['output_path'] = str(output)
     cloud = a2c.get('target_cloud') or ctx.get('platform', 'aws')
     ctx.setdefault('platform', cloud)
     harness.setdefault('platform', cloud)

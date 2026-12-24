@@ -234,7 +234,9 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 | `POST /api/v1/g2c/e2a/abstract`, `/a2c/abstract` | `GeneratorFactory.create(request, config).generate(request, config)` |
 | `POST /api/v1/g2c/e2a/inherited`, `/a2c/inherited` | `DeveloperPlatformWorkflow.generate(request, config)` |
 
-The type-specific endpoints set `generator_type`. Config is bound once with `configure_generator(config)` and injected with `Depends(get_generator_config)`; one workflow instance is kept so its artifact registry outlives single requests. Endpoints are synchronous, so FastAPI runs each long generation in its threadpool. `ValueError` and `PermissionError` map to HTTP 400.
+The type-specific endpoints set `generator_type`. Config is bound once with `configure_generator(config, authenticate)` and injected with `Depends(get_generator_config)`; one workflow instance is kept so its artifact registry outlives single requests. Endpoints are synchronous, so FastAPI runs each long generation in its threadpool. `ValueError` maps to HTTP 400, `PermissionError` to 403 (v1.15.0).
+
+**The server decides who writes where (v1.15.0).** `authenticate(request)` returns the caller's tenant or raises `HTTPException(401)`; the router does not start without it or without `config['output_path']`. Files go to `<output_path>/<tenant>/`. A request that names another tenant is refused with 403. A request that names an output folder or a file of the server (`output_path`, `config_path`, `source: "json"`, `abstract_class_path`), also inside `scaffold` or `abstract_class_config`, or a field that the request schema does not have, is refused with 400.
 
 ### 5.6 E2A v1.2 generation and several agents (v1.2)
 
@@ -638,7 +640,7 @@ GeneratorFactory.register('e2a_tool', E2AToolServiceGenerator)
 | Suite | What it shows |
 |---|---|
 | `smoke_test_generator_concurrency.py` (55 checks) | Generation through the gateway double; key format; claim `SUCCEEDED`; replay without a model call; conflict; tenant scoping; 8 concurrent duplicates → one generation; rejection → retryable then success; deadline before any call; critic regeneration and final failure; `UNKNOWN` after a write failure; stale owner cannot settle; tenant required with a gateway; CAS artifact ownership including 200 racing releases; workflow chain, replay and compensation; critic concurrency rules; the P0 concurrency checks. |
-| `smoke_test_g2c_contract.py` (35 checks; its requests pin `e2a_contract: "1.1"`, the abstract-class path) | Template mode writes critic-passing files for all four runtimes; a structurally bad model reply is regenerated twice then fails final with nothing written; inherited generation with P0 inline (manifest, class inside the scaffold, base in `common/`, `dev_request` handoff, fresh flag); second project shares the base (two references, one creator) and compensation keeps it; `a2c_inherited` chain; package source; Java placement; P0 failure typed; factory config/register/unknown; runtime and NFR policy; JSON source; deadline interop; router endpoints and HTTP 400. |
+| `smoke_test_g2c_contract.py` (55 checks; its requests pin `e2a_contract: "1.1"`, the abstract-class path) | Template mode writes critic-passing files for all four runtimes; a structurally bad model reply is regenerated twice then fails final with nothing written; inherited generation with P0 inline (manifest, class inside the scaffold, base in `common/`, `dev_request` handoff, fresh flag); second project shares the base (two references, one creator) and compensation keeps it; `a2c_inherited` chain; package source; Java placement; P0 failure typed; factory config/register/unknown; runtime and NFR policy; JSON source; deadline interop; router endpoints and HTTP 400. |
 | `smoke_test_aidlc_integration.py` (15 checks) | E2A's AI-DLC orchestrator calls `DeveloperPlatformWorkflow(config=...)` on the real module and reaches `E2A_VERIFIED`. |
 | `smoke_test_g2c_v12.py` (17 checks) | Refusals (kind, unknown agent, stage, schema on a deterministic agent); a three-agent request builds with the critic at 1.0; v1.2 hooks; deterministic agent without a model step, writes through `io_modify`; output schema validated; material tools; no application service; generated tests; strict conformance; one request through the generated workflow routes to the right agent; the E2A dependency; Java with `1.2` refused; a single-agent request defaults to v1.2. |
 | CI job `declarations` (gcp) | The three-agent example passes its own generated tests. |
@@ -690,4 +692,4 @@ The stubs recorded against the earlier baseline are replaced on this branch: pub
 | INV-10, INV-11, UC-11/12 (v1.2) | `_v12`, `_validate_request`, `_write_output`, `_template_output`; `g2c_v12.files`; critic v1.2 rule | `inherited_generator.py` L36, L43, L212, L239; `g2c_v12.py` L64, L348; `generator_critic_agent.py` L191 |
 | G-7, INV-07 | Registry and compensation | `developer_platform_workflow.py` L35, L50; `a2c_concurrency.py` L321, L344 |
 | Factory | `create`, `register` | `generator_factory.py` L20, L31 |
-| API | Router | `generator_api_router.py` L49–81 |
+| API | Router | `generator_api_router.py` |
