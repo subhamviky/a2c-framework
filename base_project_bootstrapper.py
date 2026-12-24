@@ -21,9 +21,10 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from a2c_concurrency import ClaimGuard, fingerprint_of, run_coro_sync, status_of
+from a2c_concurrency import ClaimGuard, ConfigurationError, fingerprint_of, run_coro_sync, status_of
 from a2c_evaluation import ci_step, example_redteam, example_set, gate_module, normalize_evaluation
-from a2c_contracts import Contract, java as contract_java, module_name, python as contract_python, python_test as contract_python_test
+from a2c_contracts import (Contract, check as check_contracts, java as contract_java, module_name, python as contract_python,
+                           python_test as contract_python_test)
 from a2c_settings import env_example, java_yaml, normalize as normalize_settings, python_module, python_test
 
 logging.basicConfig(level=logging.INFO)
@@ -34,8 +35,10 @@ PACKAGE_NAME = r'^[a-z][a-z0-9_]*$'
 
 # v1.13.0: which request built this folder, and whether that run finished (A2C-001, A2C-002)
 SCAFFOLD_MARKER = Path('.a2c') / 'scaffold.json'
+# v1.18.0 (A2C-006): how an order arrived. The same order through another door is the same order
+_ARRIVAL = ('source', 'config_path', 'prompt', 'resolved_from')
 # where a request came from, where it writes and for whom do not change the files it produces
-_NOT_CONTENT = ('source', 'config_path', 'prompt', 'resolved_from', 'output_path', 'tenant_id')
+_NOT_CONTENT = (*_ARRIVAL, 'output_path', 'tenant_id')
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
@@ -148,12 +151,18 @@ def _load_json_scaffold(config_path: str) -> dict:
     return dict(data.get('scaffold', data))
 
 
+# v1.18.0 (A2C-008): a model describes the project. Whose it is, where it is written, and what P0 writes itself, it does not
+_NOT_FROM_MODEL = {*_NOT_CONTENT, 'scaffold_key', 'scaffolded_files', 'scaffold_plan', 'errors'}
+_FROM_MODEL = {k: v for k, v in ScaffoldRequest.__annotations__.items() if k not in _NOT_FROM_MODEL}
+
+
 def _load_prompt_scaffold(prompt: str, config: dict) -> dict:
     """
     Parse a ScaffoldRequest from a natural-language prompt. The model call goes
     through the E2A inference service bound at config['llm_service'] (a
     BaseLLMAgentService); P0 holds no provider SDK or credentials. Override the
-    model for this step with config['model_id'].
+    model for this step with config['model_id']. The tenant and the output folder
+    come from the caller or the configuration: a model that fills them is refused.
     """
     config = config or {}
     service = config.get('llm_service')
@@ -164,12 +173,13 @@ def _load_prompt_scaffold(prompt: str, config: dict) -> dict:
     messages = [
         {'role': 'system', 'priority': 0, 'content':
             'Return ONLY one JSON object matching the ScaffoldRequest schema. No prose, '
-            'no code fences. Use only these keys: ' + ', '.join(ScaffoldRequest.__annotations__)},
+            'no code fences. Use only these keys: ' + ', '.join(_FROM_MODEL)},
         {'role': 'user', 'content': prompt},
     ]
     result = run_coro_sync(service.process_inference(
         messages, config=config, model_id=config.get('model_id'),
-        tenant_id=config.get('tenant_id', 'p0'), response_schema=ScaffoldRequest))
+        tenant_id=config.get('tenant_id', 'p0'),
+        response_schema=TypedDict('ScaffoldRequest', _FROM_MODEL, total=False)))
     if result.get('status') == 'FAILED':
         raise RuntimeError(f"Prompt resolution failed: {result.get('error')}")
     parsed = result.get('structured_output')
@@ -181,7 +191,11 @@ def _load_prompt_scaffold(prompt: str, config: dict) -> dict:
     parsed = parsed or {}
     if 'parse_error' in parsed:
         raise ValueError(f"Model did not return valid JSON: {parsed.get('raw')!r}")
-    unknown = set(parsed) - set(ScaffoldRequest.__annotations__)
+    owned = _NOT_FROM_MODEL & set(parsed)
+    if owned:
+        raise ValueError(f'The model filled fields that it may not set: {sorted(owned)}. Name them in the request or '
+                         'the configuration')
+    unknown = set(parsed) - set(_FROM_MODEL)
     if unknown:
         raise ValueError(f'Unknown ScaffoldRequest fields from model: {sorted(unknown)}')
     return dict(parsed)
@@ -206,6 +220,39 @@ def resolve_scaffold_request(request: dict, config: dict = None) -> dict:
     merged.pop('source', None)
     merged.update(source='inline', resolved_from=src)
     return merged
+
+
+def check_values(request: dict) -> None:
+    """v1.18.0 (A2C-007): refuse a value that no file can be written with, before the claim and the first file."""
+    if 'port' in request:
+        port = request['port']
+        try:
+            valid = not isinstance(port, (bool, float)) and 1 <= int(port) <= 65535
+        except (TypeError, ValueError):
+            valid = False
+        if not valid:
+            raise ValueError(f'port {port!r} is not allowed: it must be a whole number from 1 to 65535')
+    for field in ('runtime_version', 'group_id', 'artifact_id'):
+        if field in request and not isinstance(request[field], str):
+            raise ValueError(f'{field} {request[field]!r} is not allowed: it must be text')
+    for field in ('dependencies', 'dev_dependencies', 'authors', 'include_paths'):
+        value = request.get(field, [])
+        if not isinstance(value, (list, tuple)) or not all(isinstance(item, str) for item in value):
+            raise ValueError(f'{field} must be a list of texts')
+    if request.get('build_tool') == 'maven':
+        for spec in request.get('dependencies', []):
+            maven_dependency(spec)
+    java = request.get('runtime') == 'java'
+    settings = normalize_settings(request.get('settings'))
+    if java:
+        java_yaml(settings)
+    else:
+        normalize_evaluation(request.get('evaluation'))
+    try:
+        contracts = [Contract(c['path'], c['schema']) for c in request.get('contract_schemas') or []]
+    except (KeyError, TypeError) as error:
+        raise ValueError(f'a contract needs a path and a schema: {error}') from error
+    check_contracts(contracts, java)
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
@@ -290,7 +337,7 @@ class BaseProjectBootstrapper(ABC):
 
         Internal sequence (16 steps — fixed):
           1  Resolve config      load from JSON or prompt if source != 'inline'
-          2  Validate request    required fields, approved runtime/platform/build_tool, safe names
+          2  Validate request    required fields, approved runtime/platform/build_tool, safe names, usable values
           3  Idempotency check   skip if scaffold_key already scaffolded
           4  Plan scaffold       build ordered [{step, file, description}] task list
           5  Directory structure create project directory tree
@@ -333,6 +380,13 @@ class BaseProjectBootstrapper(ABC):
                     "runtime-specific ones); the log names what is missing"
                 )
             self.__check_names(request, config)
+            check_values(request)
+            max_ms = kwargs.get('max_latency_ms',
+                                config.get('max_latency_ms', os.getenv('BOOTSTRAP_MAX_LATENCY_MS', 10000)))
+            try:
+                max_ms = float(max_ms)
+            except (TypeError, ValueError) as error:
+                raise ConfigurationError(f'max_latency_ms is {max_ms!r}: it must be a number') from error
 
             # Step 3 — idempotency. With a store configured the ATOMIC CLAIM is the
             # authority (P0 Framework Reference 4.1); the directory check below is only
@@ -346,11 +400,20 @@ class BaseProjectBootstrapper(ABC):
             # that claims a similarly shaped key in the same store (AI-DLC's
             # project:runtime:build_tool:platform) never collides with P0.
             claim_key = f'p0:{key}' if self.idempotency else f'p0:{key}#rescaffold'
-            guard = ClaimGuard(store, claim_key,
-                               request.get('tenant_id') or config.get('tenant_id'),
-                               fingerprint_of(request), config,
-                               lease_seconds=float(config.get('claim_lease_seconds', 300)))
-            claim = guard.acquire()
+            order = {k: v for k, v in request.items() if k not in _ARRIVAL}
+            # v1.18.0 (A2C-006): the order first; then, only on a conflict, as v1.17.1 and earlier stored it,
+            # with the way it arrived, so that a claim that is already stored still answers
+            for arrival in ({}, {'source': 'inline'}, {'source': 'inline', 'resolved_from': 'json'},
+                            {'source': 'inline', 'resolved_from': 'prompt'}):
+                attempt = ClaimGuard(store, claim_key,
+                                     request.get('tenant_id') or config.get('tenant_id'),
+                                     fingerprint_of({**order, **arrival}), config,
+                                     lease_seconds=float(config.get('claim_lease_seconds', 300)))
+                answer = attempt.acquire()
+                if guard is None or status_of(answer) != 'CONFLICT':
+                    guard, claim = attempt, answer
+                if status_of(answer) != 'CONFLICT':
+                    break
             if not guard.owned:
                 return self.__not_owner(claim, key, result, built_from)
             if self.idempotency and self.__is_already_scaffolded(request, config):
@@ -459,10 +522,6 @@ class BaseProjectBootstrapper(ABC):
 
             # Step 15 — latency SLO
             latency = (time.time() - start) * 1000
-            max_ms  = float(kwargs.get(
-                'max_latency_ms',
-                config.get('max_latency_ms', os.getenv('BOOTSTRAP_MAX_LATENCY_MS', 10000))
-            ))
             result['latency_ms'] = latency
             if latency > max_ms:
                 logging.warning(
@@ -627,7 +686,7 @@ class BaseProjectBootstrapper(ABC):
     def _generate_license(self, request, config=None, **kwargs) -> Optional[str]:
         """
         Generate LICENSE file content.
-        Default: Apache-2.0.  Override to add full license texts.
+        Default: Apache-2.0.  Override to add other licences.
         Returns None for PROPRIETARY (no LICENSE file created).
         """
         license_type = request.get('license', 'Apache-2.0')
@@ -636,7 +695,21 @@ class BaseProjectBootstrapper(ABC):
         if license_type == 'MIT':
             return (
                 f'MIT License\n\nCopyright (c) {year} {name}\n\n'
-                'Permission is hereby granted, free of charge, to any person obtaining a copy...'
+                'Permission is hereby granted, free of charge, to any person obtaining a copy\n'
+                'of this software and associated documentation files (the "Software"), to deal\n'
+                'in the Software without restriction, including without limitation the rights\n'
+                'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n'
+                'copies of the Software, and to permit persons to whom the Software is\n'
+                'furnished to do so, subject to the following conditions:\n\n'
+                'The above copyright notice and this permission notice shall be included in all\n'
+                'copies or substantial portions of the Software.\n\n'
+                'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n'
+                'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n'
+                'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n'
+                'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n'
+                'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n'
+                'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n'
+                'SOFTWARE.\n'
             )
         elif license_type == 'PROPRIETARY':
             return None
@@ -863,7 +936,8 @@ class BaseProjectBootstrapper(ABC):
         config = config or {}
         dev = {
             'project_name':   request.get('project_name'),
-            'project_type':   a2c_cfg.get('project_type') or request.get('project_type', ''),
+            'project_type':   (a2c_cfg.get('project_type') or request.get('project_type')
+                               or ('fastapi_microservice' if request.get('runtime') == 'python' else '')),
             'mandatory_nfrs': list(a2c_cfg.get('mandatory_nfrs', [])),
             'target_cloud':   request.get('platform', a2c_cfg.get('target_cloud', 'aws')),
             'language':       request.get('runtime', 'python'),
@@ -914,6 +988,17 @@ def _with_defaults(specs: List[str], defaults: List[str]) -> List[str]:
     """Add each default dependency the request does not already name."""
     names = {_dependency_name(d) for d in specs}
     return list(specs) + [d for d in defaults if _dependency_name(d) not in names]
+
+
+_WEB_TYPES = ('fastapi_microservice', 'langgraph_agent', 'lambda')     # a program to start: main.py and a container
+_DEV_TOOLS = ['pytest>=8.2', 'pytest-cov>=5.0', 'ruff>=0.5', 'mypy>=1.10']     # what make test and make lint run
+
+
+def _license_line(request) -> str:
+    """The README's licence line, for the file that _generate_license writes (A2C-011)."""
+    if request.get('license') == 'PROPRIETARY':
+        return 'Proprietary — all rights reserved'
+    return f"{'MIT License' if request.get('license') == 'MIT' else 'Apache License 2.0'} — see [LICENSE](LICENSE)"
 
 
 def _poetry_dependency(spec: str) -> str:
@@ -992,18 +1077,22 @@ class PythonPoetryBootstrapper(BaseProjectBootstrapper):
         return True
 
     def _plan_scaffold(self, request, config=None, **kwargs) -> List[dict]:
-        return [
+        absent = {'Dockerfile', '.dockerignore'} if request.get('project_type') == 'library' else set()
+        licence = request.get('license', 'Apache-2.0')
+        absent |= {'LICENSE'} if licence == 'PROPRIETARY' else set()
+        plan = [
             {'step': 1,  'file': 'pyproject.toml',      'description': 'Poetry build manifest'},
             {'step': 2,  'file': '.gitignore',           'description': 'Python git ignore rules'},
             {'step': 3,  'file': '.env.example',         'description': 'Environment variable template'},
             {'step': 4,  'file': 'README.md',            'description': 'Project README scaffold'},
-            {'step': 5,  'file': 'LICENSE',              'description': 'Apache-2.0 license'},
+            {'step': 5,  'file': 'LICENSE',              'description': f'{licence} license'},
             {'step': 6,  'file': 'Dockerfile',           'description': 'Multi-stage Python Docker build'},
             {'step': 7,  'file': '.dockerignore',        'description': 'Docker ignore rules'},
             {'step': 8,  'file': 'Makefile',             'description': 'Common dev commands'},
             {'step': 9,  'file': 'src/__init__.py',      'description': 'Package root'},
             {'step': 10, 'file': 'tests/conftest.py',    'description': 'Pytest configuration'},
         ]
+        return [task for task in plan if task['file'] not in absent]
 
     def _scaffold_structure(self, request, config=None, project_root='./', **kwargs) -> None:
         pkg = request.get('package_name', request['project_name'].lower())
@@ -1035,16 +1124,15 @@ class PythonPoetryBootstrapper(BaseProjectBootstrapper):
         pkg     = request.get('package_name', name.replace('-', '_'))
         version = request.get('runtime_version', '3.12')
         deps    = request.get('dependencies', [])
-        dev     = request.get('dev_dependencies', [])
-        if request.get('project_type', 'fastapi_microservice') in ('fastapi_microservice', 'langgraph_agent'):
+        dev     = _with_defaults(request.get('dev_dependencies', []), _DEV_TOOLS)
+        if request.get('project_type', 'fastapi_microservice') in _WEB_TYPES:
             defaults = ['fastapi>=0.111', 'uvicorn[standard]>=0.30']
             if request.get('platform') == 'aws':
                 defaults.append('mangum>=0.17')            # Lambda adapter for lambda_entry.py
             deps = _with_defaults(deps, defaults)
-            dev = _with_defaults(dev, ['pytest>=8.2', 'httpx>=0.27'])
+            dev = _with_defaults(dev, ['httpx>=0.27'])
         if request.get('adaptive'):
             deps = _with_defaults(deps, [ADAPTIVE_CORE])
-            dev = _with_defaults(dev, ['pytest>=8.2'])
         deps_toml = '\n'.join(_poetry_dependency(d) for d in deps)
         if request.get('adaptive'):
             deps_toml += '\n' + ADAPTIVE_EXTRA + '\n\n[tool.poetry.extras]\nadaptive = ["e2a-orchestration"]'
@@ -1155,6 +1243,9 @@ TOOL_RETRIES=3
         pkg      = request.get('package_name', name.lower())
         platform = request.get('platform', 'aws').upper()
         ptype    = request.get('project_type', 'fastapi_microservice')
+        library  = ptype == 'library'           # nothing to run, and no container (A2C-010)
+        run      = '' if library else '# Run locally\nmake run\n\n'
+        docker   = '' if library else '├── Dockerfile\n'
         return f'''# {name}
 
 > **E2A Architectural Spike** — {ptype.replace("_", " ").title()}
@@ -1183,10 +1274,7 @@ poetry install
 # Copy environment variables
 cp .env.example .env
 
-# Run locally
-make run
-
-# Run tests
+{run}# Run tests
 make test
 ```
 
@@ -1202,8 +1290,7 @@ make test
 │       └── tools/       # MCP tools       (E2A: BaseToolService)
 ├── tests/
 ├── pyproject.toml
-├── Dockerfile
-└── Makefile
+{docker}└── Makefile
 ```
 
 ## Architecture
@@ -1216,10 +1303,12 @@ Follows E2A Clean Architecture layers:
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE)
+{_license_line(request)}
 '''
 
     def _generate_docker_config(self, request, config=None, **kwargs) -> Dict[str, str]:
+        if request.get('project_type') == 'library':
+            return {}                           # a library is installed, not started (A2C-010)
         pkg     = request.get('package_name', 'app')
         version = request.get('runtime_version', '3.12')
         port    = int(request.get('port', 8000))
@@ -1256,7 +1345,13 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
         name = request.get('project_name', 'App')
         version = request.get('runtime_version', '3.12')
         files: Dict[str, str] = {}
-        if request.get('project_type', 'fastapi_microservice') in ('fastapi_microservice', 'langgraph_agent'):
+        ptype = request.get('project_type', 'fastapi_microservice')
+        if ptype not in _WEB_TYPES:             # a first test, so that the project's CI has something to run
+            files['tests/test_package.py'] = (
+                'import importlib\n\n\n'
+                'def test_package_can_be_imported() -> None:\n'
+                f'    assert importlib.import_module("{pkg}").__name__ == "{pkg}"\n')
+        if ptype in _WEB_TYPES:
             files[f'src/{pkg}/main.py'] = (
                 f'"""{name} - FastAPI entry point (scaffolded by P0)."""\n'
                 'import logging\n\n'
@@ -1327,9 +1422,10 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
             'customizations': {'vscode': {'extensions': [
                 'ms-python.python', 'charliermarsh.ruff', 'hashicorp.terraform']}},
         }, indent=2) + '\n'
-        files['docker-compose.yml'] = (
-            f'services:\n  app:\n    build: .\n    ports:\n      - "{int(request.get("port", 8000))}:{int(request.get("port", 8000))}"\n'
-            '    env_file:\n      - path: .env\n        required: false\n')
+        if ptype != 'library':
+            files['docker-compose.yml'] = (
+                f'services:\n  app:\n    build: .\n    ports:\n      - "{int(request.get("port", 8000))}:{int(request.get("port", 8000))}"\n'
+                '    env_file:\n      - path: .env\n        required: false\n')
         settings = normalize_settings(request.get('settings'))
         if settings:                    # v1.2 (A-3): the declared app settings and their test
             files[f'src/{pkg}/settings.py'] = python_module(settings)
@@ -1345,7 +1441,16 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
     def _generate_makefile(self, request, config=None, **kwargs) -> str:
         pkg  = request.get('package_name', 'app')
         port = int(request.get('port', 8000))
-        return f'''.PHONY: install test lint build run docker-build clean
+        library = request.get('project_type') == 'library'
+        targets = '' if library else ' run docker-build'
+        program = '' if library else f'''run:
+\tpoetry run uvicorn {pkg}.main:app --reload --host 0.0.0.0 --port {port}
+
+docker-build:
+\tdocker build -t {pkg}:local .
+
+'''
+        return f'''.PHONY: install test lint build{targets} clean
 
 install:
 \tpoetry install
@@ -1360,13 +1465,7 @@ lint:
 build:
 \tpoetry build
 
-run:
-\tpoetry run uvicorn {pkg}.main:app --reload --host 0.0.0.0 --port {port}
-
-docker-build:
-\tdocker build -t {pkg}:local .
-
-clean:
+{program}clean:
 \tfind . -type d -name __pycache__ -exec rm -rf {{}} +
 \trm -rf dist/ .coverage htmlcov/ .mypy_cache/
 '''
@@ -1584,7 +1683,7 @@ mvn test
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE)
+{_license_line(request)}
 '''
 
     def _generate_docker_config(self, request, config=None, **kwargs) -> Dict[str, str]:

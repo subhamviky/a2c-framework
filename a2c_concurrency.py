@@ -36,11 +36,17 @@ __all__ = [
     'ClaimStatus', 'ClaimResult', 'InMemoryClaimStore', 'ClaimGuard',
     'Deadline', 'DeadlineExceeded', 'check_deadline', 'InferenceRejected',
     'InMemoryArtifactRegistry', 'register_artifact', 'release_artifact',
-    'fingerprint_of', 'status_of', 'run_coro_sync', 'DETERMINISTIC_ERRORS',
+    'fingerprint_of', 'status_of', 'run_coro_sync', 'DETERMINISTIC_ERRORS', 'ConfigurationError',
 ]
 
 # Deterministic failures (validation / policy / type errors) are never retried.
 DETERMINISTIC_ERRORS = (ValueError, TypeError, PermissionError)
+
+
+class ConfigurationError(ValueError):
+    """v1.18.0 (A2C-012): a setting is wrong, not the order. The setting is not part of the claim's
+    fingerprint, so the same order may run again once it is corrected. `retryable` tells E2A the same."""
+    retryable = True
 
 
 # ─────────────────────────────────────────────────────────────── claim types
@@ -212,10 +218,11 @@ class ClaimGuard:
     def settle_exception(self, error: BaseException, side_effects_possible: bool) -> bool:
         """UNKNOWN if a side effect may have happened; FINAL for a
         deterministic error before any side effect; otherwise RETRYABLE
-        (model rejection, deadline, cancellation, transient error)."""
+        (model rejection, deadline, cancellation, transient error, a wrong setting)."""
         if side_effects_possible:
             return self.park_unknown()
-        retryable = not isinstance(error, DETERMINISTIC_ERRORS) or isinstance(error, DeadlineExceeded)
+        retryable = (not isinstance(error, DETERMINISTIC_ERRORS)
+                     or isinstance(error, (DeadlineExceeded, ConfigurationError)))
         return self.fail(retryable=retryable)
 
 

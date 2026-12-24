@@ -36,7 +36,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from a2c_concurrency import (
-    ClaimGuard, DeadlineExceeded, Deadline, InferenceRejected,
+    ClaimGuard, ConfigurationError, DeadlineExceeded, Deadline, InferenceRejected,
     check_deadline, fingerprint_of, run_coro_sync, status_of,
 )
 from a2c_generated import refusal
@@ -63,10 +63,15 @@ _HERE = Path(__file__).resolve().parent
 def _setting(key, config, env, default, cast=float):
     """config dict > environment variable > default (E2A resolution order)."""
     if config and config.get(key) is not None:
-        return cast(config[key])
-    if os.getenv(env) is not None:
-        return cast(os.getenv(env))
-    return cast(default)
+        name, value = key, config[key]
+    elif os.getenv(env) is not None:
+        name, value = env, os.getenv(env)
+    else:
+        return cast(default)
+    try:
+        return cast(value)
+    except (TypeError, ValueError) as error:
+        raise ConfigurationError(f"{name} is {value!r}: it must be a number") from error
 
 
 # v1.6.0 (EV-01, 2.2): the model call the critic is part of (key, tenant, trace, deadline), so the
@@ -163,7 +168,8 @@ class BaseGeneratorAgent(ABC):
             tokens = self.__track_tokens([system_prompt, user_prompt])
             max_tokens = _setting('max_tokens', config, 'GENERATOR_MAX_TOKENS', self.MAX_TOKENS, int)
             if tokens > max_tokens:
-                raise ValueError(f"token budget exceeded: ~{tokens} > {max_tokens}")
+                raise ConfigurationError(f"token budget exceeded: ~{tokens} > {max_tokens}")
+            max_ms = _setting('max_latency_ms', config, 'GENERATOR_MAX_LATENCY_MS', self.MAX_LATENCY_MS)
 
             # Steps 8–10 — model call, critic, regeneration
             response, score, attempts, mode = self._generate_with_critic(
@@ -202,7 +208,6 @@ class BaseGeneratorAgent(ABC):
             # Step 12 — latency SLO + observability
             latency = (time.time() - start) * 1000
             result["latency_ms"] = round(latency, 2)
-            max_ms = _setting('max_latency_ms', config, 'GENERATOR_MAX_LATENCY_MS', self.MAX_LATENCY_MS)
             if latency > max_ms:
                 logging.warning(f"[{self.generator_name}] latency SLO breach: "
                                 f"{latency:.0f}ms > {max_ms:.0f}ms")

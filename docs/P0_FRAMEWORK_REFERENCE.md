@@ -76,7 +76,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 |:---|:---|:---|:---|
 | `source` | str | No | `'json'` \| `'prompt'` \| `'inline'` (default: inline) |
 | `config_path` | str | If source='json' | Path to scaffold-config.json |
-| `prompt` | str | If source='prompt' | Free-text description for LLM parsing |
+| `prompt` | str | If source='prompt' | Free-text description for LLM parsing. The model cannot set the tenant, the output folder or a field that P0 writes (v1.18.0) |
 | `runtime` | str | Yes | `'python'` \| `'java'` \| `'node'` \| `'go'` |
 | `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'` |
 | `platform` | str | Yes | `'aws'` \| `'gcp'` \| `'azure'` \| `'standalone'` |
@@ -85,7 +85,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `group_id` | str | Java only | `'com.company.domain'` |
 | `artifact_id` | str | Java only | kebab-case: `'settlement-engine'` |
 | `build_tool` | str | Yes | `'poetry'` \| `'pip'` \| `'maven'` \| `'gradle'` \| `'npm'` \| `'go_modules'` |
-| `project_type` | str | No | `'fastapi_microservice'` \| `'spring_boot'` \| `'lambda'` \| `'langgraph_agent'` \| `'library'` |
+| `project_type` | str | No | `'fastapi_microservice'` \| `'spring_boot'` \| `'lambda'` \| `'langgraph_agent'` \| `'library'`. A Python `library` has no Dockerfile and no `make run`; a `lambda` project gets the same application as a service, and its handler on AWS (v1.18.0) |
 | `dependencies` | List[str] | No | Runtime deps: `['fastapi>=0.111', 'pydantic>=2.7']` |
 | `dev_dependencies` | List[str] | No | Dev/test deps: `['pytest>=8', 'ruff>=0.4']` |
 | `spring_boot_version` | str | Java only | Default: `'3.3.0'` |
@@ -160,7 +160,7 @@ The sequence below is fixed and enforced by the base class. Subclasses never mod
 | Step | Action | Calls | Condition |
 |:---|:---|:---|:---|
 | 1 | Resolve config from external source | `_resolve_config()` | Only if source = 'json' or 'prompt' |
-| 2 | Validate `ScaffoldRequest` | `_validate_request()` | Always. Return False -> ValueError abort |
+| 2 | Validate `ScaffoldRequest` | `_validate_request()`, `check_values()` | Always. A missing field or an unusable value -> ValueError abort, before the claim and the first file |
 | 3 | Idempotency check | `__is_already_scaffolded()`, `__check_marker()` | Only if self.idempotency = True |
 | 4 | Build scaffold plan | `_plan_scaffold()` | Always. Result stored in `request['scaffold_plan']` |
 | 5 | Create directory tree | `_scaffold_structure()` | Always |
@@ -183,7 +183,7 @@ Step 3 is a check: it reads whether the target directory exists and is non-empty
 > **Status.** This subsection is implemented in `base_project_bootstrapper.py` of the `a2c-framework` repository, using the claim store in `a2c_concurrency.py`, and is exercised by `smoke_test_generator_concurrency.py` and `smoke_test_g2c_contract.py` against in-memory test doubles. Nothing has been validated against a live distributed store or production load. The store is read from `config['scaffold_idempotency_store']` or `config['idempotency_store']` and accepts any object with E2A's `claim`/`complete`/`fail` surface (Implementation Playbook, Section 2.19).
 
 - **Atomic claim before Step 5.** When a distributed idempotency store is configured, `bootstrap()` claims `scaffold_key` (`name:runtime:build_tool:platform`) atomically before the first directory is created. The claim key is namespaced `p0:<scaffold_key>` so a composing caller that claims a similarly shaped key in the same store (the AI-DLC pipeline's `project:runtime:build_tool:platform`) never collides with P0. The directory check stays as a fast path beneath the claim: it is consulted only after the claim is won, so a half-written directory from a concurrent run is never mistaken for a finished scaffold. Without a store, the directory check is the only guard and the guarantee is single-process. In a multi-tenant deployment the key is scoped by tenant.
-- **Outcomes.** The caller that claims the key proceeds. A caller that finds the key already succeeded receives the stored `ScaffoldResult` without writing anything. A caller that finds it in progress receives an "in progress" outcome promptly rather than waiting without a bound. A caller that presents the same key with a different request fingerprint is rejected as a conflict.
+- **Outcomes.** The caller that claims the key proceeds. A caller that finds the key already succeeded receives the stored `ScaffoldResult` without writing anything. A caller that finds it in progress receives an "in progress" outcome promptly rather than waiting without a bound. A caller that presents the same key with a different request fingerprint is rejected as a conflict. How an order arrived (inline, from a file, from a prompt) is not part of the fingerprint (v1.18.0).
 - **Settlement.** The claim is settled on every exit path: succeeded after Step 14 (the stored result includes `dev_request`), retryable when a step fails before any file is written, final when output validation fails at Step 14, and unknown when any other step fails after Step 5 began (a partial scaffold may exist, so it is parked for reconciliation). No automatic rollback is implemented, so "retryable after a clean rollback" applies only if a subclass's `_handle_error` performs one. A claim that expires without settling is left for reconciliation; it is not re-run blindly, because a partially created scaffold is exactly the state E-03 of the Phase Trigger Decision Reference warns about.
 - **The scaffold marker (v1.13.0).** `<project>/.a2c/scaffold.json` says which request built the folder and whether that run finished. It is written before the first file with state `writing` and set to `complete` after Step 14. It holds the `scaffold_key` and a hash of the request without its output path and tenant, so commit it with the project. A non-empty folder is judged by it, with or without a store:
 
