@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from a2c_concurrency import (InMemoryClaimStore, InMemoryArtifactRegistry, Deadline,
                              register_artifact, release_artifact, ClaimGuard)
+from a2c_generated import record_outputs
 from e2a_abstract_class_generator import E2AAbstractClassGenerator
 from e2a_inherited_class_generator import E2AInheritedClassGenerator
 from developer_platform_workflow import DeveloperPlatformWorkflow
@@ -216,6 +217,7 @@ wf2 = DeveloperPlatformWorkflow(artifact_registry=InMemoryArtifactRegistry())
 register_artifact(wf2.artifact_registry, abstract_path, 'Other:e2a_inherited:python:standalone', created_fresh=False)
 comp = wf2.compensate(used, {'output': {'generator_key': 'Other:e2a_inherited:python:standalone'}})
 check('compensation never deletes a loaded abstract class', os.path.isfile(abstract_path) and comp['removed'] is False)
+record_outputs(tmp + '/common', ['e2a_base.py'])      # as the generator records what it writes (A2C-029)
 register_artifact(wf2.artifact_registry, abstract_path, 'Fresh:e2a_inherited:python:standalone', created_fresh=True)
 comp = wf2.compensate(used, {'output': {'generator_key': 'Fresh:e2a_inherited:python:standalone'}})
 check('creator with no other reference removes its own fresh abstract class', comp['removed'] and not os.path.exists(abstract_path))

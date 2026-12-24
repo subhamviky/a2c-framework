@@ -15,11 +15,16 @@ DeveloperPlatformWorkflow(config).generate(request, config) -> GeneratorResult
   * Shared abstract classes carry a compare-and-set ownership record.
     compensate() removes an abstract class only if this request generated it
     fresh and no other generator_key references it; one loaded from 'path'
-    or 'package' is never removed.
+    or 'package' is never removed. With the file it frees the claims that
+    vouch for it, so the next order generates it again (A2C-035). A file that
+    somebody changed is kept and named in the result.
 """
 import os
+from pathlib import Path
 
+from a2c_generated import as_generated
 from generator_factory import GeneratorFactory
+import generator_templates as T
 from a2c_concurrency import InMemoryArtifactRegistry, register_artifact, release_artifact
 
 INHERITED = ("e2a_inherited", "a2c_inherited")
@@ -31,9 +36,11 @@ class DeveloperPlatformWorkflow:
         self.config = config or {}
         self.artifact_registry = (artifact_registry or self.config.get('artifact_registry')
                                   or InMemoryArtifactRegistry())
+        self._used_config = self.config         # of the last generate(): compensate() needs its claim store
 
     def generate(self, request: dict, config: dict = None) -> dict:
         config = config if config is not None else self.config
+        self._used_config = config
         request = dict(request or {})
         if request.get("generator_type") in INHERITED:
             request.setdefault("abstract_class_source", "generate")
@@ -47,22 +54,53 @@ class DeveloperPlatformWorkflow:
                                       created_fresh=fresh)
         return result
 
-    def compensate(self, request: dict, result: dict) -> dict:
+    def compensate(self, request: dict, result: dict, config: dict = None) -> dict:
         """Saga compensation for one request: release this request's
         references and delete an abstract class only where the registry says
-        this caller may (creator, last reference, not already deleted)."""
+        this caller may (creator, last reference, not already deleted).
+        config (default: the one of the last generate()) names the claim store.
+        The claims of the deleted files, and this request's own, are freed.
+        'kept' says why a file that could be deleted was not: {path: reason}."""
         output = result.get("output", result)       # accepts the older wrapped shape
         key = output.get("generator_key")
         paths = [p for p in (output.get("abstract_class_path") or request.get("abstract_class_path"),
                              output.get("e2a_abstract_class_path")) if p]
         if not key or not paths:
             return {"released": False, "removed": False, "path": paths[0] if paths else None}
-        removed, may = [], []
+        config = config if config is not None else self._used_config
+        store = config.get("idempotency_store")
+        tenant_id = request.get("tenant_id") or config.get("tenant_id")
+        free = getattr(store, "release", None)
+        claims, own = self._claims(request, config) if store is not None else ({}, set())
+        removed, may, kept = [], [], {}
         for path in paths:
             ok = release_artifact(self.artifact_registry, path, key)
             may.append(ok)
-            if ok and os.path.isfile(path):
+            if not (ok and os.path.isfile(path)):
+                continue
+            if not as_generated(path):
+                kept[path] = "changed after it was generated (or it has no record)"
+            elif store is not None and not callable(free):
+                kept[path] = "the claim store has no release(): without the file, its claim would block every later order"
+            else:
                 os.remove(path)
                 removed.append(path)
+                if str(Path(path).resolve()) in claims:
+                    free(claims[str(Path(path).resolve())], tenant_id=tenant_id)
+        if removed and store is not None:
+            for claim in own | {f"g2c:{key}"}:       # or this order would be replayed without its base class
+                free(claim, tenant_id=tenant_id)
         return {"released": True, "removed": bool(removed), "removed_paths": removed,
-                "may_delete": any(may), "path": paths[0]}
+                "may_delete": any(may), "path": paths[0], "kept": kept}
+
+    @staticmethod
+    def _claims(request, config):
+        """({path of a foundation file: its claim}, {the claim of this request})."""
+        if request.get("generator_type") not in INHERITED or not (request.get("runtime") and request.get("output_path")):
+            return {}, set()
+        generator = GeneratorFactory.create(request, config)
+        claims = {}
+        for gen_cls, sub in generator.foundation_orders(request, config):
+            file = Path(sub["output_path"]) / T.ABSTRACT_FILES[sub["generator_type"]][sub["runtime"]]
+            claims[str(file.resolve())] = f"g2c:{gen_cls(config)._generator_key(sub)}"
+        return claims, {f"g2c:{generator._generator_key(request)}"}

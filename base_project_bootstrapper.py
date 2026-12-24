@@ -1225,6 +1225,8 @@ Apache License 2.0 — see [LICENSE](LICENSE)
         port    = int(request.get('port', 8000))
         extra   = ''.join(f'COPY {p.strip("/")}/ /app/{p.strip("/")}/\n'
                           for p in request.get('include_paths', []))          # v1.1.2: data folders
+        # A2C-030: common/ holds the base classes of an A2C assistant, imported as common.a2c_base
+        path = '/app/src' + (':/app' if 'common' in [p.strip('/') for p in request.get('include_paths', [])] else '')
         return {
             'Dockerfile': f'''# Multi-stage Python build — non-root runtime image
 FROM python:{version}-slim AS builder
@@ -1241,7 +1243,7 @@ WORKDIR /app
 RUN groupadd -r appgroup && useradd -r -g appgroup -u 1001 appuser
 COPY --from=builder /app/.venv /app/.venv
 COPY src/ /app/src/
-{extra}ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH="/app/src"
+{extra}ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH="{path}"
 USER appuser
 EXPOSE {port}
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \\

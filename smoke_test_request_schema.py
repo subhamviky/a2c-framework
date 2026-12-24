@@ -57,6 +57,8 @@ def aidlc_refuses(request):
 
 def g2c_refuses(request):
     request = copy.deepcopy(request)
+    if request.get('abstract_class_path'):         # the scenario's file is the user's: here, one that exists (A2C-031)
+        request['abstract_class_path'] = str(HERE / 'a2c_base.py')
     try:
         generator = GeneratorFactory.create(request, {})
     except ValueError as error:

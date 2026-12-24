@@ -135,6 +135,17 @@ class InMemoryClaimStore:
                 r['state'] = 'FAILED_RETRYABLE' if retryable else 'FAILED_FINAL'
             return True
 
+    def release(self, idempotency_key, tenant_id=None, **kw) -> bool:
+        """SUCCEEDED -> ABSENT, when the output of the claim was taken back (A2C-035): the next order runs
+        again. A claim in any other state is left alone. Optional for a store: without it,
+        DeveloperPlatformWorkflow.compensate() keeps the files, because it could not free their claims."""
+        k = self._k(idempotency_key, tenant_id)
+        with self._lock:
+            if (self._rec.get(k) or {}).get('state') != 'SUCCEEDED':
+                return False
+            del self._rec[k]
+            return True
+
     # test helpers
     def state_of(self, key, tenant_id=None) -> Optional[str]:
         r = self._rec.get(self._k(key, tenant_id))

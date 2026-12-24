@@ -129,7 +129,7 @@ class GeneratorRequest(TypedDict, total=False):
     model_id: str              # main model (default: claude-3-5-sonnet)
     critic_model_id: str       # quality gate (default: claude-3-haiku)
     # ── Written by generator (do not supply) ───────────────────────────────
-    generator_key: str         # idempotency key: name:type:runtime:platform
+    generator_key: str         # idempotency key: name:type:runtime:platform[:project]
     generated_files: List[str] # absolute paths of all created files
     critic_report: dict        # {score, missing, passed}
     errors: List[str]
@@ -142,7 +142,7 @@ class GeneratorResult(TypedDict, total=False):
     success: bool
     status: str               # generated | replay | in_progress | conflict | recovery_required
                               # | failed_final | inference_rejected | deadline_exceeded
-                              # | critic_threshold_not_met | scaffold_failed
+                              # | critic_threshold_not_met | scaffold_failed | model_refused
     generator_key: str
     generated_files: List[str]   # all created file paths
     abstract_class_path: str     # path to abstract class (inherited generators)
@@ -155,7 +155,9 @@ class GeneratorResult(TypedDict, total=False):
     latency_ms: float
     errors: List[str]
     replayed: bool               # True when a stored result was returned
-    retryable: bool              # True for a typed transient failure
+    retryable: bool              # True for a typed transient failure; False for model_refused
+    changed_files: List[str]     # with status conflict: the files that somebody changed
+    warnings: List[str]          # e.g. fields that template mode did not follow
 ```
 
 ### 3.3 Minimum Viable Request per Generator
@@ -201,7 +203,7 @@ Based on default behaviour rules: if `abstract_class_source` is not provided it 
 | PRIVATE | `__ensure_idempotency(request)` | str | Returns generator_key. Skip `generate()` if already generated. |
 | PRIVATE | `__track_tokens(messages)` | int | FinOps token count for budget enforcement. |
 | PROTECTED (base-owned) | `_write_file(root, path, content)` | str | Idempotent file writer. Returns absolute path. |
-| PRIVATE | `__generate_key(request)` | str | Business idempotency key: name:type:runtime:platform |
+| PRIVATE | `__generate_key(request)` | str | Business idempotency key: name:type:runtime:platform, plus :project with a scaffold |
 | PRIVATE | `__load_prompt_file(filename)` | str | Load versioned system prompt file from PROMPT_DIR. |
 
 ### 4.3 generate() — 12-Step Fixed Sequence
@@ -473,12 +475,11 @@ You are a Principal Cloud Architect generating a production-grade {runtime}
 inherited class that extends the E2A abstract class below.
 
 E2A FRAMEWORK RULES:
-  - PROTECTED methods: override _build_messages, _evaluate_output
+  - PROTECTED methods: override only the hooks that the request lists
   - DO NOT define _validate_state: input validation lives in the BaseValidationService
     subclass as _validate_<agent_name>, and runs before the agent is instantiated
   - DO NOT override run()/execute()/retrieve() -- inherited from base class
   - DO NOT call any __private method from outside the class
-  - _apply_policy() only if the agent has governance rules
   - _fallback(): safe degraded response without LLM call
   - _handle_error(): append to state['errors'], return safe state
 
@@ -537,7 +538,7 @@ class FinancialSettlementSDLCAgent(SDLCAssistantAgent):
 
 ### 9.1 Purpose
 
-`GeneratorCriticAgent` validates the structural correctness of every generated class. It is called at Step 9 of every generator's sequence. A score below 0.75 triggers `_fallback()` and regeneration. The critic is itself an E2A-governed agent inheriting from `BaseAgent`, using a cheaper model (e.g. claude-3-haiku) for cost efficiency. Since v1.14.1 one broken gateway rule (an agent-level `_validate_state`, an own semaphore or rate limiter, a provider SDK import or a direct provider call) also triggers it, whatever the score; comments and docstrings do not count.
+`GeneratorCriticAgent` validates the structural correctness of every generated class. It is called at Step 9 of every generator's sequence. A score below 0.75 triggers `_fallback()` and regeneration. The critic is itself an E2A-governed agent inheriting from `BaseAgent`, using a cheaper model (e.g. claude-3-haiku) for cost efficiency. Since v1.14.1 one broken gateway rule (an agent-level `_validate_state`, an own semaphore or rate limiter, a provider SDK import or a direct provider call) also triggers it, whatever the score; comments and docstrings do not count. Python is checked on its syntax tree, so an alias hides nothing and a word in a text costs nothing; the vendor modules are the lists `VENDOR_MODULES` and `CLOUD_MODULES` in `generator_critic_agent.py`. A semantic review whose score is not from 0 to 1 counts as unreadable and scores 0.0.
 
 ### 9.2 Critic Types and Validation Rules
 
@@ -637,9 +638,10 @@ class DeveloperPlatformWorkflow:
                                       result['generator_key'], created_fresh=fresh)
         return result
 
-    def compensate(self, request: GeneratorRequest, result: GeneratorResult) -> dict:
+    def compensate(self, request: GeneratorRequest, result: GeneratorResult, config: dict = None) -> dict:
         # Release this request's reference; delete an abstract class only where the
-        # registry says this caller may (creator, last reference, not already deleted).
+        # registry says this caller may (creator, last reference, not already deleted)
+        # and nobody changed it, and free the claims of the deleted files (Section 17.2).
         ...
 ```
 
@@ -970,7 +972,7 @@ Everything above describes one `generate()` call. In a shared environment severa
 | Conflict | The same key arrived with a different request fingerprint | Rejected as a conflict, not treated as a duplicate |
 | Recovery required | A previous owner's claim expired without settling | Left for reconciliation; never blindly re-run |
 
-The `generator_key` stays `name:type:runtime:platform`. In a multi-tenant deployment the claim is scoped by tenant, so two tenants generating the same agent name never collide. A run settles its claim as succeeded on success, as retryable on a transient failure (including a rejected or timed-out model call, or a cancelled run), as final when the critic threshold is not met after two retries, and as unknown (parked for reconciliation, never blindly re-run) when a failure occurs after the first file write began. The result carries a typed `status`: `generated`, `replay`, `in_progress`, `conflict`, `recovery_required`, `failed_final`, `inference_rejected`, `deadline_exceeded` or `critic_threshold_not_met`.
+The `generator_key` is `name:type:runtime:platform`, and `name:type:runtime:platform:project` for a request with a scaffold, so two projects of one tenant can have an agent with the same name. An order that an earlier version settled under the key without the project is still replayed; a claim of another request under that key blocks nothing. In a multi-tenant deployment the claim is scoped by tenant, so two tenants generating the same agent name never collide. A run settles its claim as succeeded on success, as retryable on a transient failure (including a rejected or timed-out model call, an answer that was cut off at `max_output_tokens`, or a cancelled run), as final when the critic threshold is not met after two retries, and as unknown (parked for reconciliation, never blindly re-run) when a failure occurs after the first file write began. The result carries a typed `status`: `generated`, `replay`, `in_progress`, `conflict`, `recovery_required`, `failed_final`, `inference_rejected`, `model_refused`, `deadline_exceeded` or `critic_threshold_not_met`. When the model declines a request on policy grounds, the status is `model_refused` with the reason: nothing was written, `retryable` is `False`, and the claim is free for the request in other words.
 
 ### 17.1.1 Files a developer changed (v1.14.0)
 
@@ -979,7 +981,9 @@ A claim protects against a second run only while its store lasts. The inherited 
 - A file that is as it was generated is replaced. A missing file is written, so deleting a file is the way to have it generated again.
 - A file that was changed, or that differs and has no record, stops the run: status `conflict`, the files are named in `errors`, nothing is written, and the claim is released.
 
-`aidlc-build` makes the same check first, for every file in its manifest, before any phase runs; its report names `aidlc-build --upgrade`, which keeps changed files. The comparison comes after the model call, because only then is the new text known: with a model, a refused direct G2C run costs one generation.
+The same holds for the shared foundation files (`e2a_base.py`, `a2c_base.py` and their Java, Node and Go forms; their record is `.a2c/generated.json` beside them) and for their copies in a project's `common/`. Line endings alone are no change, so a Windows checkout with CRLF can be generated again.
+
+`aidlc-build` makes the same check first, for every file in its manifest, before any phase runs; its report names `aidlc-build --upgrade`, which keeps changed files. A build that did not finish has no manifest: then the record tells which files G2C and A2C wrote. With a model, the recorded files are compared before the model is called, so a refused run costs nothing. Only a file without a record is judged after the call, when the new text is known.
 
 ### 17.2 Shared abstract classes
 
@@ -989,6 +993,8 @@ The abstract class that `DeveloperPlatformWorkflow` places in `common/` can be s
 - Ownership of a shared artifact is recorded with a compare-and-set (references, creator, deleted flag), so that when two runs release their references at the same moment only one of them can remove the file, and only when no reference remains.
 
 An artifact that was loaded from `'path'` or `'package'` is never removed by G2C.
+
+When `compensate()` removes the files, it also frees their claims and the claim of the compensated order, so the next order generates them again. A file that somebody changed is kept and named in the result under `kept`. Freeing a settled claim needs a `release(key, tenant_id=...)` method on the claim store, which `InMemoryClaimStore` has and E2A's store contract does not. With a store that lacks it, the files are kept, because without them their claims would block every later order.
 
 ### 17.3 Capacity and cancellation
 
@@ -1016,6 +1022,14 @@ Since A2C v1.2.0, `E2AInheritedClassGenerator` generates code for the E2A v1.2 c
 | `harness.agents` | list of `{name, kind: "model" \| "deterministic", reads, writes, output_schema}` | one agent from `harness.agent_name` |
 | `harness.workflow` | `{name, steps: [{step, agent} \| {step, route_by, agents, material}]}` | no workflow |
 | `harness.governance` | `{stages: [...]}` (E2A governance stages) | E2A defaults |
+
+The declaration is checked when the request is validated, before a claim is taken or a file is written:
+
+- **Names.** Agents and workflows are class names in PascalCase. Tools and steps start with a letter, followed by letters, digits, `_`, `.` or `-`. A tool `get-price` becomes the class `GetPrice`; two tools that would become the same class are refused.
+- **Routes.** `route_by` must be a field in the `output_schema` of an earlier agent, and each route a value of its list. It is not checked in a first step (the request carries the field) or after a deterministic agent (your code sets it).
+- **A project.** Several agents, a workflow or governance stages need a `scaffold`. One agent without a scaffold still gives one file.
+
+G2C adds the E2A library to the scaffold's dependencies when it is missing, at the version that `aidlc-build` uses.
 
 *(Before v1.2.1, a Java request with `"e2a_contract": "1.2"` was refused. Since v1.3.0 it is the Java default.)* An `e2a_inherited` request with `"e2a_contract": "1.1"` is refused: `e2a_contract 1.1 was removed in A2C v1.3`.
 
