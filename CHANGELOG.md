@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.17.0 · E2A v1.22.0 for A2C and generated services
+
+### Changed
+- **A2C and new Python services install E2A v1.22.0. Behaviour change.** It closes gaps in approvals, credentials, tenants, claims and clean-ups. For `aidlc-build`: a refused request no longer deletes a finished project, a failed build that is sent again is not a success, and a changed agent or prompt under the same project name is refused instead of "already built". Adaptive scaffolds pin the same version, with orchestration v0.5.2.
+
+### For an existing Python service
+1. Run `aidlc-build --upgrade <project>`, then `poetry lock`.
+2. Put `requested_by` (from the signed-in user) in every request that can need an approval. Without it, the approval is refused.
+3. Set `material=True` on each posting step: one approval covers one posting.
+4. List every agent that uses a tool in `tool_policy`. A generated service already does.
+
+Read "To upgrade" in the [E2A changelog](https://github.com/subhamviky/e2a-framework/blob/v1.22.0/CHANGELOG.md) too. Java services are unchanged.
+
 ## v1.16.0 · Generated services stop on a failed read, and carry their governance
 
 ### Fixed
