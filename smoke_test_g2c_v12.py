@@ -70,6 +70,14 @@ with tempfile.TemporaryDirectory() as tmp:
     check('the generated code passes the Governed Entry Point rules (strict)',
           not failed(check_paths([str(root / 'src')]), strict=True))
 
+    class Ledger:
+        def __init__(self, material, works=True): self.material, self.works, self.calls = material, works, 0
+        async def execute(self, payload, config=None, **kwargs):
+            self.calls += 1
+            if not self.works:
+                raise ConnectionError('the system of record is down')
+            return {'physical_success': True, 'price': 20}
+
     # X-2: one request through the generated workflow, in process
     sys.path.insert(0, str(root / 'src'))
     from e2a_simulated_llm import SimulatedLLMService, system_contains
@@ -78,10 +86,31 @@ with tempfile.TemporaryDirectory() as tmp:
     llm = SimulatedLLMService().add_rule('router', system_contains('You are RouterAgent.'), '{"intent": "STATUS"}')
     llm.add_rule('status', system_contains('You are StatusAgent.'), '{"status": "PAID"}')
     state = wf_module.OrderWorkflow().execute({'tenant_id': 't1', 'query': 'status of my order?'},
-                                              {'llm_service': llm, 'tools': tools}, idempotency_key='k-1')
+                                              {'llm_service': llm, 'tools': {n: Ledger(t.material) for n, t in tools.items()}},
+                                              idempotency_key='k-1')
     check('X-2 the router chose the route and the routed agent ran',
           state['intent'] == 'STATUS' and [s['step'] for s in state['steps']] == ['route', 'act']
           and state['steps'][1]['agent'] == 'StatusAgent')
+
+    # A2C-028: a read that fails stops the agent, before the model answers or a tool writes
+    for works in (True, False):
+        price, order, pay = Ledger(False, works), Ledger(False, works), Ledger(True)
+        fakes = {'get_price': price, 'get_order': order, 'submit_payment': pay}
+        orders = importlib.import_module('agents_service.agents.order_agent').OrderAgent()
+        done = orders.run({'tenant_id': 't1', 'query': 'q'}, {'tools': fakes}, idempotency_key='k-2')
+        check(f'A2C-028 a deterministic agent {"writes after a good read" if works else "writes nothing after a failed read"}',
+              pay.calls == int(works) and ('failure' in done) is not works)
+        seen = []
+        llm = SimulatedLLMService().add_rule('status', lambda messages: seen.append(messages) or True, '{"status": "PAID"}')
+        done = importlib.import_module('agents_service.agents.status_agent').StatusAgent().run(
+            {'tenant_id': 't1', 'query': 'q'}, {'tools': fakes, 'llm_service': llm})
+        check(f'A2C-028 a model agent {"sees the facts" if works else "is not asked without its facts"}',
+              (done.get('evaluation') == 'ACCEPTED' and "price" in str(seen[0])) if works
+              else not seen and done.get('evaluation') is None)
+
+for field in ('approval_granted', 'tenant_id'):
+    check(f'a model answer may not declare {field}', refused(lambda: g2c_v12.normalize(
+        {'agents': [{'name': 'A', 'output_schema': {'type': 'object', 'properties': {field: {}}}}]}), 'control the run'))
 
 java = json.loads((HERE / 'examples/requests/java-azure-service.json').read_text())
 java['harness'].update(e2a_contract='1.2', governance={'stages': ['redaction']})

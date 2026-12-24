@@ -1061,6 +1061,8 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 - **The critic** checks the hooks and leaves compilation to `mvn verify`.
 
 - **A model answer cannot steer the run (v1.14.5).** An `output_schema` that declares a control field, such as `approval_granted`, `tenant_id` or `outcome`, is refused. Without an `output_schema`, the answer is kept under one key, named after the agent.
+- **A failed read stops the agent (v1.16.0).** `facts(...)` throws when a read has an `error`, so the model is not asked and nothing is written. The Python agents do the same with `_facts(...)`. The facts that were read are part of the prompt.
+- **Governance is connected (v1.16.0).** `governance/ServiceConfig.build(llm, store)` returns the config with `ServiceGovernance` and the tools; pass it to `execute()`. In Python, `services/bindings.py` does this in `service_config()`, and `handle(state)` checks the request and runs the workflow. A generated test shows that a tool outside the allow-list is refused.
 
 **Approvals:** when the `approval` stage pauses a step, run the request again with the same key and `ctx.withApproval(new Approval(step, approvedBy, requestedBy))`. See [e2a-java](https://github.com/subhamviky/e2a-framework/blob/v1.21.0/java/README.md).
 
