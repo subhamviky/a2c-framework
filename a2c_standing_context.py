@@ -28,7 +28,7 @@ RULES = [
      'request. To change one, change the request and regenerate (`aidlc-build --upgrade`); a hand edit fails '
      'the gate unless a maintainer allows regeneration for this pull request.'),
     ('Infrastructure',
-     'Terraform, CI workflows, Dockerfiles and compose files change only when a maintainer allows infrastructure '
+     'Terraform, CI files of any provider, Dockerfiles and compose files change only when a maintainer allows infrastructure '
      'changes for this pull request.'),
     ('Framework-owned methods',
      'Never define or override a method E2A owns (`run`, `execute` and the sealed lifecycle). Fill the hooks '
@@ -50,7 +50,7 @@ _JAVA = {
     'The model and its limits':
         'Call the model only through the bound LLM service: no provider SDK import (`com.openai`, `com.anthropic`, '
         'Vertex AI, Bedrock Runtime) and no own `Semaphore` or `RateLimiter` (the LLM service enforces capacity). '
-        'The A2C critic checks every changed Java file, and the gate compiles them (`mvn test-compile`).',
+        'The A2C critic checks every changed Java file, and the gate compiles them with Maven (`mvn test-compile`) and fails when Maven is missing.',
     'Tests': 'Run `mvn test` before you finish. The project\'s own CI runs the tests on the pull request.',
 }
 JAVA_RULES = [(name, _JAVA.get(name, text)) for name, text in RULES]
@@ -87,7 +87,8 @@ def agents_md(request: Dict[str, Any], version: str, monorepo: bool = False) -> 
         lines.append(f"- Settings (declared in the request): {', '.join(f['settings'])}")
     lines += ['', '## Rules the gate enforces on every pull request', '']
     lines += [f'{i}. **{name}.** {text}' for i, (name, text) in enumerate(rules_for(f['runtime']), 1)]
-    lines += ['', '## Verify before you finish', '', '```bash',
+    lines += ['', '## Verify before you finish', '', 'Commit your work first: the gate checks commits, and stops when a changed file '
+              'is not committed.', '', '```bash',
               f"aidlc-verify --project {f['project'] if monorepo else '.'} --base origin/main",
               '```', '',
               'It prints each check (paths, compile, conformance, secret scan, critic) and exits 1 on any failure. '
