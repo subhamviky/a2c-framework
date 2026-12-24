@@ -21,6 +21,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from a2c_generated import record_outputs
 from a2c_concurrency import ClaimGuard, fingerprint_of, run_coro_sync, status_of
 from a2c_evaluation import ci_step, example_redteam, example_set, gate_module, normalize_evaluation
 from a2c_contracts import Contract, java as contract_java, module_name, python as contract_python, python_test as contract_python_test
@@ -455,6 +456,11 @@ class BaseProjectBootstrapper(ABC):
                 output_invalid = True
                 raise ValueError(f'[{self.bootstrapper_name}] Output validation failed')
 
+            # G2C writes some of the same files after P0 (agents/__init__.py): with this record it can tell
+            # P0's own file from one that a person changed (A2C-071)
+            own = [Path(f).resolve() for f in result['scaffolded_files'] if Path(f).is_file()]
+            record_outputs(Path(root), [p.relative_to(root).as_posix() for p in own
+                                        if p.is_relative_to(root) and p != Path(root) / SCAFFOLD_MARKER])
             self.__write_marker(root, 'complete', key, built_from)
 
             # Step 15 — latency SLO
