@@ -85,8 +85,8 @@ class Git:
         self.path = Path(path)
 
     def run(self, *args: str, env: Optional[Dict[str, str]] = None, check: bool = True) -> str:
-        proc = subprocess.run(['git', '-C', str(self.path), *args], capture_output=True, text=True,
-                              env={**os.environ, **(env or {})})
+        proc = subprocess.run(['git', '-C', str(self.path), *args], capture_output=True, encoding='utf-8',
+                              errors='surrogateescape', env={**os.environ, **(env or {})})
         if check and proc.returncode != 0:
             raise ProvenanceError(f"git {' '.join(args)}: {(proc.stderr or proc.stdout).strip()}")
         return proc.stdout.strip()
@@ -124,7 +124,7 @@ class Git:
             self.run('add', '-A', '--', *paths)
 
     def staged(self) -> List[str]:
-        return [p for p in self.run('diff', '--cached', '--name-only').splitlines() if p]
+        return [p for p in self.run('diff', '--cached', '--name-only', '-z').split('\0') if p]
 
     def latest_release_tag(self) -> Optional[str]:
         tags = self.run('tag', '--merged', 'HEAD', '--sort=-v:refname', check=False).splitlines()

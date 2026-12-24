@@ -119,6 +119,9 @@ def clean_request(request: Dict[str, Any]) -> Dict[str, Any]:
     r = copy.deepcopy(request)
     r.pop('_request_dir', None)
     r.get('context', {}).pop('contract_schemas', None)
+    for part in (r.get('context'), r.get('harness'), (r.get('harness') or {}).get('scaffold')):
+        if isinstance(part, dict):
+            part.pop('output_path', None)         # v1.15.0 (A2C-048): --output names the folder, never the request
     return r
 
 
@@ -168,10 +171,12 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
               'moved': [], 'needs_missing_file': []}
     patches: List[str] = []
     with tempfile.TemporaryDirectory() as tmp:
-        result = build(copy.deepcopy(request), Path(tmp))
+        result = build(clean_request(request), Path(tmp))
         if not result.get('success'):
             raise UpgradeError(f"regeneration failed: {result.get('errors')}")
         new = generated_files(Path(tmp), project)
+        if not new:
+            raise UpgradeError('regeneration wrote no files into its temporary folder; nothing was changed')
         candidates = [rel for rel in new if old.get(rel) is None and not (repo / rel).exists()]
         moves = _moves(candidates, sorted(set(old) - set(new)))
         missing = [rel for rel in new if old.get(rel) is not None and not (repo / rel).exists()]

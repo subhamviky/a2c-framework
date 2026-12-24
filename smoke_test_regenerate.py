@@ -135,6 +135,39 @@ for name, changed in (('agents-python', 'src/agents_service/agents/order_agent.p
         upgrade(root, build, request)
         check(f'aidlc-build {name}: --upgrade still works and keeps the change', '// my rule' in mine.read_text())
 
+# A2C-048: the request cannot name another output folder than --output
+import os
+for part in ('context', 'harness'):
+    out, elsewhere, request = folder(), folder(), example('agents-python')
+    request[part]['output_path'] = str(elsewhere)
+    try:
+        build(copy.deepcopy(request), out)
+        refused = ''
+    except ValueError as error:
+        refused = str(error)
+    check(f'aidlc-build refuses a {part}.output_path that is not --output, and writes nothing',
+          f'{part}.output_path' in refused and not files(out) and not files(elsewhere))
+out, request, cwd = folder(), example('agents-python'), os.getcwd()
+request['context']['output_path'] = './'
+os.chdir(out)
+try:
+    root = Path(build(copy.deepcopy(request), Path('.'))['project_root'])
+    manifest = json.loads((root / '.a2c' / 'manifest.json').read_text(encoding='utf-8'))
+    check('the same folder is accepted, and the manifest does not keep it',
+          len(manifest['files']) > 20 and 'output_path' not in manifest['request']['context'])
+    tf = root / 'infra' / 'main.tf'
+    tf.write_text(tf.read_text(encoding='utf-8') + '\n# mine\n', encoding='utf-8')
+    check('a changed file stops the next build', build(copy.deepcopy(request), Path('.'))['success'] is False)
+    manifest['request']['context']['output_path'] = './'             # as v1.14.5 and earlier wrote it
+    (root / '.a2c' / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    os.chdir(root.parent)
+    upgrade(root, build)
+    after = json.loads((root / '.a2c' / 'manifest.json').read_text(encoding='utf-8'))
+    check('an upgrade ignores a saved output_path: the change is kept, and the manifest still lists the files',
+          '# mine' in tf.read_text(encoding='utf-8') and after['files'].keys() == manifest['files'].keys())
+finally:
+    os.chdir(cwd)
+
 # monorepo: the workflows live outside the project folder
 out, request = folder(), example('agents-python')
 request['context']['repository_layout'] = 'monorepo'

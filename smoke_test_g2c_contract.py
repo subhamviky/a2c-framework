@@ -4,6 +4,7 @@ chain, shared abstract classes, the factory, governance, JSON input and the
 FastAPI router. Template mode and in-memory doubles only.
 Run: python smoke_test_g2c_contract.py"""
 import json, os, sys, tempfile
+from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from a2c_concurrency import InMemoryClaimStore, Deadline
@@ -161,15 +162,57 @@ try:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     import generator_api_router as api
-    app = FastAPI(); app.include_router(api.router); api.configure_generator({})
+    from fastapi import HTTPException
+    app = FastAPI(); app.include_router(api.router)
     c = TestClient(app); d9 = tempfile.mkdtemp()
+    check('A2C-036: nothing is generated before the server is configured',
+          c.post('/api/v1/g2c/generate', json={'generator_type': 'e2a_abstract', 'runtime': 'node'}).status_code == 503)
+
+    def sign_in(request):
+        tenant = {'key-a': 'acme', 'key-b': 'globex', 'key-c': '../acme'}.get(request.headers.get('x-api-key'))
+        if tenant is None:
+            raise HTTPException(401)
+        return tenant
+    for missing in (lambda: api.configure_generator({'output_path': d9}), lambda: api.configure_generator({}, sign_in)):
+        try:
+            missing(); check('A2C-036: the router does not start without a sign-in or an output folder', False)
+        except ValueError:
+            check('A2C-036: the router does not start without a sign-in or an output folder', True)
+    api.configure_generator({'output_path': d9, 'idempotency_store': InMemoryClaimStore()}, authenticate=sign_in)
+    c.headers['x-api-key'] = 'key-a'
     check('GET /health', c.get('/api/v1/g2c/health').json() == {'status': 'ok'})
-    resp = c.post('/api/v1/g2c/e2a/abstract', json={'runtime': 'node', 'output_path': d9}).json()
+    resp = c.post('/api/v1/g2c/e2a/abstract', json={'runtime': 'node'}).json()
     check('POST /e2a/abstract generates', resp['success'] and resp['generated_files'][0].endswith('e2aBase.ts'))
     resp = c.post('/api/v1/g2c/generate', json={'generator_type': 'a2c_inherited', 'runtime': 'python',
-                                               'agent_name': 'ApiAgent', 'output_path': d9})
+                                               'agent_name': 'ApiAgent'})
     check('POST /generate chains through the workflow', resp.status_code == 200 and resp.json()['success'])
-    check('invalid request -> 400', c.post('/api/v1/g2c/e2a/abstract', json={'runtime': 'cobol', 'output_path': d9}).status_code == 400)
+    check('invalid request -> 400', c.post('/api/v1/g2c/e2a/abstract', json={'runtime': 'cobol'}).status_code == 400)
+    check('A2C-036: files go to the folder of the signed-in tenant',
+          all(Path(f).is_relative_to(Path(d9).resolve() / 'acme') for f in resp.json()['generated_files']))
+    secret = Path(d9) / 'server.json'; secret.write_text('{"generator_type": "e2a_abstract", "runtime": "node"}')
+    base = {'generator_type': 'e2a_inherited', 'runtime': 'python', 'agent_name': 'ApiAgent'}
+    before = sorted(Path(d9).rglob('*'))
+    for name, body, status in (
+            ('an output folder', {'output_path': '/tmp/elsewhere'}, 400),
+            ('a file of the server', {'source': 'json', 'config_path': str(secret)}, 400),
+            ('a class file of the server', {'abstract_class_source': 'path', 'abstract_class_path': str(secret)}, 400),
+            ('a class file without its source', {'abstract_class_path': str(secret)}, 400),
+            ('a file through the scaffold', {'scaffold': {'source': 'json', 'config_path': str(secret)}}, 400),
+            ('a folder through the scaffold', {'scaffold': {'project_name': 'svc', 'output_path': '/tmp/x'}}, 400),
+            ('a file through the abstract class', {'abstract_class_config': {'source': 'json'}}, 400),
+            ('an internal field', {'project_root': '/tmp/x'}, 400),
+            ('a name that is a path', {'agent_name': '../../Agent'}, 400),
+            ('another tenant', {'tenant_id': 'globex'}, 403),
+            ('another tenant through the scaffold', {'scaffold': {'project_name': 'svc', 'tenant_id': 'globex'}}, 403)):
+        r9 = c.post('/api/v1/g2c/generate', json={**base, **body})
+        check(f'A2C-036: a request cannot name {name}', r9.status_code == status)
+    check('A2C-036: the refused requests wrote nothing', sorted(Path(d9).rglob('*')) == before)
+    for key in ('', 'key-c'):
+        check('A2C-036: no sign-in, or a tenant that is a path: 401',
+              c.post('/api/v1/g2c/generate', json=base, headers={'x-api-key': key}).status_code == 401)
+    mine, other = (c.post('/api/v1/g2c/generate', json=base, headers={'x-api-key': k}).json() for k in ('key-a', 'key-b'))
+    check('A2C-036: two tenants with the same request get their own files',
+          mine['success'] and other['success'] and not set(mine['generated_files']) & set(other['generated_files']))
 except ImportError:
     print('SKIP router checks (fastapi not installed)')
 

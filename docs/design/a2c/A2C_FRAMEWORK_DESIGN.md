@@ -338,7 +338,7 @@ The model is bound through E2A: `--llm profile:<name>` takes any provider profil
 
 | Check | Fails when |
 |---|---|
-| Paths | `.a2c/` or `.env.example` changed without the regeneration allowance; a declaration (`pyproject.toml`, `pom.xml`, lock or requirements file) changed without it; Terraform, CI, Dockerfile or compose changed without the infrastructure allowance; any other `.env*` file changed |
+| Paths | `.a2c/` or `.env.example` changed without the regeneration allowance; a declaration (`pyproject.toml`, `pom.xml`, lock or requirements file) changed without it; Terraform, CI, Dockerfile or compose changed without the infrastructure allowance; any other `.env*` file changed; a changed file that is not a readable file (v1.15.0; file names are read unquoted, so an umlaut or a quote hides nothing) |
 | Compile | A changed Python file does not compile |
 | Conformance | `e2a.conformance` reports a finding the merge base did not have. Findings are compared without line numbers, so code that only moved is not new |
 | Secret scan | E2A's secret patterns match a changed file |
@@ -407,7 +407,7 @@ The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are descri
 | `critic_report` | dict | `CodeCriticAgent` | `{score, model_score, pattern_check, missing, passed, regenerations}`. |
 | `artifacts` | dict | Chain | Relative path → SHA-256 of what was written. |
 | `agent_scores` | dict | Agents | Per-agent evaluation score. |
-| `status` | str | Chain | `GENERATED`, `AGENT_FAILED`, `CRITIC_THRESHOLD_NOT_MET`, `ARTIFACT_CONFLICT`; on duplicates `REPLAYED`, `IN_PROGRESS`, `CONFLICT`, `RECOVERY_REQUIRED`, `FAILED_FINAL` (from `BaseWorkflow`). |
+| `status` | str | Chain | `GENERATED`, `AGENT_FAILED`, `CRITIC_THRESHOLD_NOT_MET`, `QUALITY_THRESHOLD_NOT_MET` and `SECRET_IN_ARTIFACT` (v1.15.0), `ARTIFACT_CONFLICT`; on duplicates `REPLAYED`, `IN_PROGRESS`, `CONFLICT`, `RECOVERY_REQUIRED`, `FAILED_FINAL` (from `BaseWorkflow`). |
 | `response`, `outcome` | — | Chain | Run summary (all artifacts) and physical outcome; what a replay restores. |
 | `correlation_id`, `idempotency_key`, `message_log`, `failed_keys`, `errors` | — | `BaseWorkflow` / agents | Propagation fields and errors. |
 
@@ -439,7 +439,7 @@ Since v1.6.0 (`method: ast`), Python code is read from its syntax tree: imported
 | `a2c_min_confidence` (`A2C_MIN_CONFIDENCE`) | 0.75 | Agent fallback threshold and critic threshold |
 | `a2c_max_latency` (`A2C_MAX_LATENCY`) | 30 s | Per-agent latency SLO |
 | `a2c_max_tokens` (`A2C_MAX_TOKENS`) | 32 000 | Per-agent token budget |
-| `a2c_max_regenerations` (`A2C_MAX_REGENERATIONS`) | 2 | NFR-module regenerations after a failed review |
+| `a2c_max_regenerations` (`A2C_MAX_REGENERATIONS`) | 2 | Repeats of a step whose result did not pass its check |
 | `a2c_sequence` (`A2C_SEQUENCE`) | `nfr_first` | Agent order |
 | `a2c_write_artifacts` (`A2C_WRITE_ARTIFACTS`) | true | Write into `project_root` |
 | `critic_model_id` (`CRITIC_MODEL_ID`) | — | Model for `CodeCriticAgent` (passed as that run's `model_id`) |
@@ -629,6 +629,8 @@ Resolution example: a developer supplies `mandatory_nfrs = ['Audit']`; `_apply_p
 
 The critic reviews the observability and NFR modules together (both carry every mandatory NFR pattern; the business module removed in v1.2 added none). Below the threshold, CodeGen (NFR module) runs again with the critic's `missing` list in the prompt, followed by the critic, at most `a2c_max_regenerations` times. Fleet model capacity must be sized including these retries.
 
+The critic reads only code. Since v1.15.0 the chain therefore checks the specification, Terraform and pipeline texts with their agent's own score, right after the step: a text below the threshold is asked for again with the missing parts, at most `a2c_max_regenerations` times, and a password or key as text stops the run at once. Nothing is written in either case.
+
 ## 10. Concurrency and Capacity
 
 ![Figure 12 — Where each bound lives](images/09_capacity.png)
@@ -689,7 +691,7 @@ workflow = SDLCWorkflow(config=config, agents=agents)
 
 | Suite | What it shows |
 |---|---|
-| `smoke_test_a2c.py` (27 checks, real `e2a_base`) | Validation result vs exception; happy path in NFR-first order (6 runs); the critic validates against the NFR module; mandatory NFRs injected; `generation_key`; critic = min(model, pattern); critic on the cheaper model; artifacts in the workspace; claim `SUCCEEDED`; replay without a model call with artifacts in `response`; unapproved cloud stops before any model call; comment-only NFRs fail the pattern check; one regeneration fixes them; persistent failure stops after 2 with nothing written; conflict on the first write → retryable; conflict after earlier writes → `UNKNOWN`; an unapproved cloud settles `FAILED_FINAL` (v1.6); topology order (5 runs); `tenant_id` required; P0 → A2C through `BootstrapAndGenerateWorkflow`; `a2c_base.py` passes G2C's `a2c_abstract` critic. |
+| `smoke_test_a2c.py` (42 checks, real `e2a_base`) | Validation result vs exception; happy path in NFR-first order (6 runs); the critic validates against the NFR module; mandatory NFRs injected; `generation_key`; critic = min(model, pattern); critic on the cheaper model; artifacts in the workspace; claim `SUCCEEDED`; replay without a model call with artifacts in `response`; unapproved cloud stops before any model call; comment-only NFRs fail the pattern check; one regeneration fixes them; persistent failure stops after 2 with nothing written; conflict on the first write → retryable; conflict after earlier writes → `UNKNOWN`; an unapproved cloud settles `FAILED_FINAL` (v1.6); topology order (5 runs); `tenant_id` required; P0 → A2C through `BootstrapAndGenerateWorkflow`; `a2c_base.py` passes G2C's `a2c_abstract` critic. |
 | `smoke_test_evaluation.py` (21 checks, v1.2.1, v1.6) | Refusals of a malformed evaluation; the generated gate, sets and CI step; one runnable case per agent with its `expect`; the gate passes out of the box on all seven stages, its evidence labelled wiring on the simulated profile; a request routed to the wrong agent fails it; a case without `expect` fails it; the red-team cases; Phase C with a planted secret and an R1 override. |
 | `smoke_test_critic_v160.py` (17 checks, v1.6) | G2C's semantic review; TypeScript and Go syntax checks (G2C design document, Section 8.5); the Python NFR check passes NFRs written as code and fails NFRs only named in a docstring, comment or log message; Java keeps the pattern check; an invalid build reported not retryable with a next step. |
 | `smoke_test_aidlc_integration.py` (15 checks) | AI-DLC Phase B runs the real `SDLCWorkflow`; five artifacts written into the P0 workspace; the build reaches `E2A_VERIFIED`. |

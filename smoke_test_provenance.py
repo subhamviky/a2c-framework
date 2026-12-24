@@ -264,5 +264,15 @@ with tempfile.TemporaryDirectory() as tmp:
           and 'Assisted-by: a2c-framework/' in mutation['message']['body'] and 'AIDLC-Run:' in mutation['message']['body'])
     check('signed mode: every file of the commit is sent',
           len(mutation['fileChanges']['additions']) == len(git(wrepo, 'diff', '--name-only', base, 'HEAD').splitlines()))
+    special = 'Grö\tße "x".txt'                                      # A2C-069: git quotes such a name
+    (wrepo / special).write_text('content\n', encoding='utf-8')
+    git(wrepo, 'switch', '-q', '-c', 'aidlc/special')
+    git(wrepo, 'add', '-A')
+    git(wrepo, 'commit', '-q', '-m', 'special name')
+    calls.clear()
+    SP.recreate(wrepo, 'acme/landscape', 'aidlc/special', git(wrepo, 'rev-parse', 'HEAD~1'), fake_github)
+    sent = next(b for m, p, b in calls if p == '/graphql')['variables']['input']['fileChanges']['additions']
+    check('signed mode: a special character in a name keeps the name and the content',
+          sent == [{'path': special, 'contents': 'Y29udGVudAo='}])
 
 print(f'\n{passed} provenance checks passed')

@@ -170,6 +170,20 @@ with tempfile.TemporaryDirectory() as tmp:
           not V.gate(repo / PROJECT, 'main', allow_infra=True, allow_regeneration=True)['passed']
           and failed(env, 'paths'))
 
+    # A2C-049: git quotes a name with a special character, and the gate looked for the quoted text
+    key = 'import anthropic\nAWS_KEY = "AKIA' + 'ABCDEFGHIJKLMNOP"\n'
+    for n, stem in enumerate(('größe', 'tab\there', 'quote"d', 'line\nbreak', '発注')):
+        named = pull_request(repo, f'agent/name-{n}', append(f'src/image_py_service/services/{stem}.py', key))
+        check(f'{stem!r}: the key and the provider SDK are found', failed(named, 'secret_scan')
+              and failed(named, 'critic_concurrency')
+              and named['changed'] == [f'A src/image_py_service/services/{stem}.py'])
+        named = pull_request(repo, f'agent/infra-{n}', append(f'deploy/{stem}.tf', '# more\n'))
+        check(f'{stem!r}: a Terraform file needs the allowance', failed(named, 'paths'))
+
+    def link(project):
+        (project / 'src' / 'image_py_service' / 'gone.py').symlink_to('nowhere.py')
+    check('a changed file that cannot be read fails the gate', failed(pull_request(repo, 'agent/link', link), 'paths'))
+
     git(repo, 'switch', '-q', 'agent/good')
     out = io.StringIO()
     with redirect_stdout(out):

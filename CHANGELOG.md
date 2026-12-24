@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.15.0 · Nothing is written, checked or named by accident
+
+### Fixed
+- **Bad infrastructure, pipeline and specification texts are no longer written (A2C-041, A2C-042). Behaviour change.** A sentence such as "I am sorry, I cannot do that." could become `infra/main.tf`, and the build reported success. Now each of these steps is checked. A text below `a2c_min_confidence` is asked for again with what is missing, at most `a2c_max_regenerations` times. Then the run ends with `QUALITY_THRESHOLD_NOT_MET`. A password or key written as text ends it at once with `SECRET_IN_ARTIFACT`. The specification step is now told every mandatory requirement by name.
+- **Your changes survive a request that has its own `output_path` (A2C-048, #103). Behaviour change.** Such a request wrote past the check for changed files, and an upgrade replaced them without a patch. `--output` is now the only place that names the folder: a build whose request names another one is refused, and an upgrade ignores a saved one.
+- **Security: `aidlc-verify` checks files with an umlaut or another special character in their name (A2C-049).** Git puts such a name in quotes, and the gate then skipped the file without a word. A changed file that cannot be read now fails the gate. The same fix sends such files correctly with `signed: true` (A2C-069).
+- **Security: the G2C web interface takes the tenant and the output folder from the server (A2C-036). Behaviour change.** A caller could name them, and could have a file of the server read.
+
+### For users of the G2C web interface
+1. Pass a sign-in function and an output folder: `configure_generator({'output_path': ..., ...}, authenticate=tenant_of_caller)`. The function gets the FastAPI request, and returns the tenant or raises `HTTPException(401)`.
+2. Remove `output_path`, `config_path`, `source: "json"` and `abstract_class_path` from your requests. They are refused now, like fields that are not in the request schema.
+3. Find your files in `<output_path>/<tenant>/`.
+
+### For users of `aidlc-build`
+Remove `output_path` from `context` and `harness` in the request, and use `--output`. If a project's `.a2c/manifest.json` lists no files, its earlier upgrade was affected: compare the project with your last commit, and upgrade with `--baseline`.
+
 ## v1.14.5 · Safer Java services
 
 ### Fixed

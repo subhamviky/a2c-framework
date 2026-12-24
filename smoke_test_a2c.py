@@ -140,6 +140,45 @@ r = SDLCWorkflow(config=cfg6).execute(dev(root6), cfg6)
 check('critic below threshold after 2 regenerations', r['status'] == 'CRITIC_THRESHOLD_NOT_MET' and llm6.calls == 10)
 check('nothing is written when the critic fails', not any(os.scandir(root6)))
 
+# ---- 6b A2C-041: a bad infrastructure, pipeline or specification text is repeated, then stops the run
+class BadStep(FakeLLM):
+    """Answers one specialist with `text`, `times` times."""
+    def __init__(self, role, text, times=99):
+        super().__init__()
+        self.role, self.text, self.times, self.seen = role, text, times, []
+    async def _dispatch_upstream_call(self, messages, *a, **k):
+        if self.role in messages[0]['content']:
+            self.seen.append(messages[-1]['content'])
+            if len(self.seen) <= self.times:
+                return {'text': self.text, 'metadata': {'tokens_used': 50}}
+        return await super()._dispatch_upstream_call(messages, *a, **k)
+
+for role, agent in (('requirements architect', 'RequirementsAgent'), ('infrastructure engineer', 'IaCAgent'),
+                    ('CI/CD engineer', 'CICDAgent')):
+    root6b, llm6b = tempfile.mkdtemp(), BadStep(role, 'I am sorry, I cannot do that.')
+    cfg6b = {'llm_service': llm6b, 'idempotency_store': InMemoryIdempotencyStore()}
+    r = SDLCWorkflow(config=cfg6b).execute(dev(root6b), cfg6b)
+    check(f'{agent}: a bad text is asked for three times, then nothing is written',
+          r['status'] == 'QUALITY_THRESHOLD_NOT_MET' and len(llm6b.seen) == 3 and not any(os.scandir(root6b))
+          and any(agent in e for e in r['errors']))
+    check(f'{agent}: the repeat says what is missing', 'fix: score' in llm6b.seen[1])
+    root6b, llm6b = tempfile.mkdtemp(), BadStep(role, 'Sorry.', times=1)
+    r = SDLCWorkflow(config={'llm_service': llm6b}).execute(dev(root6b), {'llm_service': llm6b})
+    check(f'{agent}: a good second answer is used', r['status'] == 'GENERATED' and len(llm6b.seen) == 2
+          and 'regeneration_feedback' not in r)
+GOOD_TF = ('resource "aws_sqs_queue" "dlq" { name = "svc-dlq" }\nresource "aws_sqs_queue" "main" {\n'
+           ' name = "svc"\n redrive_policy = "dlq"\n}\n')
+for line, stops in (('resource "aws_db_instance" "d" { password = "hunter2-hunter2" }', True),
+                    ('variable "db_password" {\n type = string\n default = "hunter2-hunter2"\n}', True),
+                    ('key = "AKIA' + 'ABCDEFGHIJKLMNOP"', True),
+                    ('value_source { secret_key_ref { secret = "orders-db" } }', False),
+                    ('password = "${var.db_password}"', False), ('variable "db_password" { sensitive = true }', False)):
+    root6c, llm6c = tempfile.mkdtemp(), BadStep('infrastructure engineer', GOOD_TF + line)
+    r = SDLCWorkflow(config={'llm_service': llm6c}).execute(dev(root6c), {'llm_service': llm6c, 'a2c_min_confidence': 0.5})
+    check(f'a secret as text stops the run, a reference does not: {line[:36]!r}',
+          (r['status'] == 'SECRET_IN_ARTIFACT' and len(llm6c.seen) == 1 and not any(os.scandir(root6c))
+           and 'hunter2' not in str(r['errors'])) if stops else r['status'] == 'GENERATED')
+
 # ---- 7 competing writer: conditional write is a typed conflict
 class Racer(LocalArtifactWriter):
     def __init__(self, at): self.at, self.n = at, 0

@@ -71,7 +71,8 @@ def path_findings(changed: List[Tuple[str, str]], allow_infra: bool, allow_regen
 
 
 def _git(repo: Path, *args: str) -> str:
-    proc = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True)
+    proc = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, encoding='utf-8',
+                          errors='surrogateescape')
     if proc.returncode != 0:
         raise VerifyError(f"git {' '.join(args)}: {proc.stderr.strip()}")
     return proc.stdout
@@ -80,13 +81,13 @@ def _git(repo: Path, *args: str) -> str:
 def changed_files(repo: Path, project_rel: str, base: str) -> Tuple[str, List[Tuple[str, str]]]:
     """(merge base, [(status, path relative to the project)]) of HEAD against `base`."""
     merge_base = _git(repo, 'merge-base', base, 'HEAD').strip()
-    out = _git(repo, 'diff', '--name-status', '--no-renames', merge_base, 'HEAD', '--', project_rel or '.')
+    # -z: git quotes a name with a special character otherwise, and no rule or file matches the quoted text
+    out = _git(repo, 'diff', '--name-status', '--no-renames', '-z', merge_base, 'HEAD', '--', project_rel or '.')
     prefix = f'{project_rel}/' if project_rel else ''
     changed = []
-    for line in out.splitlines():
-        status, _, path = line.partition('\t')
-        if path:
-            changed.append((status, path[len(prefix):] if path.startswith(prefix) else path))
+    fields = out.split('\0')
+    for status, path in zip(fields[::2], fields[1::2]):
+        changed.append((status, path[len(prefix):] if path.startswith(prefix) else path))
     return merge_base, changed
 
 
@@ -114,8 +115,14 @@ def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration
                               'allowances': {'infra': allow_infra, 'regeneration': allow_regeneration}}
     paths = path_findings(changed, allow_infra, allow_regeneration)
     present = [p for s, p in changed if not s.startswith('D')]
-    result = C.verify(project, present, _baseline_conformance(repo, project_rel, merge_base),
-                      ['bash', '-c', test_command] if test_command else None)
+    unread = [p for p in present if not (project / p).is_file()]     # never skip what cannot be read
+    paths += [f'{p}: not a readable file here, so it was not checked' for p in unread]
+    # a broken link would also stop the conformance check, so the other checks wait until it is gone
+    if unread:
+        result = {'checks': {'others': 'not run, because a changed file cannot be read'}, 'failures': []}
+    else:
+        result = C.verify(project, present, _baseline_conformance(repo, project_rel, merge_base),
+                          ['bash', '-c', test_command] if test_command else None)
     checks = {'paths': 'passed' if not paths else paths, **result['checks']}
     if not test_command:
         checks['tests'] = "not run here: the project's own CI runs them (pass --test-command to run them)"
@@ -163,7 +170,7 @@ def main(argv=None) -> int:
         Path(args.report).write_text(text + '\n', encoding='utf-8')
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
-        with open(summary, 'a', encoding='utf-8') as fh:
+        with open(summary, 'a', encoding='utf-8', errors='backslashreplace') as fh:
             fh.write(_summary(report))
     return 0 if report['passed'] else 1
 

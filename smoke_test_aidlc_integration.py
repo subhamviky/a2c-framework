@@ -31,7 +31,7 @@ class LLM(BaseLLMAgentService):
         elif 'A2C base abstract' in sysm: t = T.a2c_abstract('python')
         elif 'inherited A2C agent' in sysm: t = T.inherited('a2c_inherited', 'python', 'SettlementAgent',
                                                            'from common.a2c_base import SDLCAssistantAgent')
-        elif 'requirements architect' in sysm: t = 'Clean Architecture layers\n' + '\n'.join(MANDATORY_NFRS)
+        elif 'requirements architect' in sysm: t = 'Clean Architecture layers\n' + '\n'.join(MANDATORY_NFRS + ['Audit'])
         elif 'infrastructure engineer' in sysm: t = 'resource "aws_sqs_queue" "dlq" { name = "x" }\n' * 4
         elif 'CI/CD engineer' in sysm: t = 'on:\n push:\npermissions:\n  id-token: write\njobs:\n  scan: [trivy]\n  deploy: [x]\n'
         elif 'senior architect' in sysm: t = json.dumps({'score': 0.95, 'missing': []})

@@ -192,6 +192,21 @@ def _strip_fences(t: str) -> str:
     return t.strip()
 
 
+# A credential written as text in Terraform. `secret = "name"` is not here: a cloud reference names a secret that way.
+_SECRET_KEY = r'(?:password|passwd|client_secret|secret_key|secret_string|secret_data|api_key|access_key|auth_token)'
+_LITERAL_SECRET = re.compile(
+    rf'(?i)\w*{_SECRET_KEY}["\']?\s*[=:]\s*["\'][^"\'$]{{4,}}["\']'
+    rf'|variable\s+"\w*{_SECRET_KEY}"\s*\{{[^}}]*?\bdefault\s*=\s*"[^"$]{{4,}}"')
+
+
+def literal_secrets(text: str) -> List[str]:
+    """Kinds of secret written as text in a generated artifact; never the value."""
+    from e2a.release import SECRET_PATTERNS
+    # E2A's 'literal secret' also matches a reference by name; _LITERAL_SECRET covers the values
+    found = [name for name, pattern in SECRET_PATTERNS if name != 'literal secret' and pattern.search(text or '')]
+    return found + (['a password or key as a literal value'] if _LITERAL_SECRET.search(text or '') else [])
+
+
 # ═══════════════════════════════════════════════════════════════════ agents
 class SDLCAssistantAgent(BaseAgent):
     """A2C base agent. run() is inherited from BaseAgent and never overridden;
@@ -248,6 +263,13 @@ class SDLCAssistantAgent(BaseAgent):
         state.setdefault('agent_scores', {})[self.agent_name] = report['score']
         return report['score']
 
+    def _score(self, state, checks: Dict[str, Any]) -> float:
+        """The share of checks that pass. The chain repeats the step with the names of the others."""
+        score = sum(map(bool, checks.values())) / len(checks)
+        state.setdefault('agent_scores', {})[self.agent_name] = score
+        state.setdefault('agent_gaps', {})[self.agent_name] = [name for name, ok in checks.items() if not ok]
+        return score
+
     def _fallback(self, state, ctx):
         missing = (state.get('nfr_check_detail') or {}).get('missing', [])
         return {'text': state.get(self.artifact_field, ''), 'degraded': True,
@@ -266,16 +288,17 @@ class RequirementsAgent(SDLCAssistantAgent):
     def _system_prompt(self, state) -> str:
         return ('You are a requirements architect. Produce the project specification: the '
                 'TypedDict/DTO schema, the NFR list with the enforcing mechanism for each, the '
-                'Clean Architecture layer map and the E2A class mapping. Return Markdown.')
+                'Clean Architecture layer map and the E2A class mapping. Return Markdown.\n'
+                f'Name every one of these NFRs: {", ".join(state.get("mandatory_nfrs", []))}.')
 
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
         state['spec'] = text
-        checks = [bool(text), all(n.lower() in text.lower() for n in state.get('mandatory_nfrs', [])),
-                  bool(re.search(r'layer|architecture', text, re.I))]
-        score = sum(checks) / len(checks)
-        state.setdefault('agent_scores', {})[self.agent_name] = score
-        return score
+        absent = [n for n in state.get('mandatory_nfrs', []) if n.lower() not in text.lower()]
+        return self._score(state, {
+            'a text': text,
+            f'the NFRs {", ".join(absent)}': not absent,
+            'the architecture layers': re.search(r'layer|architecture', text, re.I)})
 
 
 class CodeGenAgent(SDLCAssistantAgent):
@@ -324,12 +347,11 @@ class IaCAgent(SDLCAssistantAgent):
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
         state['generated_iac'] = text
-        checks = [len(text) > 100, bool(re.search(r'\b(resource|module)\s+"', text)),
-                  bool(re.search(r'dlq|dead[_-]?letter|redrive', text, re.I)),
-                  not re.search(r'(?i)(secret|password)\s*=\s*"[^"$]{4,}"', text)]
-        score = sum(checks) / len(checks)
-        state.setdefault('agent_scores', {})[self.agent_name] = score
-        return score
+        return self._score(state, {
+            'a complete configuration': len(text) > 100,
+            'a resource or module': re.search(r'\b(resource|module)\s+"', text),
+            'a dead-letter queue': re.search(r'dlq|dead[_-]?letter|redrive', text, re.I),
+            'no secret as text': not re.search(r'(?i)(secret|password)\s*=\s*"[^"$]{4,}"', text)})
 
 
 class CICDAgent(SDLCAssistantAgent):
@@ -344,12 +366,10 @@ class CICDAgent(SDLCAssistantAgent):
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
         state['generated_cicd'] = text
-        checks = [bool(re.search(r'(?m)^on:', text)), 'jobs:' in text,
-                  'id-token: write' in text, bool(re.search(r'deploy', text, re.I)),
-                  bool(re.search(r'trivy|scan', text, re.I))]
-        score = sum(checks) / len(checks)
-        state.setdefault('agent_scores', {})[self.agent_name] = score
-        return score
+        return self._score(state, {
+            'on:': re.search(r'(?m)^on:', text), 'jobs:': 'jobs:' in text,
+            'id-token: write': 'id-token: write' in text, 'a deploy step': re.search(r'deploy', text, re.I),
+            'an image scan': re.search(r'trivy|scan', text, re.I)})
 
 
 class CodeCriticAgent(BaseAgent):
@@ -468,12 +488,26 @@ class SDLCAgentChain:
     (it exposes run() with the agent signature). Order is NFR-first by default
     (config['a2c_sequence']='nfr_first'); 'topology' runs the five agents once
     each. Regenerates the NFR module with the critic's findings while the score
-    is below threshold (≤ a2c_max_regenerations). Writes artifacts only after
-    the critic passes. Stops at the next step boundary when the deadline
+    is below threshold (≤ a2c_max_regenerations). Since v1.15.0 the specification,
+    infrastructure and pipeline steps are repeated in the same way, and a secret
+    as text stops the run at once. Writes artifacts only after every check
+    passes. Stops at the next step boundary when the deadline
     expires or an agent records an error."""
+
+    # the critic reads only the code, so these texts are checked right after their step
+    CHECKED = {'RequirementsAgent': 'spec', 'IaCAgent': 'generated_iac', 'CICDAgent': 'generated_cicd'}
 
     def __init__(self, agents: Dict[str, BaseAgent], writer: LocalArtifactWriter = None):
         self.agents, self.writer = agents, writer or LocalArtifactWriter()
+
+    @staticmethod
+    def _gaps(name, state, threshold) -> Optional[str]:
+        """Why the step's own check did not pass, or None."""
+        score = state.get('agent_scores', {}).get(name)
+        if score is None:                        # no check ran: only a fallback says that there is no answer
+            return 'no usable answer' if state.get('evaluation') == 'FALLBACK' else None
+        gaps = state.get('agent_gaps', {}).get(name) or 'its own check'
+        return None if score >= threshold else f'score {score:.2f} below {threshold}; missing: {gaps}'
 
     def run(self, state, config=None, **kw):
         config = config or {}
@@ -504,12 +538,27 @@ class SDLCAgentChain:
                                         deadline=deadline, **limits, **extra, **kw)
             return out, len(out.get('errors', [])) > before
 
-        for name, mode in seq:
-            state, failed = step(name, mode)
-            if failed:
-                return self._fail(state, failed_keys, base_key, 'AGENT_FAILED')
-
         threshold = float(cfg['a2c_min_confidence'])
+        for name, mode in seq:
+            for attempt in range(int(cfg['a2c_max_regenerations']) + 1):
+                state.get('agent_scores', {}).pop(name, None)
+                state, failed = step(name, mode)
+                if failed:
+                    return self._fail(state, failed_keys, base_key, 'AGENT_FAILED')
+                secrets = literal_secrets(state.get(self.CHECKED[name])) if name in self.CHECKED else []
+                if secrets:
+                    state.setdefault('errors', []).append(
+                        f'{name}: the generated text holds {", ".join(secrets)}; nothing was written')
+                    return self._fail(state, failed_keys, base_key, 'SECRET_IN_ARTIFACT')
+                gaps = self._gaps(name, state, threshold) if name in self.CHECKED else None
+                if not gaps:
+                    break
+                state['regeneration_feedback'] = gaps
+            state.pop('regeneration_feedback', None)
+            if gaps:
+                state.setdefault('errors', []).append(f'{name}: {gaps}, after {attempt} repeats; nothing was written')
+                return self._fail(state, failed_keys, base_key, 'QUALITY_THRESHOLD_NOT_MET')
+
         regen = 0
         while (state.get('critic_report') or {}).get('score', 0.0) < threshold \
                 and regen < int(cfg['a2c_max_regenerations']):

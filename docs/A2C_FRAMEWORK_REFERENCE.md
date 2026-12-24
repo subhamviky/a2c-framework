@@ -270,6 +270,7 @@ Policy checks that depend on configuration at run time (for example the `approve
 2. It runs each agent with the per-step idempotency key `<generation_key>:<agent>:<mode>`, the shared deadline, and the agent limits. The critic runs with `model_id = critic_model_id` when that is set.
 3. The deadline is checked before each step. An agent that records an error stops the chain with status `AGENT_FAILED`.
 4. While the critic score is below `a2c_min_confidence` it regenerates the NFR module, passing the critic's `missing` list back as `regeneration_feedback`, up to `a2c_max_regenerations` times. If the score is still below the threshold the chain stops with status `CRITIC_THRESHOLD_NOT_MET`; nothing is written.
+   Since v1.15.0 the specification, infrastructure and pipeline texts are checked in the same way, right after their step: below the limit the step runs again with what is missing, up to the same number of times, then the run ends with `QUALITY_THRESHOLD_NOT_MET`. A password or key written as text ends it at once with `SECRET_IN_ARTIFACT`. In both cases nothing is written.
 5. Only after the critic passes does it write the artifacts (default paths: `docs/a2c/spec.md`, `src/generated/observability.<ext>`, `src/generated/nfr.<ext>`, `infra/main.tf`, `.github/workflows/a2c-ci.yml`; overridable with `a2c_artifact_paths`). `status` becomes `GENERATED`.
 
 **Settings** (registered in E2A's central registry, resolved kwargs > config > environment > default):
@@ -279,7 +280,7 @@ Policy checks that depend on configuration at run time (for example the `approve
 | `a2c_min_confidence` | `A2C_MIN_CONFIDENCE` | 0.75 | Agent fallback threshold and critic pass mark. |
 | `a2c_max_latency` | `A2C_MAX_LATENCY` | 30.0 | Per-agent latency SLO in seconds. |
 | `a2c_max_tokens` | `A2C_MAX_TOKENS` | 32000 | Per-agent token budget. |
-| `a2c_max_regenerations` | `A2C_MAX_REGENERATIONS` | 2 | Business-code regenerations after a failed review. |
+| `a2c_max_regenerations` | `A2C_MAX_REGENERATIONS` | 2 | Repeats of a step whose result did not pass its check. |
 | `a2c_sequence` | `A2C_SEQUENCE` | `nfr_first` | `nfr_first` or `topology`. |
 | `a2c_write_artifacts` | `A2C_WRITE_ARTIFACTS` | true | Write artifacts into `dev_request.project_root`. |
 | `critic_model_id` | `CRITIC_MODEL_ID` | unset | Model for `CodeCriticAgent` (a cheaper one). |
@@ -319,6 +320,7 @@ class DevRequest(TypedDict, total=False):
     artifacts: dict         # relative path -> sha256 of what was written
     agent_scores: dict      # per-agent quality scores
     status: str             # GENERATED | AGENT_FAILED | CRITIC_THRESHOLD_NOT_MET | ARTIFACT_CONFLICT
+                            # | QUALITY_THRESHOLD_NOT_MET | SECRET_IN_ARTIFACT
     trace_id: str           # written by BaseAgent.run()
     request_id: str         # written by BaseAgent.__ensure_idempotency
     errors: List[str]       # error accumulator
@@ -581,7 +583,7 @@ A request declares what projects used to patch by hand after scaffolding. `aidlc
 | `dependencies` (Java) | `group:artifact[:version][@scope]` is a Maven coordinate; a short name is a Spring starter. |
 | `repository_layout: monorepo` | The generated workflows run from the repository root, scoped to the service (`paths`, working directories, `hashFiles`, Maven cache). |
 
-**Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version.
+**Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version. **One place names the output folder (v1.15.0):** `--output`. A request whose own `output_path` is another folder is refused, and an upgrade ignores a saved one.
 
 The design is in the A2C Framework Design Document, Sections 5.6, 5.7 and 8.8.
 
