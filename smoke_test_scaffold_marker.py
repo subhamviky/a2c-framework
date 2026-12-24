@@ -157,7 +157,7 @@ d = out()
 example = json.loads((Path(__file__).parent / 'examples/requests/python-gcp-service.json').read_text(encoding='utf-8'))
 check('aidlc-build: the same request runs twice',
       all(aidlc_build(json.loads(json.dumps(example)), d)['success'] for _ in range(2)))
-example['context']['platform'] = 'aws'
+example['context']['platform'] = example['a2c_sdlc']['target_cloud'] = 'aws'       # v1.18.0: one cloud per build
 report = aidlc_build(example, d)
 check('aidlc-build: another platform in the same folder is refused, with the reason, and is not retryable',
       report['success'] is False and 'different request' in ' '.join(report['errors']) and report['retryable'] is False)

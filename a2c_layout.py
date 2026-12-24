@@ -4,15 +4,17 @@ GitHub runs only the workflows in the repository's root `.github/workflows/`. In
 repository that holds several services ("monorepo"), the per-service workflows that P0
 and A2C generate inside the service folder never run. With
 `context.repository_layout: "monorepo"` (or `aidlc-build --repository-layout monorepo`),
-each generated workflow moves to the root as `<project>-<name>.yml`, scoped to the service:
-its triggers carry `paths` filters, every job runs in the service folder, and file checks
+a successful build moves the generated workflows, and only those, to the root as
+`<project>-<name>.yml`, scoped to the service: the triggers carry `paths` filters, every job runs in the service folder, and file checks
 (`hashFiles`) and step working directories point into it.
 """
+import json
 import re
 from pathlib import Path
-from typing import List
+from typing import Iterable, List
 
 LAYOUTS = ('single', 'monorepo')
+GENERATED = ('a2c-ci.yml', 'ci.yml')            # A2C's delivery workflow and P0's
 
 
 def to_monorepo(text: str, project: str) -> str:
@@ -49,15 +51,29 @@ def to_monorepo(text: str, project: str) -> str:
     return '\n'.join(out)
 
 
-def move_workflows(output: Path, project: str) -> List[str]:
-    """Move <project>/.github/workflows/*.yml to <output>/.github/workflows/<project>-<name>.yml."""
+def foreign_root_files(output: Path, project: str, a2c: bool = True) -> List[str]:
+    """v1.18.0 (A2C-059): files at the repository root that a build would replace, but that no build of this
+    project wrote (its manifest does not list them)."""
+    manifest = Path(output) / project / '.a2c' / 'manifest.json'
+    try:
+        known = json.loads(manifest.read_text(encoding='utf-8'))['files']
+    except (OSError, ValueError, KeyError, TypeError):
+        known = {}
+    targets = [f'.github/workflows/{project}-{name}' for name in GENERATED if a2c or name != 'a2c-ci.yml']
+    targets.append(f'.github/instructions/{project}.instructions.md')
+    return [rel for rel in targets if rel not in known and (Path(output) / rel).exists()]
+
+
+def move_workflows(output: Path, project: str, names: Iterable[str] = GENERATED) -> List[str]:
+    """Move the generated workflows of <project>/.github/workflows/ to <output>/.github/workflows/<project>-<name>.yml.
+    A workflow that somebody else wrote stays where it is."""
     src = Path(output) / project / '.github' / 'workflows'
     if not src.is_dir():
         return []
     dest = Path(output) / '.github' / 'workflows'
     dest.mkdir(parents=True, exist_ok=True)
     moved = []
-    for wf in sorted(src.glob('*.yml')):
+    for wf in (src / name for name in names if (src / name).is_file()):
         target = dest / f'{project}-{wf.name}'
         target.write_text(to_monorepo(wf.read_text(encoding='utf-8'), project), encoding='utf-8')
         wf.unlink()

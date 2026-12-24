@@ -231,6 +231,7 @@ class DevPlatformValidationService(BaseValidationService):
     def _validate_sdlc_assistant_agent(self, state, config=None, **kwargs):
         required = ['project_name', 'project_type', 'mandatory_nfrs', 'target_cloud', 'tenant_id']
         errors = [f'missing field: {k}' for k in required if k not in state]
+        # v1.18.0: project_name follows P0's rule for names, and project_type is not empty
         if 'mandatory_nfrs' in state and not isinstance(state['mandatory_nfrs'], list):
             errors.append('mandatory_nfrs must be a list')
         return (not errors, errors)
@@ -578,10 +579,11 @@ A request declares what projects used to patch by hand after scaffolding. `aidlc
 
 | Declaration | Result |
 |:---|:---|
-| `settings` | A Terraform variable and runtime environment variable per setting on AWS, GCP and Azure; a secret is declared in the cloud's secret store and referenced (Terraform never holds its value); `terraform` takes the value from the project's own Terraform; `.env.example`; `settings.py` (`load_settings()` names missing settings at start-up) or an `app:` block in `application.yml`; one `terraform test` assertion per setting. |
-| `contracts` | Pydantic models (Python) or Java records (Jackson) and a test that round-trips the schema's `examples`; unsupported JSON-Schema keywords are refused by name. |
+| `settings` | A Terraform variable and runtime environment variable per setting on AWS, GCP and Azure; a secret is declared in the cloud's secret store and referenced (Terraform never holds its value); `terraform` takes the value from the project's own Terraform; `.env.example`; `settings.py` (`load_settings()` names missing settings at start-up) or an `app:` block in `application.yml`; one `terraform test` assertion per setting. A default is one line of text and arrives unchanged, also with `${`, `%{` or an apostrophe. For Java, a default with `${` or an unpaired brace is refused, because Spring reads it as a placeholder (v1.18.0). |
+| `contracts` | Pydantic models (Python) or Java records (Jackson) and a test that round-trips the schema's `examples`; unsupported JSON-Schema keywords are refused by name. Since v1.18.0: two contracts that become the same file are refused (name them `payment-v1` and `payment-v2`, because the name ends at the first dot); a field that a language does not allow, such as `from`, is `from_` in the code and `from` in the message (write it with `model_dump_json(by_alias=True)`); a value without one type is refused. |
 | `dependencies` (Java) | `group:artifact[:version][@scope]` is a Maven coordinate; a short name is a Spring starter. |
-| `repository_layout: monorepo` | The generated workflows run from the repository root, scoped to the service (`paths`, working directories, `hashFiles`, Maven cache). |
+| `target_cloud` | One cloud for the whole build: `context.platform` has the same value, or is left out. `standalone` builds without Terraform. Java on `aws` is refused until there is a container template (v1.18.0). |
+| `repository_layout: monorepo` | A build that would replace a file at the root that it did not write is refused, and a failed build moves nothing (v1.18.0). The generated workflows run from the repository root, scoped to the service (`paths`, working directories, `hashFiles`, Maven cache). |
 
 **Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version. **One place names the output folder (v1.15.0):** `--output`. A request whose own `output_path` is another folder is refused, and an upgrade ignores a saved one.
 

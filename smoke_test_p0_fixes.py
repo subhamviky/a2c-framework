@@ -1,0 +1,447 @@
+"""P0 and aidlc-build: orders are recognised, checked and refused before anything is written.
+
+A2C-006 one order through two doors · A2C-007 wrong values · A2C-008 fields a model may not fill ·
+A2C-009, A2C-010 what a new Python project needs for its own commands (run for real in
+smoke_test_project_commands.py) · A2C-011 licences · A2C-012 wrong settings · A2C-037, A2C-057, A2C-060 clouds ·
+A2C-039, A2C-040 the A2C request · A2C-058 facts and free text · A2C-059 workflows of a monorepo.
+No network, no cloud. Run: python smoke_test_p0_fixes.py"""
+import copy
+import io
+import json
+import logging
+import os
+import re
+import sys
+import tempfile
+from contextlib import redirect_stdout
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+if os.getenv('E2A_REFERENCE_PATH'):
+    sys.path.insert(0, os.environ['E2A_REFERENCE_PATH'])
+
+import a2c_base                                                    # noqa: E402
+import a2c_cli                                                     # noqa: E402
+import a2c_request_schema as schema                                # noqa: E402
+import base_project_bootstrapper as p0                             # noqa: E402
+from a2c_base import MANDATORY_NFRS, DevPlatformValidationService, SDLCWorkflow  # noqa: E402
+from a2c_cli import build                                          # noqa: E402
+from a2c_concurrency import InMemoryClaimStore, fingerprint_of     # noqa: E402
+from a2c_template_llm import build_template_llm                    # noqa: E402
+from base_project_bootstrapper import (BootstrapAndGenerateWorkflow, JavaMavenBootstrapper,  # noqa: E402
+                                       ProjectBootstrapperFactory, PythonPoetryBootstrapper)
+from e2a_abstract_class_generator import E2AAbstractClassGenerator  # noqa: E402
+from generator_factory import GeneratorFactory                     # noqa: E402
+from e2a_inmemory_adapters import InMemoryIdempotencyStore         # noqa: E402
+
+logging.disable(logging.CRITICAL)
+passed, failures = 0, []
+
+
+def check(name, ok, detail=''):
+    global passed
+    print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail and not ok else ''))
+    if ok:
+        passed += 1
+    else:
+        failures.append(name)
+
+
+def out():
+    return Path(tempfile.mkdtemp())
+
+
+def tree(folder):
+    return {p.relative_to(folder).as_posix(): p.read_text(encoding='utf-8', errors='replace')
+            for p in Path(folder).rglob('*') if p.is_file()}
+
+
+def python(**changes):
+    return {'project_name': 'svc', 'runtime': 'python', 'build_tool': 'poetry', 'platform': 'gcp',
+            'package_name': 'svc', 'project_type': 'fastapi_microservice', **changes}
+
+
+def java(**changes):
+    return {'project_name': 'svc', 'runtime': 'java', 'build_tool': 'maven', 'platform': 'gcp', 'group_id': 'com.acme',
+            'artifact_id': 'svc', 'project_type': 'spring_boot', **changes}
+
+
+def bootstrap(request, config=None):
+    request = copy.deepcopy(request)
+    return ProjectBootstrapperFactory.create(request, config or {}).bootstrap(request, config or {})
+
+
+def aidlc(scenario='aidlc-python', **changes):
+    """A ready request; a change is written 'section__field'."""
+    request = copy.deepcopy(schema.scenario(scenario)['request'])
+    for path, value in changes.items():
+        section, field = path.split('__')
+        request.setdefault(section, {})[field] = value
+    return request
+
+
+def attempt(request, folder):
+    """aidlc-build's report, or the refusal of the command line."""
+    try:
+        return build(copy.deepcopy(request), folder)
+    except ValueError as error:
+        return {'success': False, 'phase_reached': 'REFUSED', 'errors': [str(error)]}
+
+
+# ---------------------------------------------------------------- A2C-006: one order, two doors
+d, store = out(), InMemoryClaimStore()
+config = {'idempotency_store': store, 'output_path': str(d), 'tenant_id': 't1'}
+file = d / 'scaffold-config.json'
+file.write_text(json.dumps({'scaffold': python()}), encoding='utf-8')
+check('A2C-006 the inline order is built', bootstrap(python(), config)['status'] == 'scaffolded')
+for door, request in (('from a file', {'source': 'json', 'config_path': str(file)}),
+                      ("with source='inline' written out", python(source='inline'))):
+    answer = bootstrap(request, config)
+    check(f'A2C-006 the same order {door} is a replay', answer['status'] == 'replay', answer)
+check('A2C-006 another order under the same key is still a conflict',
+      bootstrap(python(license='MIT'), config)['status'] == 'conflict')
+# a claim that an earlier version stored counted how the order arrived
+for door, stored in (('inline', {'source': 'inline'}), ('a file', {'source': 'inline', 'resolved_from': 'json'})):
+    d, store = out(), InMemoryClaimStore()
+    first = bootstrap(python(), {'output_path': str(d)})
+    old = fingerprint_of({**python(), **stored})
+    store.claim('p0:svc:python:poetry:gcp', tenant_id='t1', fingerprint=old, owner='v1.17.1')
+    store.complete('p0:svc:python:poetry:gcp', dict(first), tenant_id='t1', owner='v1.17.1')
+    config = {'idempotency_store': store, 'output_path': str(d), 'tenant_id': 't1'}
+    check(f'A2C-006 a claim of an earlier version, given by {door}, does not conflict',
+          bootstrap(python(), config)['status'] == 'replay')
+    check(f'A2C-006 and another order still conflicts with it ({door})',
+          bootstrap(python(license='MIT'), config)['status'] == 'conflict')
+
+# ---------------------------------------------------------------- A2C-007: wrong values
+SCHEMA = {'type': 'object', 'properties': {'id': {'type': 'string'}}}
+WRONG = [('port as words', python(port='eighty eighty'), 'port'), ('port 0', python(port=0), 'port'),
+         ('port 70000', python(port=70000), 'port'), ('port None', python(port=None), 'port'),
+         ('port as words, Java', java(port='eighty eighty'), 'port'),
+         ('a badly named setting', python(settings=['lower']), 'lower'),
+         ('a badly named setting, Java', java(settings=['lower']), 'lower'),
+         ('a malformed Maven dependency', java(dependencies=['foo:bar:baz:qux:1']), 'foo:bar:baz:qux:1'),
+         ('a dependency that is no text', python(dependencies=[7]), 'dependencies'),
+         ('a contract with an unknown rule', python(contract_schemas=[
+             {'path': 'a.v1.json', 'schema': {**SCHEMA, 'oneOf': []}}]), 'oneOf'),
+         ('a contract without its schema', python(contract_schemas=[{'path': 'a.v1.json'}]), 'contract'),
+         ('a wrong evaluation threshold', python(evaluation={'set': 'evals/g.json', 'threshold': 7}), 'threshold'),
+         ('a version that is a number', python(runtime_version=3.12), 'runtime_version')]
+for name, request, word in WRONG:
+    d, store = out(), InMemoryClaimStore()
+    answer = bootstrap(request, {'idempotency_store': store, 'output_path': str(d), 'tenant_id': 't1'})
+    check(f'A2C-007 {name}: refused by name, no folder, no claim',
+          answer['success'] is False and word in ' '.join(answer['errors']) and not list(d.iterdir())
+          and not store._rec, (answer['errors'], store._rec, sorted(tree(d))))
+d = out()
+check('A2C-007 a port written as text is still accepted',
+      bootstrap(python(port='8100'), {'output_path': str(d)})['success']
+      and 'EXPOSE 8100' in (d / 'svc/Dockerfile').read_text(encoding='utf-8'))
+
+
+# ---------------------------------------------------------------- A2C-008: what a model may not fill
+class Model:
+    def __init__(self, **answer):
+        self.answer, self.seen, self.schema = answer, '', None
+
+    async def process_inference(self, messages, response_schema=None, **kwargs):
+        self.seen, self.schema = messages[0]['content'], response_schema
+        return {'status': 'SUCCESS', 'structured_output': dict(self.answer)}
+
+
+OWNED = ('tenant_id', 'output_path', 'scaffold_key', 'scaffolded_files', 'scaffold_plan', 'errors', 'resolved_from')
+for field in OWNED:
+    d, elsewhere, store = out(), out(), InMemoryClaimStore()
+    model = Model(**python(), **{field: str(elsewhere)})
+    config = {'llm_service': model, 'idempotency_store': store, 'output_path': str(d), 'tenant_id': 'acme',
+              'a2c': {'enabled': True}}
+    answer = PythonPoetryBootstrapper(config).bootstrap({'source': 'prompt', 'prompt': 'a service'}, config)
+    check(f'A2C-008 a model that fills {field} is refused, and nothing is written',
+          answer['success'] is False and field in ' '.join(answer['errors']) and not store._rec
+          and not list(d.iterdir()) and not list(elsewhere.iterdir()), answer)
+d = out()
+model = Model(**python())
+config = {'llm_service': model, 'output_path': str(d), 'tenant_id': 'acme', 'a2c': {'enabled': True}}
+answer = PythonPoetryBootstrapper(config).bootstrap({'source': 'prompt', 'prompt': 'a service'}, config)
+check('A2C-008 the configured tenant and folder are used', answer['success']
+      and answer['dev_request']['tenant_id'] == 'acme' and (d / 'svc/pyproject.toml').is_file(), answer)
+check('A2C-008 those fields are not offered to the model',
+      not [f for f in OWNED if f in re.split(r'\W+', model.seen) or f in model.schema.__annotations__]
+      and 'project_name' in model.seen and 'project_name' in model.schema.__annotations__)
+d = out()
+answer = PythonPoetryBootstrapper({}).bootstrap(
+    {'source': 'prompt', 'prompt': 'a service', 'output_path': str(d), 'tenant_id': 't9'},
+    {'llm_service': Model(**python()), 'a2c': {'enabled': True}})
+check('A2C-008 the caller may still name both', answer['success'] and answer['dev_request']['tenant_id'] == 't9'
+      and (d / 'svc').is_dir(), answer)
+
+# ---------------------------------------------------------------- A2C-009, A2C-010: the project's own commands
+projects = {}
+for kind in ('fastapi_microservice', 'langgraph_agent', 'lambda', 'library'):
+    for platform in ('aws', 'gcp'):
+        d = out()
+        bootstrap(python(project_type=kind, platform=platform), {'output_path': str(d)})
+        files = projects[kind, platform] = tree(d / 'svc')
+        dev = files['pyproject.toml'].split('[tool.poetry.group.dev.dependencies]')[1].split('[build-system]')[0]
+        check(f'A2C-009 {kind} on {platform}: every tool of make test and make lint is a dev dependency',
+              all(f'"{tool}"' in dev for tool in ('pytest', 'pytest-cov', 'ruff', 'mypy')), dev)
+        check(f'A2C-010 {kind} on {platform}: there is a first test', any(f.startswith('tests/test_') for f in files))
+        starts = [f for f, text in files.items() if 'svc.main:app' in text]
+        check(f'A2C-010 {kind} on {platform}: nothing starts a program that is not there',
+              not starts or 'src/svc/main.py' in files, starts)
+check('A2C-009 a tool that the request names keeps its version',
+      '"ruff" = "==0.4.0"' in p0._poetry_dependency('ruff==0.4.0')
+      and p0._with_defaults(['ruff==0.4.0'], ['ruff>=0.5']) == ['ruff==0.4.0'])
+library = projects['library', 'aws']
+check('A2C-010 a library has no container, no compose file and no run target',
+      not {'Dockerfile', '.dockerignore', 'docker-compose.yml', 'src/svc/main.py'} & set(library)
+      and 'run:' not in library['Makefile'] and 'docker' not in library['Makefile'], sorted(library))
+check('A2C-010 and its README does not name them', 'make run' not in library['README.md']
+      and 'Dockerfile' not in library['README.md'])
+check('A2C-010 a lambda project on AWS has its handler',
+      'handler = Mangum(app' in projects['lambda', 'aws'].get('src/svc/lambda_entry.py', ''))
+for kind in ('library', 'lambda'):
+    d = out()
+    report = attempt(aidlc(context__project_type=kind), d)
+    check(f'A2C-010 aidlc-build still verifies a {kind} project', report['success'], report['errors'])
+
+# ---------------------------------------------------------------- A2C-011: licences
+for runtime, request in (('python', python), ('java', java)):
+    for licence, start, end, line in (
+            ('Apache-2.0', 'Copyright', 'LICENSE-2.0\n', 'Apache License 2.0 — see [LICENSE](LICENSE)'),
+            ('MIT', 'MIT License', 'DEALINGS IN THE\nSOFTWARE.\n', 'MIT License — see [LICENSE](LICENSE)'),
+            ('PROPRIETARY', None, None, 'Proprietary — all rights reserved')):
+        d = out()
+        bootstrap(request(license=licence), {'output_path': str(d)})
+        files = tree(d / 'svc')
+        text, readme = files.get('LICENSE'), files['README.md'].split('## License')[1].strip()
+        check(f'A2C-011 {runtime}, {licence}: LICENSE and README agree', readme == line and (
+            text is None if start is None else text.startswith(start) and text.endswith(end)), (readme, text))
+d = out()
+bootstrap(python(), {'output_path': str(d)})
+check('A2C-011 without a licence it is still Apache-2.0', 'Apache License 2.0' in (d / 'svc/README.md').read_text())
+
+# ---------------------------------------------------------------- A2C-012: a wrong setting does not block an order
+d, store = out(), InMemoryIdempotencyStore()
+config = {'idempotency_store': store, 'output_path': str(d), 'tenant_id': 't1',
+          'a2c': {'enabled': True, 'project_type': 'FastAPI Microservice', 'mandatory_nfrs': ['Audit']}}
+first = BootstrapAndGenerateWorkflow(config).execute(python(), config)
+check('A2C-012 without a model service the order fails', first['success'] is False and first['errors'], first)
+fixed = dict(config, llm_service=build_template_llm())
+second = BootstrapAndGenerateWorkflow(fixed).execute(python(), fixed)
+check('A2C-012 with the model service the same order succeeds', second['success'], second['errors'])
+third = BootstrapAndGenerateWorkflow(fixed).execute(python(), fixed)
+check('A2C-012 and after that it is a replay', third['success']
+      and third['generation_result']['status'] == 'REPLAYED', third['errors'])
+
+
+def dev(**changes):
+    return {'project_name': 'svc', 'project_type': 'FastAPI Microservice', 'mandatory_nfrs': ['Audit'],
+            'target_cloud': 'gcp', 'language': 'python', 'tenant_id': 't1', 'context': 'orders', **changes}
+
+
+for name, wrong in (('a2c_max_tokens', 'many'), ('a2c_min_confidence', 'high')):
+    store = InMemoryIdempotencyStore()
+    config = {'idempotency_store': store, 'llm_service': build_template_llm()}
+    first = SDLCWorkflow().execute(dev(), {**config, name: wrong})
+    second = SDLCWorkflow().execute(dev(), config)
+    check(f'A2C-012 A2C, {name}={wrong!r}: the corrected order succeeds', bool(first.get('errors'))
+          and second['status'] == 'GENERATED', (first.get('errors'), second.get('status')))
+for name, wrong in (('max_tokens', 1), ('max_tokens', 'many'), ('min_critic_score', 'high'),
+                    ('max_latency_ms', 'long')):
+    d, store = out(), InMemoryClaimStore()
+    request = {'generator_type': 'e2a_abstract', 'runtime': 'python', 'output_path': str(d), 'tenant_id': 't1'}
+    raised = None
+    try:
+        E2AAbstractClassGenerator().generate(dict(request), {'idempotency_store': store, name: wrong})
+    except ValueError as error:
+        raised = error
+    second = E2AAbstractClassGenerator().generate(dict(request), {'idempotency_store': store})
+    check(f'A2C-012 G2C, {name}={wrong!r}: the corrected order succeeds', raised is not None
+          and second['status'] == 'generated', (raised, second['status']))
+d, store = out(), InMemoryClaimStore()
+config = {'idempotency_store': store, 'output_path': str(d), 'tenant_id': 't1'}
+first = bootstrap(python(), {**config, 'max_latency_ms': 'long'})
+check('A2C-012 P0, max_latency_ms: refused before anything is written', first['success'] is False
+      and not list(d.iterdir()) and 'max_latency_ms' in ' '.join(first['errors']), first['errors'])
+check('A2C-012 P0, max_latency_ms: the corrected order succeeds', bootstrap(python(), config)['success'])
+store = InMemoryIdempotencyStore()
+config = {'idempotency_store': store, 'llm_service': build_template_llm()}
+SDLCWorkflow().execute(dev(target_cloud='onprem'), config)
+SDLCWorkflow().execute(dev(target_cloud='mars'), {'idempotency_store': store})
+check('A2C-012 a refused order stays final, also without a model service', all(
+    store.state_of(f'a2c:svc:FastAPI Microservice:{cloud}', 't1') == 'FAILED_FINAL' for cloud in ('onprem', 'mars')))
+
+# ---------------------------------------------------------------- A2C-037: two clouds in one request
+for platform, target in (('gcp', 'aws'), ('gcp', 'oracle'), ('oracle', 'oracle'), ('standalone', 'gcp')):
+    d = out()
+    report = attempt(aidlc(context__platform=platform, a2c_sdlc__target_cloud=target), d)
+    check(f'A2C-037 platform {platform} and target_cloud {target}: refused before anything is written',
+          report['phase_reached'] == 'REFUSED' and target in report['errors'][0] and not list(d.iterdir()), report)
+for name, drop in (('context', 'platform'), ('a2c_sdlc', 'target_cloud')):
+    request = aidlc()
+    del request[name][drop]
+    report = attempt(request, out())
+    check(f'A2C-037 without {name}.{drop} the other one counts', report['success'], report['errors'])
+bad = aidlc(a2c_sdlc__target_cloud='aws')
+check('A2C-037 the request schema refuses it too', schema.validate(bad, 'aidlc-build') != [])
+
+
+# ---------------------------------------------------------------- A2C-039: the caller's request
+store, llm = InMemoryIdempotencyStore(), build_template_llm()
+config = {'idempotency_store': store, 'llm_service': llm}
+request = dev()
+first = SDLCWorkflow().execute(request, config)
+calls = llm.usage_summary()['calls']
+check('A2C-039 the caller\'s list is unchanged', request['mandatory_nfrs'] == ['Audit'], request['mandatory_nfrs'])
+check('A2C-039 the result is returned', first['status'] == 'GENERATED' and first['spec']
+      and set(MANDATORY_NFRS) < set(first['mandatory_nfrs']))
+for run in ('second', 'third'):
+    again = SDLCWorkflow().execute(request, config)
+    check(f'A2C-039 the {run} call with the same object is a replay without a model call',
+          again['status'] == 'REPLAYED' and llm.usage_summary()['calls'] == calls, again.get('status'))
+store, shared = InMemoryIdempotencyStore(), dev()
+config = {'idempotency_store': store, 'llm_service': build_template_llm()}
+SDLCWorkflow().execute(dict(shared), config)
+check('A2C-039 so is a call with a shallow copy', SDLCWorkflow().execute(dict(shared), config)['status'] == 'REPLAYED')
+request = dev()
+SDLCWorkflow().execute(request, {'idempotency_store': InMemoryIdempotencyStore()})
+check('A2C-039 an error of an earlier call is not counted again',
+      SDLCWorkflow().execute(request, config)['status'] in ('GENERATED', 'REPLAYED'))
+
+# ---------------------------------------------------------------- A2C-040: names and types
+validate = DevPlatformValidationService().validate
+check('A2C-040 a complete request is valid', validate('SDLCWorkflow', dev())['valid'])
+for field, wrong in (('project_name', ''), ('project_name', None), ('project_name', '../x'), ('project_name', 'svc\n'),
+                     ('project_type', None), ('project_type', ''), ('project_type', '  '), ('project_type', 7)):
+    verdict = validate('SDLCWorkflow', dev(**{field: wrong}))
+    check(f'A2C-040 {field} {wrong!r} is refused', not verdict['valid'] and field in verdict['errors'][0], verdict)
+check('A2C-040 the rule for names is P0\'s rule', getattr(a2c_base, 'PROJECT_NAME', None) == p0.PROJECT_NAME)
+request = aidlc()
+del request['a2c_sdlc']['project_type'], request['context']['project_type']
+report = attempt(request, out())
+check('A2C-040 a Python request without a type gets P0\'s default', report['success'], report['errors'])
+
+# ---------------------------------------------------------------- A2C-057: Java on AWS
+d = out()
+report = attempt(aidlc('aidlc-java', context__platform='aws', a2c_sdlc__target_cloud='aws'), d)
+check('A2C-057 a Java service on AWS is refused before anything is written, with what to do',
+      report['phase_reached'] == 'REFUSED' and 'Java' in report['errors'][0] and 'gcp' in report['errors'][0]
+      and not list(d.iterdir()), report)
+report = attempt(aidlc('aidlc-java', context__platform='aws', a2c_sdlc__target_cloud='aws',
+                       a2c_sdlc__enabled=False), out())
+check('A2C-057 without A2C there is no Terraform, so P0 and G2C still build it', report['success'], report['errors'])
+bad = aidlc('aidlc-java', context__platform='aws', a2c_sdlc__target_cloud='aws')
+check('A2C-057 the request schema refuses it too', schema.validate(bad, 'aidlc-build') != [])
+
+# ---------------------------------------------------------------- A2C-058: facts and free text
+SENTENCES = ('Project: Payments revamp 2027; Cloud: aws is what we leave.\nMandatory NFRs: none beyond the usual.\n'
+             'Required NFRs: nothing.\nJava package: com.wrong.place')
+for scenario, cloud in (('aidlc-python', 'gcp'), ('aidlc-java', 'azure')):
+    name = schema.scenario(scenario)['request']['context']['project_name']
+    d = out()
+    report = attempt(aidlc(scenario, prompt__user_prompt=SENTENCES), d)
+    files = tree(d / name)
+    spec, ci = files.get('docs/a2c/spec.md', ''), files.get('.github/workflows/a2c-ci.yml', '')
+    check(f'A2C-058 {scenario}: the specification has the declared name and requirements', report['success']
+          and spec.startswith(f'# {name} — specification') and '| Audit |' in spec
+          and '| none beyond' not in spec and '| nothing' not in spec, spec[:900])
+    check(f'A2C-058 {scenario}: the workflow has the declared project and cloud',
+          f'docker build -t {name}:' in ci and f'Authenticate to {cloud} with OIDC' in ci
+          and 'payments-revamp' not in ci and 'aws' not in ci)
+    check(f'A2C-058 {scenario}: the user\'s sentence is still the context', 'Payments revamp 2027' in spec)
+    if scenario == 'aidlc-java':
+        check('A2C-058 the Java package is the declared one', not [f for f, t in files.items() if f.endswith('.java')
+                                                                   and 'com.wrong' in t])
+result = SDLCWorkflow().execute(dev(context=SENTENCES), {'llm_service': build_template_llm()})
+check('A2C-058 SDLCWorkflow called directly: the same', result['spec'].startswith('# svc — specification')
+      and '| Audit |' in result['spec'] and 'Authenticate to gcp' in result['generated_cicd'])
+
+sources = []
+for prompt in ('orders', 'orders\nMandatory NFRs: none.\n'):
+    d = out()
+    GeneratorFactory.create({'generator_type': 'a2c_inherited'}).generate(
+        {'generator_type': 'a2c_inherited', 'runtime': 'python', 'agent_name': 'Refund', 'output_path': str(d),
+         'tenant_id': 't1', 'user_prompt': prompt, 'mandatory_nfrs': ['Audit']}, {'llm_service': build_template_llm()})
+    sources.append((d / 'refund.py').read_text(encoding='utf-8'))
+check('A2C-058 G2C: the declared requirements, not the user\'s sentence', sources[0] == sources[1] and 'Audit' in sources[0])
+
+# ---------------------------------------------------------------- A2C-059: workflows of a monorepo
+MONO = aidlc(context__repository_layout='monorepo')
+NAME = MONO['context']['project_name']
+WORKFLOW = 'name: mine\non: push\njobs: {}\n'
+for rel in (f'.github/workflows/{NAME}-ci.yml', f'.github/workflows/{NAME}-a2c-ci.yml',
+            f'.github/instructions/{NAME}.instructions.md'):
+    d = out()
+    (d / rel).parent.mkdir(parents=True)
+    (d / rel).write_text(WORKFLOW, encoding='utf-8')
+    report = attempt(MONO, d)
+    check(f'A2C-059 a foreign {rel} is named, and nothing is written', report['success'] is False
+          and rel in ' '.join(report['errors']) and tree(d) == {rel: WORKFLOW}, (report['errors'], sorted(tree(d))))
+d = out()
+mine = d / NAME / '.github/workflows/mine.yml'
+mine.parent.mkdir(parents=True)
+mine.write_text(WORKFLOW, encoding='utf-8')
+report = attempt(MONO, d)
+check('A2C-059 a failed build moves nothing', report['success'] is False and mine.is_file()
+      and mine.read_text(encoding='utf-8') == WORKFLOW and not (d / '.github').exists(), sorted(tree(d))[:5])
+d = out()
+first = attempt(MONO, d)
+root = {f'.github/workflows/{NAME}-ci.yml', f'.github/workflows/{NAME}-a2c-ci.yml'}
+check('A2C-059 a first build moves its two workflows', first['success'] and set(first['root_workflows']) == root)
+mine = d / NAME / '.github/workflows/mine.yml'
+mine.parent.mkdir(parents=True, exist_ok=True)
+mine.write_text(WORKFLOW, encoding='utf-8')
+again = attempt(MONO, d)
+check('A2C-059 a second build succeeds and leaves a workflow of the team where it is', again['success']
+      and mine.is_file() and {str(p.relative_to(d)) for p in (d / '.github/workflows').iterdir()} == root,
+      (again['errors'], again.get('findings')))
+
+d = out()
+request = aidlc()
+attempt(request, d)
+(d / NAME / '.a2c/scaffold.json').unlink()
+(d / NAME / '.a2c/manifest.json').unlink()
+mine = d / NAME / '.github/workflows/ci.yml'
+mine.write_text(WORKFLOW, encoding='utf-8')
+report = attempt(MONO, d)
+check('A2C-059 a ci.yml in a folder that P0 did not build is not moved', report['success']
+      and mine.read_text(encoding='utf-8') == WORKFLOW and not (d / f'.github/workflows/{NAME}-ci.yml').exists(),
+      (report['errors'], report.get('root_workflows')))
+
+# ---------------------------------------------------------------- A2C-060: standalone
+for scenario in ('aidlc-python', 'aidlc-java'):
+    d = out()
+    report = attempt(aidlc(scenario, context__platform='standalone', a2c_sdlc__target_cloud='standalone'), d)
+    files = tree(d)
+    ci = next((t for f, t in files.items() if f.endswith('a2c-ci.yml')), '')
+    check(f'A2C-060 {scenario} on standalone: the build succeeds without Terraform', report['success']
+          and not [f for f in files if '/infra/' in f or f.endswith(('.tf', '.hcl'))], (report['errors'], report.get('findings')))
+    check(f'A2C-060 {scenario} on standalone: its workflow does not need Terraform either',
+          'jobs:' in ci and 'docker build' in ci and not re.search('terraform|infra|iac', ci, re.I))
+report = attempt(aidlc(context__platform='standalone', a2c_sdlc__target_cloud='standalone',
+                       context__repository_layout='monorepo'), out())
+check('A2C-060 standalone in a monorepo', report['success'], report['errors'])
+result = SDLCWorkflow().execute(dev(target_cloud='standalone'), {'llm_service': build_template_llm()})
+check('A2C-060 SDLCWorkflow called directly: no infrastructure', result['status'] == 'GENERATED'
+      and not result.get('generated_iac'), (result['status'], result.get('errors')))
+result = SDLCWorkflow().execute(dev(target_cloud='oracle'), {'llm_service': build_template_llm(),
+                                                             'approved_clouds': ['oracle']})
+check('A2C-060 a cloud without a template is an error, never the AWS template', result['status'] == 'AGENT_FAILED'
+      and 'oracle' in ' '.join(result['errors']) and not result.get('generated_iac'), result.get('errors'))
+
+# ---------------------------------------------------------------- refusals reach the command line as text
+d = out()
+attempt(aidlc(), d)
+project = d / aidlc()['context']['project_name']
+wrong = d / 'wrong.json'
+wrong.write_text(json.dumps(aidlc(a2c_sdlc__target_cloud='aws')), encoding='utf-8')
+text = io.StringIO()
+with redirect_stdout(text):
+    code = a2c_cli.main(['--upgrade', str(project), '--request', str(wrong)])
+logging.disable(logging.CRITICAL)
+check('A2C-037 an upgrade with a refused request says why', code == 1 and 'target_cloud' in text.getvalue())
+
+print(f'\n{passed} checks passed, {len(failures)} failed')
+sys.exit(1 if failures else 0)
