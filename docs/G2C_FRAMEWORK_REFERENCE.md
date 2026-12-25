@@ -1,7 +1,7 @@
 # G2C — Generate-to-Class Framework
 
 <!-- e2a-docs-link -->
-**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Create only the classes](https://subhamviky.github.io/e2a-docs/build/guides/#create-only-the-classes) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+**Documentation:** [Enterprise-to-Agentic (E2A) Framework Documentation](https://subhamviky.github.io/e2a-docs/) · [Create only the classes](https://subhamviky.github.io/e2a-docs/build/guides/#create-only-the-classes) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
 <!-- /e2a-docs-link -->
 
 **Agentic AI Generator Classes for E2A, A2C, and P0 Frameworks**
