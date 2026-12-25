@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from a2c_cli import ProjectStaticPipeline, build
-from a2c_evaluation import gate_module, normalize_evaluation
+from a2c_evaluation import ci_step, gate_module, normalize_evaluation
 
 passed = 0
 HERE = Path(__file__).resolve().parent
@@ -32,8 +32,8 @@ def refused(fn, text):
     return False
 
 
-def gate(root, module, *extra):
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(root / 'src')] + sys.path))
+def gate(root, module, *extra, **variables):
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(root / 'src')] + sys.path), **variables)
     return subprocess.run([sys.executable, '-m', module, '--skip-tests', '--report', str(root / 'gate.json'), *extra],
                           cwd=root, env=env, capture_output=True, text=True)
 
@@ -44,6 +44,10 @@ check('a threshold outside (0, 1] is refused', refused(lambda: normalize_evaluat
 check('no evaluation declared means none', normalize_evaluation(None) is None and normalize_evaluation({}) is None)
 check('without a declared harness the gate keeps the stubs, which fail until written',
       'implement _score_case(case)' in gate_module('pkg', {'set': 'evals/golden.json'}))
+
+check('a declared set without red-team cases opts out for those only', 'no red-team cases' in ci_step('p', {'set': 'evals/a.json'})
+      and 'no evaluation' not in ci_step('p', {'set': 'evals/a.json'})
+      and 'ALLOW_MISSING' not in ci_step('p', {'set': 'evals/a.json', 'redteam': 'evals/b.json'}))
 
 java = json.loads((HERE / 'examples/requests/java-azure-service.json').read_text())
 java.setdefault('a2c_sdlc', {})['evaluation'] = {'set': 'evals/golden.json'}
@@ -139,6 +143,12 @@ with tempfile.TemporaryDirectory() as tmp:
           report['success'] and 'python -m e2a.release --skip-tests' in ci
           and not (root / 'src/agents_service/release').exists())
     done = gate(root, 'e2a.release')
+    check('E2A v1.23.0: without cases the gate alone is INCOMPLETE',
+          done.returncode == 1 and json.loads((root / 'gate.json').read_text())['status'] == 'INCOMPLETE', done.stdout)
+    check('a new project without cases opts out in its CI, and the comment says until when',
+          'E2A_RELEASE_GATE_ALLOW_MISSING_EVALS: "true"\n        run: |' in ci
+          and 'no evaluation and no red-team cases' in ci and (yaml is None or yaml.safe_load(ci)))
+    done = gate(root, 'e2a.release', E2A_RELEASE_GATE_ALLOW_MISSING_EVALS='true')
     result = json.loads((root / 'gate.json').read_text())
     check('the generic gate passes on the generated code, the domain stages NOT_CONFIGURED',
           done.returncode == 0 and result['stages']['ragas_gate'].startswith('NOT_CONFIGURED'),

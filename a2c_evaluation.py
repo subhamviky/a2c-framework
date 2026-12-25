@@ -262,7 +262,13 @@ def ci_step(pkg: str, evaluation: Optional[Dict[str, Any]]) -> str:
     module = f'{pkg}.release.gate' if evaluation else 'e2a.release'
     config = '' if not evaluation or 'threshold' not in evaluation else (
         f" --config '{{\"fleet_replica_count\": 1, \"faithfulness_threshold\": {evaluation['threshold']}}}'")
+    # v1.19.0 (E2A v1.23.0): without cases the gate is INCOMPLETE and exits 1; a new project has none yet
+    missing = [name for name, there in (('evaluation', evaluation), ('red-team', (evaluation or {}).get('redteam'))) if not there]
+    opt_out = (f"        # the request declares no {' and no '.join(missing)} cases: delete these two lines when evals/ has them\n"
+               '        env:\n'
+               '          E2A_RELEASE_GATE_ALLOW_MISSING_EVALS: "true"\n') if missing else ''
     # A block scalar: the threshold's JSON holds ": ", which a plain YAML scalar cannot (v1.6.1)
     return ('      - name: Release gate (E2A ProjectReleaseGate; the tests ran in the step above)\n'
+            + opt_out +
             '        run: |\n'
             f'          poetry run python -m {module} --skip-tests --report release-gate-report.json{config}\n')

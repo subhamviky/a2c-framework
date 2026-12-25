@@ -17,13 +17,13 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: subhamviky/e2a-framework
-          ref: v1.22.0
+          ref: v1.23.0
           path: e2a-framework
       - name: Check out e2a-java at the version generated Java projects use
         uses: actions/checkout@v6
         with:
           repository: subhamviky/e2a-framework
-          ref: v1.21.0
+          ref: v1.23.0
           path: e2a-java
       - uses: actions/setup-python@v6
         with:
@@ -91,7 +91,7 @@ jobs:
           python -m pytest -q test_interactive.py -rs
       - name: Verify conversational reads with offline Gemini replay
         run: |
-          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.4.1'
+          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.5.0'
           python -m pip check
           python -I -c 'import e2a_orchestration, e2a_managed.offline'
           python -m pytest -q test_interactive.py
@@ -199,7 +199,7 @@ jobs:
           aidlc-build --request adaptive.json --output adaptive --run-tests
           cd adaptive/agents-service
           poetry run python -m pip check
-          poetry run python -m e2a.release --skip-tests --report release-gate-report.json
+          poetry run python -m e2a.release --skip-tests --allow-missing-evals --report release-gate-report.json
       - name: Monorepo layout - root workflows pass actionlint
         if: matrix.cloud == 'aws'
         working-directory: ${{ runner.temp }}

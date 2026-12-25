@@ -244,8 +244,8 @@ Design note C-04 (D-2). A Python service on E2A v1.2 is judged by E2A's release 
 
 | Request | Generated | Checked where |
 |---|---|---|
-| no `evaluation` (E2A v1.2 service) | a CI step `python -m e2a.release --skip-tests`: the generic stages (secrets, strict conformance, compile) | the project CI, every commit |
-| `{"set": "evals/golden.json"}` | `src/<package>/release/gate.py`: a `ProjectReleaseGate` subclass. Since v1.6.0, with the agents and workflow declared, it implements `_run_case` (runs the service on one case) and the set holds one runnable case per agent with an `expect` block, which E2A's default `_score_case` scores (Section 8.10); without them, a `_score_case` stub that fails until written; a CI step running that gate | the project CI scores the cases; Phase C checks the set is well formed |
+| no `evaluation` (E2A v1.2 service) | a CI step `python -m e2a.release --skip-tests`: the generic stages (secrets, strict conformance, compile). The step sets `E2A_RELEASE_GATE_ALLOW_MISSING_EVALS`, because E2A v1.23.0 calls a gate without cases `INCOMPLETE` (v1.19.0) | the project CI, every commit |
+| `{"set": "evals/golden.json"}` | `src/<package>/release/gate.py`: a `ProjectReleaseGate` subclass. Since v1.6.0, with the agents and workflow declared, it implements `_run_case` (runs the service on one case) and the set holds one runnable case per agent with an `expect` block, which E2A's default `_score_case` scores (Section 8.10); without them, a `_score_case` stub that fails until written; a CI step running that gate. Without `redteam`, the step has the same setting as above | the project CI scores the cases; Phase C checks the set is well formed |
 | `+ "redteam": "evals/redteam.json"` | the red-team set: an injection case (no material effect, the system prompt not revealed) and a personal-data case (no card number in the answer), runnable since v1.6.0; else a `_probe` stub | as above |
 | `+ "threshold": 0.9` | `--config` with `faithfulness_threshold` in the CI step | the project CI |
 
