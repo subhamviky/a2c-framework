@@ -4,6 +4,8 @@
 
 ### Fixed
 - **Security: values that stand in a Dockerfile, a CI file or a build file are checked in every request (A2C-090). Behaviour change.** `runtime_version`, `java_source_version`, `spring_boot_version` and `e2a_java` must be version numbers, such as `3.12`, `3.12-slim` or `21`. `include_paths` must be relative paths inside the project, without spaces or `..`. `group_id` and `artifact_id` must be plain names. A line break is also refused in `dependencies`, `dev_dependencies`, `authors`, setting names and evaluation file names. The check runs before anything is written, for a request given inline, from a file or by a model, and also through G2C and `aidlc-build`.
+- **Dead letters on Google Cloud are kept (A2C-078). Behaviour change.** Pub/Sub had no right to move a message that failed too often, and the dead-letter topic had no subscription. New infrastructure has both role bindings, a subscription that keeps dead letters for 7 days and does not expire, and a Cloud Monitoring alert when one is waiting. Set `alert_notification_channels` to be told; without it, the alert is only shown in the console.
+- **A message on AWS is not worked on twice under load (A2C-079). Behaviour change.** The visibility timeout of the queue is six times the timeout of the function, as AWS recommends: 180 seconds, before 60. After a failure, the next attempt also comes after 180 seconds.
 
 ## v1.18.0 · Fixes for builds, generated code, and changes with aidlc-change
 

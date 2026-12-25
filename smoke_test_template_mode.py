@@ -216,6 +216,18 @@ check('aidlc-build aws: lambda_handler default is the generated lambda_entry.han
       and (aws_root / 'src/aws_svc/lambda_entry.py').is_file())
 check('A2C gcp template: max instances is a variable',
       'max_instance_count = var.max_instances' in __import__('a2c_assets').read_template('terraform/gcp.tf'))
+# the plans are checked by terraform test in CI (job "declarations"); here only that each part is there
+gcp = re.sub(r' +', ' ', __import__('a2c_assets').read_template('terraform/gcp.tf'))
+check('A2C-078 gcp: dead letters have a subscription, Pub/Sub may move them, and an alert watches them',
+      all(part in gcp for part in ('resource "google_pubsub_subscription" "dlq"', 'topic = google_pubsub_topic.dlq.id',
+                                   'resource "google_monitoring_alert_policy" "dead_letters"', 'ttl = ""'))
+      and re.search(r'topic = google_pubsub_topic.dlq.id\n role = "roles/pubsub.publisher"\n member = local.pubsub_agent', gcp)
+      and re.search(r'subscription = google_pubsub_subscription.events.id\n role = "roles/pubsub.subscriber"\n '
+                    r'member = local.pubsub_agent', gcp))
+aws = re.sub(r' +', ' ', __import__('a2c_assets').read_template('terraform/aws.tf'))
+check('A2C-079 aws: the visibility timeout is six times the timeout of the function',
+      'visibility_timeout_seconds = 6 * local.lambda_timeout_seconds' in aws
+      and '\n timeout = local.lambda_timeout_seconds' in aws)
 
 # ---- Phase C has teeth: a planted secret fails the build
 workdir = Path(tempfile.mkdtemp())
