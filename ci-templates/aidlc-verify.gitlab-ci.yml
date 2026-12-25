@@ -8,7 +8,7 @@
 #     A2C_REF: <tag>
 #
 # A maintainer's allowance for one merge request comes from its labels (restrict who may set them):
-# aidlc:allow-infra and aidlc:regeneration. Make the pipeline required in the merge request
+# aidlc:allow-infra, aidlc:regeneration and aidlc:allow-fewer-tests. Make the pipeline required in the merge request
 # settings ("Pipelines must succeed"). AIDLC_TEST_COMMAND optionally runs the project's tests here.
 # For a Java project (pom.xml) the job also installs Maven, a JDK and e2a-java at the version the pom
 # names, because the gate compiles changed Java files and fails when it cannot. If the project needs
@@ -43,6 +43,7 @@ aidlc-verify:
       set -- --project "$AIDLC_PROJECT" --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --report aidlc-verify.json
       case ",$CI_MERGE_REQUEST_LABELS," in *",aidlc:allow-infra,"*) set -- "$@" --allow-infra ;; esac
       case ",$CI_MERGE_REQUEST_LABELS," in *",aidlc:regeneration,"*) set -- "$@" --allow-regeneration ;; esac
+      case ",$CI_MERGE_REQUEST_LABELS," in *",aidlc:allow-fewer-tests,"*) set -- "$@" --allow-fewer-tests ;; esac
       if [ -n "$AIDLC_TEST_COMMAND" ]; then set -- "$@" --test-command "$AIDLC_TEST_COMMAND"; fi
       /opt/a2c/bin/aidlc-verify "$@"
   artifacts:

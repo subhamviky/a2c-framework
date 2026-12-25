@@ -411,10 +411,13 @@ class ServiceValidation(BaseValidationService):
 def tools_source(spec: Dict[str, Any]) -> str:
     material = {t for a in spec['agents'] for t in a['writes']}
     tools = sorted({t for a in spec['agents'] for t in a['reads'] + a['writes']})
+    # E2A v1.23.0 sends a material call once, unless the tool says that a repeat does no harm
+    honours = ('\n    # TODO: set honours_idempotency_key = True only when the receiving system recognises a repeated key.'
+               '\n    # Without it, a call that failed is not sent again.')
     classes = '\n\n'.join(f'''class {pascal(t)}(BaseToolService):
     """{t}: {"a material effect (called through io_modify, always with an idempotency key)" if t in material
             else "a read (called through io_read, retried freely)"}."""
-    material = {t in material}
+    material = {t in material}{honours if t in material else ""}
 
     def _get_endpoint(self, config=None, tenant_id=None, **kwargs):
         return "local://{t}"  # TODO

@@ -99,6 +99,14 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
     def _prepare(self, request, config=None, **kwargs):
         config = config or {}
         request.setdefault('abstract_class_source', 'generate')
+        scaffold = None
+        if request.get('scaffold') is not None:             # v1.19.0 (A2C-090): before the shared classes are written
+            try:
+                scaffold = self._scaffold_request(request, config)
+            except (OSError, ValueError, KeyError, RuntimeError) as e:
+                errors = [f'scaffold: {e}']
+                return {'result': {'scaffold_result': {'success': False, 'status': 'failed', 'errors': errors}},
+                        'abort': {'status': 'scaffold_failed', 'errors': errors, 'retryable': True}}
         if request['abstract_class_source'] == 'generate':
             abort = self._generate_abstracts(request, config)
             if abort:
@@ -106,8 +114,8 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         out = {'result': {}, 'files_before': []}
         if request.get('foundation_warnings'):
             out['result']['warnings'] = list(request['foundation_warnings'])
-        if request.get('scaffold') is not None:
-            sr = self._scaffold(request, config)
+        if scaffold is not None:
+            sr = self._scaffold(request, scaffold, config)
             out['result']['scaffold_result'] = sr
             if not sr.get('success'):
                 return {'result': out['result'], 'abort': {
@@ -215,11 +223,11 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         request['java_common_package'] = package
         request['java_package'] = f'{gid}.service'
 
-    def _scaffold(self, request, config):
-        """P0 inline. Missing scaffold fields default from the generator
+    def _scaffold_request(self, request, config):
+        """The request for P0, resolved and with its values checked. Missing scaffold fields default from the generator
         request; runtime-specific identity (package_name, group_id,
         artifact_id, project_type for Java) comes from request['scaffold']."""
-        from base_project_bootstrapper import ProjectBootstrapperFactory, resolve_scaffold_request
+        from base_project_bootstrapper import check_values, resolve_scaffold_request
         sc = dict(request['scaffold'])
         rt = request.get('runtime', 'python')
         sc.setdefault('runtime', rt)
@@ -233,10 +241,13 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         if request.get('tenant_id'):
             sc.setdefault('tenant_id', request['tenant_id'])
         if sc.get('source', 'inline') != 'inline':          # the dependencies may be in the file or the prompt
-            try:
-                sc = resolve_scaffold_request(sc, config)
-            except (OSError, ValueError, KeyError, RuntimeError) as e:
-                return {'success': False, 'status': 'failed', 'errors': [f'scaffold: {e}']}
+            sc = resolve_scaffold_request(sc, config)
+        check_values(sc)
+        return sc
+
+    def _scaffold(self, request, sc, config):
+        """P0 inline, with what the generated code needs."""
+        from base_project_bootstrapper import ProjectBootstrapperFactory
         complete = self._with_needs(request, sc)
         try:
             bootstrapper = ProjectBootstrapperFactory.create(complete, config)

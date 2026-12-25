@@ -69,6 +69,7 @@
         "runtime_version": {
           "type": "string",
           "title": "Runtime version",
+          "pattern": "^[0-9][A-Za-z0-9._-]*$",
           "x-suggestions": [
             "3.12",
             "21"
@@ -120,11 +121,13 @@
         },
         "spring_boot_version": {
           "type": "string",
-          "title": "Spring Boot version"
+          "title": "Spring Boot version",
+          "pattern": "^[0-9][A-Za-z0-9._-]*$"
         },
         "java_source_version": {
           "type": "string",
-          "title": "Java source version"
+          "title": "Java source version",
+          "pattern": "^[0-9][A-Za-z0-9._-]*$"
         },
         "packaging": {
           "type": "string",
@@ -199,7 +202,8 @@
           "type": "array",
           "title": "Extra folders in the image",
           "items": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(?![-/])(?!.*(^|/)\\.\\.(/|$))[\\w.@+-]+(/[\\w.@+-]+)*/?$"
           }
         },
         "repository_layout": {
@@ -3247,6 +3251,14 @@
           "type": "boolean",
           "required": false,
           "help": "a maintainer's allowance for A2C's records and declarations: a pull request an A2C run (aidlc-build --upgrade, aidlc-change) made"
+        },
+        {
+          "dest": "allow_fewer_tests",
+          "flag": "--allow-fewer-tests",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "a maintainer's allowance for fewer tests, checks or evaluation cases than before"
         },
         {
           "dest": "test_command",

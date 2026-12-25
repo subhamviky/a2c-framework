@@ -236,11 +236,11 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `project_name` | str | Directory name and first part of `scaffold_key`. |
 | `package_name` | str | Python package (required by Poetry). |
 | `group_id`, `artifact_id`, `packaging` | str | Java coordinates (required by Maven). |
-| `spring_boot_version`, `java_source_version`, `python_requires` | str | Toolchain versions. |
+| `spring_boot_version`, `java_source_version`, `python_requires` | str | Toolchain versions. A version that does not start with a digit, or has other characters than letters, digits, `.`, `_` and `-`, is refused (v1.19.0). |
 | `dependencies`, `dev_dependencies` | List[str] | Declared dependencies. Java: a short name is a Spring Boot starter; `group:artifact[:version][@scope]` is a Maven coordinate (v1.2). Python: Poetry specs, including `name @ git+url@ref`. |
 | `authors` | List[str] | Written into `pyproject.toml`; empty by default (v1.1.2). |
 | `port` | int | The service port: Dockerfile `EXPOSE`, health check, server command, `docker-compose.yml` and A2C's Terraform (default 8000 Python, 8080 Java; v1.1.2). |
-| `include_paths` | List[str] | Extra folders copied into the Python image, e.g. `policies`, `knowledge` (v1.1.2). |
+| `include_paths` | List[str] | Extra folders copied into the Python image, e.g. `policies`, `knowledge` (v1.1.2). Relative paths inside the project only (v1.19.0). |
 | `settings` | List[dict] | Normalised app settings (from `a2c_sdlc.settings`, set by `aidlc-build`; v1.2). |
 | `contract_schemas` | List[{path, schema}] | Loaded JSON-Schema contracts (from `a2c_sdlc.contracts`, set by `aidlc-build`; v1.2). |
 | `repository_layout` | str | `single` (default) or `monorepo`; applied by `aidlc-build` after the build (v1.2). |
@@ -448,7 +448,7 @@ The A2C phase needs `a2c_base.py` and `e2a_base.py` importable; if they are not,
 | Step | Action | Condition |
 |---|---|---|
 | 1 | `_resolve_config()` | `source` is `json` or `prompt` |
-| 2 | `_validate_request()`; names; `check_values()` (v1.18.0: port, settings, dependencies, contracts, evaluation) | Always; a refusal → abort before the claim, nothing on disk |
+| 2 | `_validate_request()`; names; `check_values()` (v1.18.0: port, settings, dependencies, contracts, evaluation; v1.19.0: versions, `include_paths`, Maven names) | Always; a refusal → abort before the claim, nothing on disk |
 | 3 | Key; claim `p0:<key>`; then directory fast path | Claim if a store is set; fast path if `idempotency=True` |
 | 4 | `_plan_scaffold()` | Always |
 | 5 | `__resolve_output_path()` + `_scaffold_structure()` | Always; first side effect |

@@ -8,7 +8,7 @@
 
 **Related concrete-agent implementation reference:** [Business case, use cases, HLD/LLD, security, tests and evidence limits](https://github.com/subhamviky/e2a-managed-providers/blob/main/docs/design/CONCRETE_AGENTS_DESIGN.md). The concrete-agent reference describes application behavior built on reusable runtime contracts; it is not an A2C scaffold feature or proof of automatic generation of every demonstrated agent.
 
-[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.22.0 and orchestration v0.5.2. Existing structured generation continues to use the standalone entry points.
+[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.23.0 and orchestration v0.5.3. Existing structured generation continues to use the standalone entry points.
 
 For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and how generated shells relate to E2A contracts, see the [Agent Framework Studio](https://enterprise-agentic-showcase-cvbpnzmp8t3d5r8s8eoz7j.streamlit.app/framework-studio). It does not run generators.
 
@@ -472,13 +472,13 @@ aidlc-change --project orders --prompt "Refuse orders above the customer's credi
 A team can use a managed coding agent (Claude Code, OpenAI Codex, the GitHub Copilot coding agent, Gemini CLI) on a service A2C generated. Two pieces keep that agent inside the same rules as `aidlc-change`:
 
 - **Standing context (backlog B-4).** `aidlc-build` writes `AGENTS.md` (read by Codex and the Copilot coding agent), `CLAUDE.md` (Claude Code; it imports `AGENTS.md`) and `.github/instructions/<project>.instructions.md` (Copilot, scoped to the service) from the request. They state the rules below and the command that checks them. They are recorded in the manifest, so `--upgrade` keeps them current. A repository-level `AGENTS.md` written by people is never touched.
-- **The gate: `aidlc-verify`.** It checks a pull request whoever wrote it: `.a2c/` records and declarations change only in a regeneration, infrastructure only with a maintainer's allowance, `.env` files never; changed Python compiles, and changed Java with Maven; `e2a.conformance` finds nothing the base did not have (framework-owned methods); E2A's secret scan; the A2C critic (no provider SDK, own semaphore or rate limiter). It is `a2c_change.verify()`, the check `aidlc-change` already runs on its own model's edits.
+- **The gate: `aidlc-verify`.** It checks a pull request whoever wrote it: `.a2c/` records and declarations change only in a regeneration, infrastructure only with a maintainer's allowance, `.env` files never; not fewer tests, checks or evaluation cases than before without a maintainer's allowance; changed Python compiles, and changed Java with Maven; `e2a.conformance` finds nothing the base did not have (framework-owned methods); E2A's secret scan; the A2C critic (no provider SDK, own semaphore or rate limiter). It is `a2c_change.verify()`, the check `aidlc-change` already runs on its own model's edits.
 
 ```bash
 aidlc-verify --project reconciliation-service --base origin/main      # exit 0 passed, 1 failed, 2 usage or not committed
 ```
 
-In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make the job a required check. The two allowances come from labels that only maintainers may apply. A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.
+In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make the job a required check. The three allowances (infrastructure, regeneration, fewer tests) come from labels that only maintainers may apply. A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.
 
 **What this proves, and what it does not.** `smoke_test_verify.py` builds a service and runs the gate on a passing change and on each kind of failing change, offline. The files tell a coding agent the rules; they enforce nothing. The gate enforces what it checks and nothing more: a change that passes it can still be wrong, which is why review and the project's own tests stay.
 
@@ -498,6 +498,7 @@ What each entry point takes is one machine-readable document: [`schema/a2c-reque
 
 | a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |
 |---|---|---|
+| `v1.19.0` | `v1.23.0` for A2C and Python services, e2a-java `1.23.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.18.0` | `v1.22.0` for A2C and Python services, e2a-java `1.21.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.17.1`, `v1.17.0` | `v1.22.0` for A2C and Python services, e2a-java `1.21.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.16.0` | `v1.20.2` for A2C and Python services, e2a-java `1.21.0` for Java services | `v0.2.x`, `v0.3.x` |

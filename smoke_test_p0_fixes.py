@@ -3,7 +3,7 @@
 A2C-006 one order through two doors · A2C-007 wrong values · A2C-008 fields a model may not fill ·
 A2C-009, A2C-010 what a new Python project needs for its own commands (run for real in
 smoke_test_project_commands.py) · A2C-011 licences · A2C-012 wrong settings · A2C-037, A2C-057, A2C-060 clouds ·
-A2C-039, A2C-040 the A2C request · A2C-058 facts and free text · A2C-059 workflows of a monorepo.
+A2C-039, A2C-040 the A2C request · A2C-090 the form of values in a Dockerfile, CI or build file · A2C-058 facts and free text · A2C-059 workflows of a monorepo.
 No network, no cloud. Run: python smoke_test_p0_fixes.py"""
 import copy
 import io
@@ -176,6 +176,84 @@ answer = PythonPoetryBootstrapper({}).bootstrap(
     {'llm_service': Model(**python()), 'a2c': {'enabled': True}})
 check('A2C-008 the caller may still name both', answer['success'] and answer['dev_request']['tenant_id'] == 't9'
       and (d / 'svc').is_dir(), answer)
+
+# ---------------------------------------------------------------- A2C-090: values that stand in a Dockerfile or a CI file
+LINE = '1\nADDED LINE'
+FORMS = [(kind, field, value) for kind in (python, java) for field, value in (
+    ('runtime_version', LINE), ('java_source_version', LINE), ('include_paths', [LINE]), ('spring_boot_version', LINE),
+    ('e2a_java', LINE), ('group_id', LINE), ('artifact_id', LINE), ('dependencies', [LINE]), ('dev_dependencies', [LINE]))]
+FORMS += [(python, 'evaluation', {'set': LINE + '.json'}), (python, 'evaluation', {'redteam': 'evals/a".json'}),
+          (python, 'settings', ['NAME\n']),
+          (python, 'runtime_version', '3.12\n'), (python, 'runtime_version', '3.12 AS x'), (java, 'java_source_version', None),
+          (java, 'java_source_version', ''), (java, 'java_source_version', ['21']), (java, 'e2a_java', '1.21.0; x')]
+FORMS += [(python, 'include_paths', [path]) for path in ('policies\n', '', '/policies', '..', 'a/../../b', '--from=x', 'a b', '$HOME')]
+for kind, field, value in FORMS:
+    d, store = out(), InMemoryClaimStore()
+    answer = bootstrap(kind(**{field: value}), {'idempotency_store': store, 'output_path': str(d), 'tenant_id': 't1'})
+    word = {'settings': 'setting name', 'evaluation': 'evaluation.'}.get(field, field)
+    check(f'A2C-090 {kind.__name__}: {field} {value!r} is refused by name, and nothing is written',
+          answer['success'] is False and word in ' '.join(answer['errors']) and not list(d.iterdir())
+          and not store._rec, (answer['errors'], sorted(tree(d))))
+for field, value in (('runtime_version', LINE), ('include_paths', [LINE]), ('java_source_version', LINE)):
+    d, files = out(), out()
+    (files / 'scaffold.json').write_text(json.dumps({'scaffold': python(**{field: value})}), encoding='utf-8')
+    config = {'llm_service': Model(**python(**{field: value})), 'output_path': str(d), 'tenant_id': 'acme'}
+    for door, request in (('a model', {'source': 'prompt', 'prompt': 'a service'}),
+                          ('a file', {'source': 'json', 'config_path': str(files / 'scaffold.json')})):
+        answer = PythonPoetryBootstrapper(config).bootstrap(request, config)
+        check(f'A2C-090 {field} from {door} is checked too', answer['success'] is False
+              and field in ' '.join(answer['errors']) and not list(d.iterdir()), answer)
+        # G2C writes the classes that projects share before P0 runs, so it looks at these values first
+        for kind in ('a2c_inherited', 'e2a_inherited'):
+            answer = GeneratorFactory.create(kind).generate(
+                {'agent_name': 'OrderAgent', 'runtime': 'python', 'output_path': str(d), 'tenant_id': 'acme',
+                 'scaffold': dict(request)}, {'tenant_id': 'acme', 'llm_service': config['llm_service']})
+            check(f'A2C-090 {field} from {door} through G2C ({kind}): nothing is written',
+                  answer['status'] == 'scaffold_failed' and field in ' '.join(answer['errors'])
+                  and not list(d.iterdir()), (answer, sorted(tree(d))))
+    for scenario in ('aidlc-python', 'aidlc-java'):
+        d = out()
+        answer = attempt(aidlc(scenario, **{f'context__{field}': value}), d)
+        check(f'A2C-090 {field} in {scenario}: aidlc-build writes nothing', answer['success'] is False
+              and field in ' '.join(answer['errors']) and not list(d.iterdir()), (answer['errors'], sorted(tree(d))))
+
+d = out()
+answer = attempt(aidlc('aidlc-python'), d)
+root = next(p for p in d.iterdir() if p.is_dir())
+stored = root / '.a2c' / 'manifest.json'
+for field, value in (('runtime_version', LINE), ('include_paths', [LINE])):
+    original = stored.read_text(encoding='utf-8')
+    manifest = json.loads(original)
+    manifest['request']['context'][field] = value
+    stored.write_text(json.dumps(manifest), encoding='utf-8')
+    before, said = tree(d), io.StringIO()
+    with redirect_stdout(said):
+        code = a2c_cli.main(['--upgrade', str(root)])
+    check(f'A2C-090 {field} in the stored request: --upgrade refuses it by name and changes nothing',
+          code == 1 and field in said.getvalue() and tree(d) == before, said.getvalue())
+    stored.write_text(original, encoding='utf-8')
+
+for version in ('3.12', '3.12-slim', '3.13', '3.12.4', '3.13-rc'):
+    d = out()
+    answer = bootstrap(python(runtime_version=version), {'output_path': str(d)})
+    check(f'A2C-090 Python {version} still works', answer['success']
+          and f'FROM python:{version}-slim AS builder' in tree(d)['svc/Dockerfile'], answer['errors'])
+for version in ('21', '17', 21, '21.0.4', '21-ea'):
+    d = out()
+    answer = bootstrap(java(java_source_version=version, runtime_version='21', spring_boot_version='3.4.0-SNAPSHOT',
+                            e2a_java='1.21.0'), {'output_path': str(d)})
+    check(f'A2C-090 Java {version!r} still works', answer['success']
+          and f'FROM eclipse-temurin:{version}-jdk-alpine' in tree(d)['svc/Dockerfile'], answer['errors'])
+d = out()
+answer = bootstrap(python(include_paths=['policies', 'knowledge/', './data/rules-v1.2', 'common', '.config'],
+                          dependencies=['redis>=5', 'tomli>=2 ; python_version < "3.11"'],
+                          evaluation={'set': 'evals/golden set.json'}), {'output_path': str(d)})
+check('A2C-090 relative folders still reach the image', answer['success'] and all(
+    f'COPY {p}/ /app/{p}/\n' in tree(d)['svc/Dockerfile']
+    for p in ('policies', 'knowledge', './data/rules-v1.2', 'common', '.config')), answer['errors'])
+for example in sorted((HERE / 'examples' / 'requests').glob('*.json')):
+    answer = attempt({**json.loads(example.read_text(encoding='utf-8')), '_request_dir': str(example.parent)}, out())
+    check(f'A2C-090 the example {example.name} is still built', answer['success'], answer['errors'])
 
 # ---------------------------------------------------------------- A2C-009, A2C-010: the project's own commands
 projects = {}

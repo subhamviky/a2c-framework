@@ -24,13 +24,13 @@ def test_adaptive_scaffolds():
             assert (root / "src/sample/main.py").exists()
             manifest = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["poetry"]
             if adaptive:
-                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.22.0"
-                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.5.2"
+                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.23.0"
+                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.5.3"
                 assert manifest["extras"]["adaptive"] == ["e2a-orchestration"]
                 # A2C's own extra installs what a scaffold gets, and CI installs the matching providers
                 own = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]
-                assert ".git@v0.5.2 " in own["optional-dependencies"]["interactive"][0]
-                assert own["dependencies"][0].endswith(".git@v1.22.0")
+                assert ".git@v0.5.3 " in own["optional-dependencies"]["interactive"][0]
+                assert own["dependencies"][0].endswith(".git@v1.23.0")
             else:
                 assert "e2a-orchestration" not in manifest["dependencies"]
             (root / "src/sample/main.py").write_text("# consumer-owned\n", encoding="utf-8")

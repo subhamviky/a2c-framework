@@ -17,6 +17,7 @@ case without `expect` still fails (fail-closed). Without a declared harness the 
 v1.2.1 stubs, which fail until written.
 """
 import json
+import re
 from typing import Any, Dict, List, Optional
 
 EVALUATION_KEYS = {'set', 'redteam', 'threshold'}
@@ -39,6 +40,8 @@ def normalize_evaluation(value: Any) -> Optional[Dict[str, Any]]:
         if path and (path.startswith('/') or '..' in path.split('/') or not path.endswith('.json')):
             raise ValueError(f'a2c_sdlc.evaluation.{key}: a relative path to a .json file inside the project, '
                              f'not {path!r}')
+        if path and re.search(r'[\x00-\x1f\x7f"\\]', path):        # v1.19.0 (A2C-090): it stands in the generated gate
+            raise ValueError(f'a2c_sdlc.evaluation.{key}: {path!r} has a line break, a quote or a backslash')
     if value.get('threshold') is not None:
         threshold = float(value['threshold'])
         if not 0.0 < threshold <= 1.0:
@@ -259,7 +262,13 @@ def ci_step(pkg: str, evaluation: Optional[Dict[str, Any]]) -> str:
     module = f'{pkg}.release.gate' if evaluation else 'e2a.release'
     config = '' if not evaluation or 'threshold' not in evaluation else (
         f" --config '{{\"fleet_replica_count\": 1, \"faithfulness_threshold\": {evaluation['threshold']}}}'")
+    # v1.19.0 (E2A v1.23.0): without cases the gate is INCOMPLETE and exits 1; a new project has none yet
+    missing = [name for name, there in (('evaluation', evaluation), ('red-team', (evaluation or {}).get('redteam'))) if not there]
+    opt_out = (f"        # the request declares no {' and no '.join(missing)} cases: delete these two lines when evals/ has them\n"
+               '        env:\n'
+               '          E2A_RELEASE_GATE_ALLOW_MISSING_EVALS: "true"\n') if missing else ''
     # A block scalar: the threshold's JSON holds ": ", which a plain YAML scalar cannot (v1.6.1)
     return ('      - name: Release gate (E2A ProjectReleaseGate; the tests ran in the step above)\n'
+            + opt_out +
             '        run: |\n'
             f'          poetry run python -m {module} --skip-tests --report release-gate-report.json{config}\n')

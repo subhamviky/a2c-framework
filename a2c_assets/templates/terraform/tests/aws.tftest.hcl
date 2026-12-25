@@ -20,4 +20,9 @@ mock_provider "aws" {
     condition     = aws_sqs_queue.dlq.message_retention_seconds == 1209600
     error_message = "The dead-letter queue must keep messages for 14 days."
   }
+
+  assert {
+    condition     = aws_sqs_queue.main.visibility_timeout_seconds == 6 * aws_lambda_function.app.timeout
+    error_message = "A message must stay invisible for six times the function's timeout."
+  }
 {{settings_test_asserts}}}

@@ -54,6 +54,8 @@ locals {
     environment = var.environment
     managed_by  = "terraform"
   }
+
+  lambda_timeout_seconds = 30
 }
 
 # ---------------------------------------------------------------- messaging
@@ -65,7 +67,7 @@ resource "aws_sqs_queue" "dlq" {
 
 resource "aws_sqs_queue" "main" {
   name                       = local.name
-  visibility_timeout_seconds = 60
+  visibility_timeout_seconds = 6 * local.lambda_timeout_seconds # AWS's advice for a queue that a function reads
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dlq.arn
     maxReceiveCount     = var.max_receive_count
@@ -135,7 +137,7 @@ resource "aws_lambda_function" "app" {
   handler       = var.lambda_handler
   runtime       = "python3.12"
   role          = aws_iam_role.app.arn
-  timeout       = 30
+  timeout       = local.lambda_timeout_seconds
   memory_size   = 256
   environment {
     variables = {

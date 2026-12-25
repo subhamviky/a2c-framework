@@ -34,7 +34,7 @@ def normalize(settings: Any) -> List[Dict[str, Any]]:
     for raw in settings or []:
         item = {'name': raw} if isinstance(raw, str) else dict(raw)
         name = str(item.get('name', ''))
-        if not NAME.match(name):
+        if not NAME.fullmatch(name):
             raise SettingsError(f"setting name {name!r}: use UPPER_SNAKE_CASE (letters, digits, _)")
         if name in seen:
             raise SettingsError(f'setting {name} is declared twice')

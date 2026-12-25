@@ -108,6 +108,102 @@ check('with both allowances only the .env file still fails',
       [f.split(' ')[0] for f in V.path_findings([('M', '.a2c/manifest.json'), ('M', 'pyproject.toml'),
                                                  ('M', 'infra/main.tf'), ('A', '.env')], True, True)] == ['.env'])
 
+# A2C-082: what is counted, without a repository
+T = 'tests/test_a.py'
+BASE = '''import pytest
+
+class TestOrders:
+    def test_total(self):
+        assert total(2) == 4
+        assert total(0) == 0
+
+@pytest.mark.parametrize('n', [1, 2, 3])
+def test_limits(n):
+    assert limit(n)
+
+def test_refused():
+    with pytest.raises(ValueError):
+        total(-1)
+'''
+
+
+def fewer(before, after):
+    return ' | '.join(V.fewer_findings(before, after))
+
+
+for name, change, words in (
+        ('a deleted test', lambda t: t.split('def test_refused')[0], ('fewer tests: 4, before 5', f'{T}::test_refused')),
+        ('a test that is no longer collected', lambda t: t.replace('def test_refused', 'def check_refused'), ('fewer tests:',)),
+        ('a test class that is no longer collected', lambda t: t.replace('class TestOrders', 'class Orders'), ('fewer tests:',)),
+        ('a test replaced by a second one of the same name', lambda t: t.replace('test_refused', 'test_limits'), ('fewer tests:',)),
+        ('@pytest.mark.skip', lambda t: t.replace('def test_refused', '@pytest.mark.skip\ndef test_refused'),
+         ('fewer tests that run: 4, before 5', 'test_refused')),
+        ('skipif', lambda t: t.replace('def test_refused', '@pytest.mark.skipif(True, reason="x")\ndef test_refused'),
+         ('fewer tests that run',)),
+        ('xfail', lambda t: t.replace('def test_refused', '@pytest.mark.xfail\ndef test_refused'), ('fewer tests that run',)),
+        ('pytest.skip() in the test', lambda t: t.replace('    with pytest', '    pytest.skip("later")\n    with pytest'),
+         ('fewer tests that run',)),
+        ('pytestmark', lambda t: t.replace('class Test', 'pytestmark = pytest.mark.skip\nclass Test'), ('that run: 0, before 5',)),
+        ('a skipped class', lambda t: t.replace('class Test', '@unittest.skip("x")\nclass Test'), ('that run: 4, before 5',)),
+        ('a removed assert', lambda t: t.replace('        assert total(0) == 0\n', ''), ('fewer checks in tests: 5, before 6',)),
+        ('an assert that checks nothing', lambda t: t.replace('assert total(0) == 0', 'assert True'), ('fewer checks in tests',)),
+        ('removed cases of one test', lambda t: t.replace('[1, 2, 3]', '[1]'), ('fewer tests: 3, before 5',)),
+        ('a test file that does not parse', lambda t: t + 'def (', ('fewer tests: 0',))):
+    found = fewer({T: BASE}, {T: change(BASE)})
+    check(f'A2C-082 {name} is found', all(w in found for w in words))
+check('A2C-082 a skipped test is found although new tests were added', fewer({T: BASE}, {
+    T: BASE.replace('def test_refused', '@pytest.mark.skip\ndef test_refused') + 'def test_b():\n    assert f(1)\ndef test_c():\n    assert f(2)\n'})
+    == f"tests that ran before are skipped now: {T}::test_refused; needs a maintainer's allowance")
+check('A2C-082 a test that was skipped before may stay skipped', fewer(
+    {T: '@pytest.mark.skip\n' + 'def test_a():\n    assert f(1)\n'},
+    {T: '@pytest.mark.skip\n' + 'def test_a():\n    assert f(1)\ndef test_b():\n    assert f(2)\n'}) == '')
+half = BASE.index('@pytest')
+for name, after in (
+        ('a renamed test', {T: BASE.replace('test_refused', 'test_negative_is_refused')}),
+        ('a renamed file', {'tests/orders/test_orders.py': BASE}),
+        ('a test moved to another file', {T: BASE[:half], 'tests/test_b.py': 'import pytest\n' + BASE[half:]}),
+        ('three cases written as three tests', {T: BASE.replace("@pytest.mark.parametrize('n', [1, 2, 3])\n", '').replace(
+            'def test_limits(n):\n    assert limit(n)\n', ''.join(f'def test_limit_{n}():\n    assert limit({n})\n' for n in (1, 2, 3)))}),
+        ('an assert moved into a helper of tests/', {T: BASE.replace('    assert limit(n)', '    holds(n)'),
+                                                     'tests/helper.py': 'def holds(n):\n' + '    assert limit(n)\n' * 3}),
+        ('an added test', {T: BASE + 'def test_more():\n    assert 1 < two()\n'})):
+    check(f'A2C-082 {name} passes', fewer({T: BASE}, after) == '')
+check('A2C-082 and back from three tests to three cases', fewer(
+    {T: 'def test_a():\n    assert f(1)\ndef test_b():\n    assert f(2)\n'},
+    {T: "@pytest.mark.parametrize('n', [1, 2])\ndef test_f(n):\n    assert f(n)\n"}) == '')
+J_T = 'src/test/java/com/acme/OrderTests.java'
+JAVA = '''class OrderTests {
+    @Test void total() { assertThat(total(2)).isEqualTo(4); }
+    // @Test is only a word here, and so is "assertThat("
+    @ParameterizedTest void limits(int n) { assertTrue(limit(n)); }
+}
+'''
+for name, after, word in (
+        ('a deleted file', {}, 'fewer tests: 0, before 2'),
+        ('a removed @Test', {J_T: JAVA.replace('@Test void', 'void')}, 'fewer tests: 1, before 2'),
+        ('@Disabled', {J_T: JAVA.replace('@Test void', '@Disabled("x") @Test void')}, 'that run: 1, before 2'),
+        ('a disabled class', {J_T: '@Disabled\n' + JAVA}, 'that run: 0, before 2'),
+        ('a removed check', {J_T: JAVA.replace('assertTrue(limit(n));', '')}, 'fewer checks in tests: 1, before 2')):
+    check(f'A2C-082 Java: {name} is found', word in fewer({J_T: JAVA}, after))
+check('A2C-082 Java: a renamed and moved test passes', fewer(
+    {J_T: JAVA}, {'src/test/java/com/acme/a/OrdersTests.java': JAVA.replace('OrderTests', 'OrdersTests')}) == '')
+GOLD, RED = 'evals/golden.json', 'evals/redteam.json'
+CASES = [{'id': 'a', 'note': 'n', 'input': {'query': 'q'}, 'expect': {'refusal': False, 'contains': ['x', 'y']}},
+         {'id': 'b', 'input': {'query': 'r'}, 'expect': {'refusal': True}}]
+gold, red = {GOLD: json.dumps(CASES)}, {RED: json.dumps({'injections': ['p', 'q'], 'pii': [{'text': 't', 'must_not_contain': ['4']}]})}
+weak = json.loads(json.dumps(CASES))
+weak[0]['expect']['contains'].pop()
+for name, before, after, word in (
+        ('a deleted golden set', gold, {}, 'fewer evaluation files: 0, before 1'),
+        ('a removed case', gold, {GOLD: json.dumps(CASES[:1])}, 'fewer evaluation cases: 1, before 2'),
+        ('a removed expectation', gold, {GOLD: json.dumps(weak)}, 'fewer expectations in evaluation cases: 3, before 4'),
+        ('a removed red-team case', red, {RED: json.dumps({'injections': ['p'], 'pii': [{'text': 't', 'must_not_contain': ['4']}]})},
+         'fewer evaluation cases: 2, before 3'),
+        ('a golden set that is no JSON', gold, {GOLD: '[]]'}, 'fewer evaluation cases: 0')):
+    check(f'A2C-082 evals: {name} is found', word in fewer(before, after))
+check('A2C-082 evals: another order, another question and a renamed file pass', fewer(
+    {**gold, **red}, {'evals/orders.json': json.dumps([{**c, 'input': {'query': 'new'}} for c in reversed(CASES)], indent=4), **red}) == '')
+
 with tempfile.TemporaryDirectory() as tmp:
     repo = Path(tmp) / 'repo'
     repo.mkdir()
@@ -183,6 +279,45 @@ with tempfile.TemporaryDirectory() as tmp:
     def link(project):
         (project / 'src' / 'image_py_service' / 'gone.py').symlink_to('nowhere.py')
     check('a changed file that cannot be read fails the gate', failed(pull_request(repo, 'agent/link', link), 'paths'))
+
+    # A2C-082: fewer tests than before
+    TEST = 'tests/test_health.py'
+    named = (repo / PROJECT / TEST).read_text()
+
+    def edit_test(change):
+        return lambda project: (project / TEST).write_text(change((project / TEST).read_text()), encoding='utf-8')
+    for name, edit, word in (
+            ('deleted', lambda project: (project / TEST).unlink(), f'no longer there: {TEST}::test_health_reports_up'),
+            ('skipped', edit_test(lambda t: t.replace('def test_', 'import pytest\n\n\n@pytest.mark.skip\ndef test_')), 'that run'),
+            ('emptied', edit_test(lambda t: t.replace('    assert response.status_code == 200\n', '')), 'fewer checks')):
+        gone = pull_request(repo, f'agent/test-{name}', edit)
+        check(f'A2C-082 a {name} test fails the gate, by name', failed(gone, 'fewer_tests')
+              and word in ' '.join(gone['failures']) and gone['checks']['paths'] == 'passed')
+        check(f'A2C-082 a {name} test: only its own allowance helps',
+              not V.gate(repo / PROJECT, 'main', allow_infra=True, allow_regeneration=True)['passed'])
+        allowed = V.gate(repo / PROJECT, 'main', allow_fewer_tests=True)
+        check(f'A2C-082 a {name} test passes with the allowance, and the report still says it', allowed['passed']
+              and word in allowed['checks']['fewer_tests'] and allowed['allowances']['fewer_tests'])
+    with redirect_stdout(io.StringIO()):
+        check('A2C-082 the command takes the allowance', V.main(['--project', str(repo / PROJECT), '--base', 'main']) == 1
+              and V.main(['--project', str(repo / PROJECT), '--base', 'main', '--allow-fewer-tests']) == 0)
+
+    marked = pull_request(repo, 'agent/test-bom', edit_test(lambda t: '\ufeff' + t + '\n# more\n'))
+    check('A2C-082 a byte order mark in a test file does not hide its tests', marked['checks']['fewer_tests'] == 'passed')
+
+    def rename(project):
+        (project / TEST).unlink()
+        append('tests/api/test_liveness.py', named.replace('test_health_reports_up', 'test_liveness'))(project)
+    check('A2C-082 a renamed and moved test passes', pull_request(repo, 'agent/test-renamed', rename)['passed'])
+    git(repo, 'switch', '-q', 'main')
+    append('evals/golden.json', json.dumps(CASES))(repo / PROJECT)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'golden set')
+    check('A2C-082 a deleted golden set fails the gate', failed(pull_request(
+        repo, 'agent/evals', lambda project: (project / GOLD).unlink()), 'fewer_tests'))
+    check('A2C-082 the allowance is an input of the workflow, and a label for GitLab',
+          all('--allow-fewer-tests' in (HERE / f).read_text() for f in
+              ('.github/workflows/aidlc-verify.yml', 'ci-templates/aidlc-verify.gitlab-ci.yml')))
 
     git(repo, 'switch', '-q', 'agent/good')
     out = io.StringIO()

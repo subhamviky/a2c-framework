@@ -19,6 +19,8 @@ from e2a_base import BaseLLMAgentService
 from e2a_inmemory_adapters import InMemoryIdempotencyStore, InMemoryTransactionalStore
 import generator_templates as T
 import ai_dlc_pipeline as A
+from pathlib import Path
+from a2c_cli import ProjectStaticPipeline
 from a2c_base import MANDATORY_NFRS
 
 CODE = 'import structlog, signal, pybreaker\nfrom tenacity import retry\nlog = structlog.get_logger()\nb = pybreaker.CircuitBreaker()\ndef h(): return "/health"\ndef s(store, request_id): store.claim(request_id)\nsignal.signal(signal.SIGTERM, None)\n'
@@ -43,7 +45,8 @@ class LLM(BaseLLMAgentService):
 out = tempfile.mkdtemp()
 from e2a_inmemory_adapters import InMemoryTransactionalStore
 cfg = {'llm_service': LLM(), 'idempotency_store': InMemoryIdempotencyStore(),
-       'artifact_store': InMemoryTransactionalStore()}
+       'artifact_store': InMemoryTransactionalStore(),
+       'static_pipeline': ProjectStaticPipeline(Path(out) / 'SettlementEngine', 'python', 'aws')}
 req = {'tenant_id': 't1',
        'harness': {'generator_type': 'a2c_inherited', 'runtime': 'python', 'agent_name': 'SettlementAgent',
                    'output_path': out, 'platform': 'aws'},
@@ -57,6 +60,15 @@ def check(name, cond):
     assert cond, name
     ok += 1
     print('PASS', name)
+
+# E2A v1.23.0: Phase C must check something, or nothing is built
+check('Phase C of aidlc-build has all three checks that E2A asks for', all(
+    getattr(ProjectStaticPipeline, name) is not getattr(A.AIDLCStaticPipeline, name)
+    for name in ('_run_static_security_scans', '_execute_test_suite', '_verify_scaffold_contracts')))
+for nothing in (None, A.AIDLCStaticPipeline()):
+    r0 = A.AIDLCPipelineOrchestrator(config=cfg).execute_pipeline(req, dict(cfg, static_pipeline=nothing))
+    check(f'without checks for Phase C ({type(nothing).__name__}) the build is refused, and nothing is written',
+          r0['phase_reached'] == 'REJECTED_INVALID' and 'static_pipeline' in r0['errors'][0] and not os.listdir(out))
 
 r = A.AIDLCPipelineOrchestrator(config=cfg).execute_pipeline(req, cfg)
 gr, sr = r.get('generator_result') or {}, r.get('sdlc_result') or {}
@@ -103,7 +115,7 @@ base = r3['generator_result']['abstract_class_path']
 check('Phase C failure (no A2C): G2C_P0_DONE compensated, scaffold kept',
       r3['phase_reached'] == 'G2C_P0_DONE' and os.path.isfile(os.path.join(r3['generator_result']['project_root'], 'pyproject.toml')))
 check('opt-in: the sole creator\'s orphaned base is deleted', not os.path.exists(base))
-cfg2['static_pipeline'] = None
+cfg2['static_pipeline'] = ProjectStaticPipeline(Path(out2) / 'Solo', 'python', 'aws', a2c_enabled=False)
 r4 = A.AIDLCPipelineOrchestrator(config=cfg2).execute_pipeline(req2, cfg2)
 check('retrying the same build replays outputs that still exist (class and project copy of the base)',
       r4['success'] and r4['generator_result']['status'] == 'replay')

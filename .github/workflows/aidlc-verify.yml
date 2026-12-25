@@ -2,7 +2,7 @@ name: aidlc-verify (reusable)
 
 # Reusable workflow: the AI-DLC gate on a pull request, whoever wrote it (a person, aidlc-change,
 # or a managed coding agent such as Claude Code, OpenAI Codex, the GitHub Copilot coding agent or
-# Gemini CLI). It runs aidlc-verify: path rules, compile, E2A conformance against the base,
+# Gemini CLI). It runs aidlc-verify: path rules, no fewer tests, compile, E2A conformance against the base,
 # secret scan and the A2C critic. Make the job a required status check on the protected branch.
 #
 #   on:
@@ -18,6 +18,7 @@ name: aidlc-verify (reusable)
 #         # A maintainer's allowance for one pull request, from labels only maintainers may apply:
 #         allow_infra: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-infra') }}
 #         allow_regeneration: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:regeneration') }}
+#         allow_fewer_tests: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-fewer-tests') }}
 #
 # A2C is installed in its own virtual environment, so its E2A pin never meets the project's.
 # The project's tests stay in the project's own CI (test_command runs them here if you prefer,
@@ -30,6 +31,7 @@ on:
       base: {description: "the branch the pull request merges into (default: the pull request's base)", required: false, type: string, default: ""}
       allow_infra: {description: "a maintainer's allowance for Terraform, CI and container files", required: false, type: boolean, default: false}
       allow_regeneration: {description: "a maintainer's allowance for A2C's records and declarations: a pull request an A2C run made (aidlc-build --upgrade, aidlc-change)", required: false, type: boolean, default: false}
+      allow_fewer_tests: {description: "a maintainer's allowance for fewer tests, checks or evaluation cases than before", required: false, type: boolean, default: false}
       install_command: {description: "optional: install the project for test_command", required: false, type: string, default: ""}
       test_command: {description: "optional: run the project's tests in the gate too", required: false, type: string, default: ""}
 
@@ -45,6 +47,7 @@ jobs:
       BASE: ${{ inputs.base || github.base_ref || github.event.repository.default_branch }}
       ALLOW_INFRA: ${{ inputs.allow_infra }}
       ALLOW_REGENERATION: ${{ inputs.allow_regeneration }}
+      ALLOW_FEWER_TESTS: ${{ inputs.allow_fewer_tests }}
       INSTALL_COMMAND: ${{ inputs.install_command }}
       TEST_COMMAND: ${{ inputs.test_command }}
     steps:
@@ -67,6 +70,7 @@ jobs:
           args=(--project "$PROJECT" --base "origin/$BASE" --report "$RUNNER_TEMP/aidlc-verify.json")
           [ "$ALLOW_INFRA" = "true" ] && args+=(--allow-infra)
           [ "$ALLOW_REGENERATION" = "true" ] && args+=(--allow-regeneration)
+          [ "$ALLOW_FEWER_TESTS" = "true" ] && args+=(--allow-fewer-tests)
           [ -n "$TEST_COMMAND" ] && args+=(--test-command "$TEST_COMMAND")
           "$RUNNER_TEMP/a2c/bin/aidlc-verify" "${args[@]}"
       - name: Keep the report
