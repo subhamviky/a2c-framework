@@ -3253,6 +3253,14 @@
           "help": "a maintainer's allowance for A2C's records and declarations: a pull request an A2C run (aidlc-build --upgrade, aidlc-change) made"
         },
         {
+          "dest": "allow_fewer_tests",
+          "flag": "--allow-fewer-tests",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "a maintainer's allowance for fewer tests, checks or evaluation cases than before"
+        },
+        {
           "dest": "test_command",
           "flag": "--test-command",
           "kind": "value",

@@ -38,10 +38,14 @@ RULES = [
      'Call the model only through the agent\'s `_infer()`: no provider SDK import or direct provider call, no own '
      'semaphore or rate limiter (the bound `llm_service` enforces them), no agent-level `_validate_state`. The A2C '
      'critic checks every changed Python file.'),
+    ('Tests stay',
+     'Do not delete, skip or empty a test, and do not remove cases or expectations from `evals/`. When the pull request '
+     'has fewer tests, checks or evaluation cases than before, the gate fails unless a maintainer allows it. Renaming '
+     'and moving tests is fine.'),
     ('Tests', 'Run the project\'s tests before you finish. The project\'s own CI runs them on the pull request.'),
 ]
 
-# v1.10.1: a Java service (e2a-java) is told the Java form of rules 4, 6 and 7, the ones the gate checks there
+# v1.10.1: a Java service (e2a-java) is told the Java form of the rules on owned methods, the model and tests, the ones the gate checks there
 _JAVA = {
     'Framework-owned methods':
         'Never override `run`, `execute` or `retrieve`: `BaseAgent.run` is final and E2A owns the lifecycle. Fill '
@@ -91,7 +95,7 @@ def agents_md(request: Dict[str, Any], version: str, monorepo: bool = False) -> 
               'is not committed.', '', '```bash',
               f"aidlc-verify --project {f['project'] if monorepo else '.'} --base origin/main",
               '```', '',
-              'It prints each check (paths, compile, conformance, secret scan, critic) and exits 1 on any failure. '
+              'It prints each check (paths, fewer tests, compile, conformance, secret scan, critic) and exits 1 on any failure. '
               'The same command runs in CI.', '']
     return '\n'.join(lines)
 
