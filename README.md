@@ -2,7 +2,7 @@
 
 <!-- e2a-docs-link -->
 
-**Documentation:** [E2A documentation website](https://subhamviky.github.io/e2a-docs/) · [Build quickstart](https://subhamviky.github.io/e2a-docs/build/) · [Build guides](https://subhamviky.github.io/e2a-docs/build/guides/) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
+**Documentation:** [Enterprise-to-Agentic (E2A) Framework: Guides and API Reference](https://subhamviky.github.io/e2a-docs/) · [Build quickstart](https://subhamviky.github.io/e2a-docs/build/) · [Build guides](https://subhamviky.github.io/e2a-docs/build/guides/) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
 
 <!-- /e2a-docs-link -->
 
