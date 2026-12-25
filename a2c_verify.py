@@ -18,7 +18,8 @@ repository as a pull request instead. This gate runs the same checks on that pul
                - CHANGELOG.md and everything else: allowed
   2. Fewer tests  the changed test and evaluation files together, before and after: fewer tests, fewer tests
                that run (a skip or xfail counts as not run), fewer checks in them, or fewer evaluation files,
-               cases or expectations fail without --allow-fewer-tests. A renamed or moved test counts the same.
+               cases or expectations fail without --allow-fewer-tests. So does a Python test that ran before
+               and is skipped now, whatever was added. A renamed or moved test counts the same.
                It counts and does not judge: an empty check still counts, so review stays
   3. Compile   every changed Python file; a Java project with Maven (without Maven, a changed Java file fails)
   4. Conformance  `e2a.conformance` over the project: no finding that the base did not have
@@ -220,8 +221,9 @@ def _count(files: Dict[str, str]) -> Tuple[Dict[str, int], Dict[str, List[str]]]
 
 
 def fewer_findings(before: Dict[str, str], after: Dict[str, str]) -> List[str]:
-    """Rule 2 over {path: text} of the changed files, before and after (A2C-082). Only the sums are compared,
-    so a test may be renamed, moved to another file or split."""
+    """Rule 2 over {path: text} of the changed files, before and after (A2C-082). The sums are compared, so a
+    test may be renamed, moved to another file or split. A Python test that keeps its name and is skipped now
+    is also named when new tests make up for it in the sum."""
     (old, old_names), (new, new_names) = _count(before), _count(after)
     out = []
     for key, n in old.items():
@@ -231,6 +233,11 @@ def fewer_findings(before: Dict[str, str], after: Dict[str, str]) -> List[str]:
         out.append(f'fewer {key}: {new[key]}, before {n}' + (f' (no longer there: {", ".join(gone[:10])}'
                                                              f'{", ..." if len(gone) > 10 else ""})' if gone else '')
                    + "; needs a maintainer's allowance")
+    skipped = [name for name in old_names['tests that run']
+               if name in new_names['tests'] and name not in new_names['tests that run']]
+    if skipped and new['tests that run'] >= old['tests that run']:
+        out.append(f'tests that ran before are skipped now: {", ".join(skipped[:10])}{", ..." if len(skipped) > 10 else ""}'
+                   "; needs a maintainer's allowance")
     return out
 
 
@@ -258,7 +265,7 @@ def changed_files(repo: Path, project_rel: str, base: str) -> Tuple[str, List[Tu
 def _texts(repo: Path, project_rel: str, revision: str, paths: List[str]) -> Dict[str, str]:
     """The test and evaluation files among `paths`, as they are in `revision`."""
     prefix = f'{project_rel}/' if project_rel else ''
-    return {p: _git(repo, 'show', f'{revision}:{prefix}{p}') for p in paths
+    return {p: _git(repo, 'show', f'{revision}:{prefix}{p}').lstrip('\ufeff') for p in paths
             if any(rule.search(p) for rule in (PYTHON_TEST, PYTHON_HELPER, JAVA_TEST, EVALS))}
 
 

@@ -217,6 +217,22 @@ for field, value in (('runtime_version', LINE), ('include_paths', [LINE]), ('jav
         check(f'A2C-090 {field} in {scenario}: aidlc-build writes nothing', answer['success'] is False
               and field in ' '.join(answer['errors']) and not list(d.iterdir()), (answer['errors'], sorted(tree(d))))
 
+d = out()
+answer = attempt(aidlc('aidlc-python'), d)
+root = next(p for p in d.iterdir() if p.is_dir())
+stored = root / '.a2c' / 'manifest.json'
+for field, value in (('runtime_version', LINE), ('include_paths', [LINE])):
+    original = stored.read_text(encoding='utf-8')
+    manifest = json.loads(original)
+    manifest['request']['context'][field] = value
+    stored.write_text(json.dumps(manifest), encoding='utf-8')
+    before, said = tree(d), io.StringIO()
+    with redirect_stdout(said):
+        code = a2c_cli.main(['--upgrade', str(root)])
+    check(f'A2C-090 {field} in the stored request: --upgrade refuses it by name and changes nothing',
+          code == 1 and field in said.getvalue() and tree(d) == before, said.getvalue())
+    stored.write_text(original, encoding='utf-8')
+
 for version in ('3.12', '3.12-slim', '3.13', '3.12.4', '3.13-rc'):
     d = out()
     answer = bootstrap(python(runtime_version=version), {'output_path': str(d)})

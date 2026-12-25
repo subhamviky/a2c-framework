@@ -151,6 +151,12 @@ for name, change, words in (
         ('a test file that does not parse', lambda t: t + 'def (', ('fewer tests: 0',))):
     found = fewer({T: BASE}, {T: change(BASE)})
     check(f'A2C-082 {name} is found', all(w in found for w in words))
+check('A2C-082 a skipped test is found although new tests were added', fewer({T: BASE}, {
+    T: BASE.replace('def test_refused', '@pytest.mark.skip\ndef test_refused') + 'def test_b():\n    assert f(1)\ndef test_c():\n    assert f(2)\n'})
+    == f"tests that ran before are skipped now: {T}::test_refused; needs a maintainer's allowance")
+check('A2C-082 a test that was skipped before may stay skipped', fewer(
+    {T: '@pytest.mark.skip\n' + 'def test_a():\n    assert f(1)\n'},
+    {T: '@pytest.mark.skip\n' + 'def test_a():\n    assert f(1)\ndef test_b():\n    assert f(2)\n'}) == '')
 half = BASE.index('@pytest')
 for name, after in (
         ('a renamed test', {T: BASE.replace('test_refused', 'test_negative_is_refused')}),
@@ -295,6 +301,9 @@ with tempfile.TemporaryDirectory() as tmp:
     with redirect_stdout(io.StringIO()):
         check('A2C-082 the command takes the allowance', V.main(['--project', str(repo / PROJECT), '--base', 'main']) == 1
               and V.main(['--project', str(repo / PROJECT), '--base', 'main', '--allow-fewer-tests']) == 0)
+
+    marked = pull_request(repo, 'agent/test-bom', edit_test(lambda t: '\ufeff' + t + '\n# more\n'))
+    check('A2C-082 a byte order mark in a test file does not hide its tests', marked['checks']['fewer_tests'] == 'passed')
 
     def rename(project):
         (project / TEST).unlink()
