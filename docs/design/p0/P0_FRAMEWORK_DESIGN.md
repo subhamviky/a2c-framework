@@ -201,7 +201,7 @@ P0 has three callers. A developer or CI job calls it directly or through `Bootst
 |---|---|---|
 | 1 | Inline (`source='inline'`, default) | Pass a complete `ScaffoldRequest`. Inline fields also win over loaded ones. |
 | 2 | JSON (`source='json'`) | `config_path` → `scaffold-config.json`; the `scaffold` section is merged under the inline fields. |
-| 3 | Prompt (`source='prompt'`) | Free text resolved by the inference gateway with `response_schema=ScaffoldRequest`; unknown keys are rejected. |
+| 3 | Prompt (`source='prompt'`) | Free text resolved by the inference gateway against the `ScaffoldRequest` fields that describe the project; unknown keys are rejected. The tenant, the output folder, the fields that P0 writes and those that `aidlc-build` sets (`e2a_java`, `release_gate`, `evaluation_harness`) are not offered to the model, and an answer that fills them is refused (v1.18.0): they come from the caller or the configuration. |
 
 A resolved request has `source='inline'` and `resolved_from='json'|'prompt'`, so it is never resolved twice. The factory resolves a JSON or prompt request that lacks `runtime` or `build_tool` before choosing the class.
 
@@ -276,7 +276,7 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `project_name` | `request.project_name` |
 | `language` | `request.runtime` (default `python`) |
 | `target_cloud` | `request.platform`, else `a2c.target_cloud`, else `aws` |
-| `project_type` | `config['a2c'].project_type`, else `request.project_type` |
+| `project_type` | `config['a2c'].project_type`, else `request.project_type`, else for Python `fastapi_microservice` |
 | `mandatory_nfrs` | `config['a2c'].mandatory_nfrs` (copied) |
 | `context` | `config['a2c'].context` |
 | `tenant_id` | `request.tenant_id`, else `config.tenant_id` (A2C's workflow requires it) |
@@ -390,10 +390,10 @@ Module functions: `resolve_scaffold_request(request, config) → dict`, `_load_j
 | Tree | `src/<pkg>/{models,services,routers,tools,config}`, `tests/`, `.github/workflows/`; `+agents, rag, workflows` for `langgraph_agent` | `src/main/java/<group>/{config,domain,service,controller,repository}`, `src/main/resources`, `src/test/java/<group>`, `.github/workflows/` |
 | Manifest | `pyproject.toml` (Poetry) | `pom.xml` (Spring Boot parent) |
 | Env templates | `.env.example` (AWS/GCP/Azure + E2A NFR keys; v1.2: one line per declared setting, secrets as a comment) | `application.yml` (v1.2: an `app:` block with one `${NAME[:default]}` placeholder per setting), `-dev`, `-prod` |
-| Starter files (v1.1.2, v1.2) | `main.py` with `/health`; `lambda_entry.py` (Mangum) on AWS; `settings.py` and `tests/test_settings.py` when settings are declared; `contracts/<schema>.py` and `tests/test_contracts.py` when contracts are declared | `Application.java`, health test; `<group>/contracts/<Model>.java` records when contracts are declared |
+| Starter files (v1.1.2, v1.2) | `main.py` with `/health`, and `lambda_entry.py` (Mangum) on AWS, for every type except `library`; a first test; `settings.py` and `tests/test_settings.py` when settings are declared; `contracts/<schema>.py` and `tests/test_contracts.py` when contracts are declared | `Application.java`, health test; `<group>/contracts/<Model>.java` records when contracts are declared |
 | Dependencies (v1.2) | Poetry specs; `aidlc-build` adds `e2a-framework` `v1.2.0` for E2A v1.2 agents | `maven_dependency()`: starter or coordinate |
-| Docker | Multi-stage Python, UID 1001, HEALTHCHECK `/health` | Multi-stage Temurin, non-root, HEALTHCHECK `/actuator/health` |
-| Makefile | Poetry commands | Maven commands |
+| Docker | Multi-stage Python, UID 1001, HEALTHCHECK `/health`; none for a `library` (v1.18.0) | Multi-stage Temurin, non-root, HEALTHCHECK `/actuator/health` |
+| Makefile | Poetry commands; the tools of `make test` and `make lint` are dev dependencies (v1.18.0) | Maven commands |
 
 Python layout (UC-1; the tree mirrors the E2A tiers):
 
@@ -448,7 +448,7 @@ The A2C phase needs `a2c_base.py` and `e2a_base.py` importable; if they are not,
 | Step | Action | Condition |
 |---|---|---|
 | 1 | `_resolve_config()` | `source` is `json` or `prompt` |
-| 2 | `_validate_request()` | Always; `False` → abort before the claim |
+| 2 | `_validate_request()`; names; `check_values()` (v1.18.0: port, settings, dependencies, contracts, evaluation) | Always; a refusal → abort before the claim, nothing on disk |
 | 3 | Key; claim `p0:<key>`; then directory fast path | Claim if a store is set; fast path if `idempotency=True` |
 | 4 | `_plan_scaffold()` | Always |
 | 5 | `__resolve_output_path()` + `_scaffold_structure()` | Always; first side effect |
@@ -485,7 +485,7 @@ Any exception in Steps 1–16 goes to `_handle_error()`, which returns `success=
 | Rule | Contract |
 |---|---|
 | Store | `config['scaffold_idempotency_store']` or `config['idempotency_store']`; any object with E2A's `claim/complete/fail` surface (`a2c_concurrency.InMemoryClaimStore`, E2A's `InMemoryIdempotencyStore`, a managed-store adapter). Without a store the guarantee is single-process. |
-| Key | `p0:<scaffold_key>`, scoped by `tenant_id`; fingerprint = hash of the request's business fields. The `p0:` namespace keeps P0 from colliding with a composing caller's key of the same shape (AI-DLC's build key). |
+| Key | `p0:<scaffold_key>`, scoped by `tenant_id`; fingerprint = hash of the request's business fields, not of the way the order arrived (`source`, `config_path`, `prompt`, `resolved_from`; v1.18.0). A claim stored by an earlier version, which counted it, is still recognised. The `p0:` namespace keeps P0 from colliding with a composing caller's key of the same shape (AI-DLC's build key). |
 | Claim point | Step 3, after validation, before Step 5. The directory check runs only after the claim is won. |
 | Outcomes | Claimed → proceed; succeeded → stored `ScaffoldResult` replayed (with `dev_request`), no writes; in progress → prompt `in_progress`; different fingerprint → `conflict`; expired or unknown → `recovery_required`; final → `failed_final`. |
 | Settlement | Success after Step 14 (a deep copy is stored, so later changes to the returned object never change a replay); retryable before Step 5; final when Step 14 fails; `UNKNOWN` after Step 5 began (parked for reconciliation, never blindly re-run). |

@@ -29,6 +29,7 @@ _validate_state; every completion goes through config['llm_service']; no
 agent keeps its own semaphore, rate limiter or provider SDK; class generation
 (G2C) never produces IaC/CI-CD — SDLCWorkflow must be run explicitly.
 """
+import copy
 import hashlib
 import json
 import logging
@@ -44,6 +45,7 @@ from e2a_base import (BaseAgent, BaseToolService, BaseValidationService, BaseWor
 MANDATORY_NFRS = ['Idempotency', 'Observability', 'CircuitBreaker',
                   'RetryWithBackoff', 'HealthCheck', 'GracefulShutdown']
 APPROVED_CLOUDS = ['aws', 'gcp', 'azure', 'standalone']
+PROJECT_NAME = r'^[A-Za-z][A-Za-z0-9_-]*$'      # P0's rule: a project name becomes a folder and part of the key
 
 def _to_bool(v):
     return str(v).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -74,8 +76,23 @@ A2C_KEYS = ('a2c_min_confidence', 'a2c_max_latency', 'a2c_max_tokens', 'a2c_max_
             'a2c_sequence', 'a2c_write_artifacts', 'critic_model_id')
 
 
+class ConfigurationError(ValueError):
+    """A setting is wrong, not the request (v1.18.0, A2C-012): the same request may run again once it is
+    corrected, so E2A's is_retryable() settles the claim retryable."""
+    retryable = True
+
+
 def a2c_settings(config=None) -> Dict[str, Any]:
-    return {k: resolve_config(k, config) for k in A2C_KEYS}
+    settings = {}
+    numbers = {'a2c_min_confidence': float, 'a2c_max_latency': float, 'a2c_max_tokens': int, 'a2c_max_regenerations': int}
+    for k in A2C_KEYS:
+        try:
+            settings[k] = resolve_config(k, config)
+            if k in numbers:
+                settings[k] = numbers[k](settings[k])
+        except (TypeError, ValueError) as error:
+            raise ConfigurationError(f'the setting {k} is not usable: {error}') from error
+    return settings
 
 # Code patterns per NFR; matched against code with comments removed, so an
 # NFR mentioned only in a comment does not count.
@@ -163,10 +180,27 @@ def python_code_terms(code: str) -> Optional[str]:
     return '\n'.join(terms).lower()
 
 
-def nfr_pattern_report(code: str, nfrs: List[str]) -> Dict[str, Any]:
+def python_syntax_error(code: str) -> Optional[str]:
+    """Why Python code does not compile, or None. The code is compiled, never run."""
+    try:
+        compile(code or '', '<generated>', 'exec', dont_inherit=True)
+    except SyntaxError as error:
+        return f'Python syntax error: {error.msg}, line {error.lineno}'
+    except ValueError as error:                      # a null byte, in older Python versions
+        return f'Python syntax error: {error}'
+    return None
+
+
+def nfr_pattern_report(code: str, nfrs: List[str], language: Optional[str] = None) -> Dict[str, Any]:
     """Deterministic check: which requested NFRs appear as code. Python is read from its syntax
     tree (v1.6.0), so an NFR named only in a comment, docstring or log message does not count;
-    other languages use the patterns with comments removed."""
+    other languages use the patterns with comments removed. With language 'python', code that does
+    not compile scores 0.0 (A2C-045). An NFR that has no pattern is not part of the score and is
+    named in `not_checked` (A2C-038)."""
+    not_checked = [n for n in nfrs if n not in NFR_PATTERNS]
+    broken = python_syntax_error(code) if str(language or '').lower() == 'python' else None
+    if broken:
+        return {'score': 0.0, 'passed': [], 'missing': [broken], 'method': 'ast', 'not_checked': not_checked}
     terms = python_code_terms(code)
     method = 'ast' if terms is not None else 'pattern'
     body = terms if terms is not None else strip_comments(code).lower()
@@ -174,7 +208,8 @@ def nfr_pattern_report(code: str, nfrs: List[str]) -> Dict[str, Any]:
     found = [n for n in known if re.search(NFR_PATTERNS[n], body, re.I)]
     missing = [n for n in known if n not in found]
     score = (len(found) / len(known)) if known else 1.0
-    return {'score': round(score, 4), 'passed': found, 'missing': missing, 'method': method}
+    return {'score': round(score, 4), 'passed': found, 'missing': missing, 'method': method,
+            'not_checked': not_checked}
 
 
 def _text(response) -> str:
@@ -208,6 +243,11 @@ def literal_secrets(text: str) -> List[str]:
 
 
 # ═══════════════════════════════════════════════════════════════════ agents
+def _standalone(state) -> bool:
+    """No cloud, so no Terraform (A2C-060)."""
+    return str(state.get('target_cloud', '')).lower() == 'standalone'
+
+
 class SDLCAssistantAgent(BaseAgent):
     """A2C base agent. run() is inherited from BaseAgent and never overridden;
     input validation is _validate_sdlc_assistant_agent on the validation
@@ -217,9 +257,9 @@ class SDLCAssistantAgent(BaseAgent):
 
     def _apply_policy(self, state, ctx) -> None:
         # 1. inject missing mandatory NFRs
-        nfrs = state.setdefault('mandatory_nfrs', [])
+        nfrs = state.get('mandatory_nfrs') or []
         injected = [n for n in MANDATORY_NFRS if n not in nfrs]
-        nfrs.extend(injected)
+        state['mandatory_nfrs'] = [*nfrs, *injected]        # a new list: the old one is the caller's
         if injected:
             logging.info(f'[{self.agent_name}] A2C policy injection: {injected}')
         # 2. approved cloud (an application setting, config['approved_clouds']). No approved_agents
@@ -246,6 +286,13 @@ class SDLCAssistantAgent(BaseAgent):
                 '6. Model calls only through the injected llm_service; no semaphore, rate limiter '
                 'or provider SDK.\nReturn only source code.')
 
+    @staticmethod
+    def _declared(state) -> str:
+        """What the request declares, on one line of its own: never mixed with the user's text (A2C-058)."""
+        return 'Declared facts: ' + json.dumps({
+            'project': state.get('project_name'), 'cloud': state.get('target_cloud'),
+            'mandatory_nfrs': list(state.get('mandatory_nfrs', []))})
+
     def _build_messages(self, state, ctx) -> list:
         user = f'Project context: {state.get("context") or "standard microservice"}'
         if state.get('spec'):
@@ -258,7 +305,8 @@ class SDLCAssistantAgent(BaseAgent):
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
         state[self.artifact_field] = text
-        report = nfr_pattern_report(text, state.get('mandatory_nfrs', MANDATORY_NFRS))
+        report = nfr_pattern_report(text, state.get('mandatory_nfrs', MANDATORY_NFRS),
+                                    state.get('language', 'python'))
         state['nfr_check_detail'] = report
         state.setdefault('agent_scores', {})[self.agent_name] = report['score']
         return report['score']
@@ -289,7 +337,8 @@ class RequirementsAgent(SDLCAssistantAgent):
         return ('You are a requirements architect. Produce the project specification: the '
                 'TypedDict/DTO schema, the NFR list with the enforcing mechanism for each, the '
                 'Clean Architecture layer map and the E2A class mapping. Return Markdown.\n'
-                f'Name every one of these NFRs: {", ".join(state.get("mandatory_nfrs", []))}.')
+                f'Name every one of these NFRs: {", ".join(state.get("mandatory_nfrs", []))}.\n'
+                + self._declared(state))
 
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
@@ -324,7 +373,8 @@ class CodeGenAgent(SDLCAssistantAgent):
         field, nfrs, _ = self._mode(state)
         text = _strip_fences(_text(response))
         state[field] = text
-        report = nfr_pattern_report(text, nfrs or state.get('mandatory_nfrs', MANDATORY_NFRS))
+        report = nfr_pattern_report(text, nfrs or state.get('mandatory_nfrs', MANDATORY_NFRS),
+                                    state.get('language', 'python'))
         state['nfr_check_detail'] = report
         state.setdefault('agent_scores', {})[f'{self.agent_name}:{state.get("codegen_mode") or "business"}'] = report['score']
         return report['score']
@@ -361,7 +411,9 @@ class CICDAgent(SDLCAssistantAgent):
     def _system_prompt(self, state) -> str:
         return ('You are a CI/CD engineer. Generate a GitHub Actions workflow: OIDC cloud auth '
                 '(id-token: write), build, tests, evaluation gate, image scan (Trivy), deploy and '
-                'automatic rollback. Return only YAML.')
+                'automatic rollback. Return only YAML.'
+                + (' There is no Terraform in this project.' if _standalone(state) else '')
+                + '\n' + self._declared(state))
 
     def _evaluate_output(self, response, state, ctx) -> float:
         text = _strip_fences(_text(response))
@@ -376,7 +428,9 @@ class CodeCriticAgent(BaseAgent):
     """Quality gate for generated code. The model reviews the code against
     the mandatory NFRs; the deterministic pattern check runs on the same code
     with comments removed. The reported score is the lower of the two, so a
-    lenient review cannot pass code whose NFRs exist only in comments.
+    lenient review cannot pass code whose NFRs exist only in comments. A review
+    without a score from 0 to 1 counts as 0.0, and so does Python code that does
+    not compile. NFRs without a pattern are reported as not checked.
     Validation: _validate_code_critic_agent on the validation service."""
     agent_name = 'CodeCriticAgent'
 
@@ -391,19 +445,31 @@ class CodeCriticAgent(BaseAgent):
                  f'Required NFRs: {", ".join(state.get("mandatory_nfrs", []))}\n\nCode:\n{code}'}]
 
     def _evaluate_output(self, response, state, ctx) -> float:
+        gaps = []
         try:
             review = json.loads(_strip_fences(_text(response)) or '{}')
-            model_score = float(review.get('score', 0.0))
-        except (json.JSONDecodeError, ValueError, TypeError):
-            review, model_score = {'parse_error': True}, 0.0
-        code = '\n'.join(state.get(k, '') for k in
-                         ('generated_observability', 'generated_nfr_module', 'generated_code'))
-        pattern = nfr_pattern_report(code, state.get('mandatory_nfrs', MANDATORY_NFRS))
+            given = review.get('score', 0.0)
+            model_score = float(given)
+            if isinstance(given, bool) or not 0.0 <= model_score <= 1.0:      # 40 for 0.40, or NaN
+                gaps, model_score = [f'the model review gave the score {given!r}, not one from 0.0 to 1.0'], 0.0
+        except (AttributeError, ValueError, TypeError):
+            review, model_score, gaps = {}, 0.0, ['the model review was not readable']
+        named = review.get('missing')
+        gaps += [str(n) for n in named] if isinstance(named, list) else []
+        fields = ('generated_observability', 'generated_nfr_module', 'generated_code')
+        pattern = nfr_pattern_report('\n'.join(state.get(k, '') for k in fields),
+                                     state.get('mandatory_nfrs', MANDATORY_NFRS))
+        broken = {}
+        if str(state.get('language', 'python')).lower() == 'python':     # each text is a module of its own
+            broken = {k: why for k in fields if (why := python_syntax_error(state.get(k, '')))}
+        if broken:
+            pattern.update(score=0.0, passed=[], missing=[f'{k}: {why}' for k, why in broken.items()])
         score = round(min(model_score, pattern['score']), 4)
         state['critic_report'] = {'score': score, 'model_score': model_score,
                                   'pattern_check': pattern,
-                                  'missing': sorted(set(review.get('missing', [])) | set(pattern['missing'])),
-                                  'passed': pattern['passed']}
+                                  'missing': sorted(set(gaps) | set(pattern['missing'])),
+                                  'passed': pattern['passed'], 'not_checked': pattern['not_checked'],
+                                  'broken': list(broken)}
         return score
 
     def _fallback(self, state, ctx):
@@ -483,6 +549,16 @@ TOPOLOGY = [('RequirementsAgent', None), ('CodeGenAgent', 'nfr'), ('IaCAgent', N
             ('CICDAgent', None), ('CodeCriticAgent', None)]
 
 
+SEQUENCES = {'nfr_first': NFR_FIRST, 'topology': TOPOLOGY}
+
+
+def _sequence(name) -> list:
+    """The declared order. A misspelled name is refused, never read as the other order (A2C-046)."""
+    if not isinstance(name, str) or name not in SEQUENCES:
+        raise ConfigurationError(f"a2c_sequence {name!r} is not known: use 'nfr_first' or 'topology'")
+    return SEQUENCES[name]
+
+
 class SDLCAgentChain:
     """The workflow's node sequence, run as one unit by BaseWorkflow.execute()
     (it exposes run() with the agent signature). Order is NFR-first by default
@@ -492,10 +568,14 @@ class SDLCAgentChain:
     infrastructure and pipeline steps are repeated in the same way, and a secret
     as text stops the run at once. Writes artifacts only after every check
     passes. Stops at the next step boundary when the deadline
-    expires or an agent records an error."""
+    expires or an agent records an error. It works on a copy: the caller's
+    request stays as it was, and the result is what execute() returns. For
+    the cloud 'standalone' the infrastructure step does not run."""
 
     # the critic reads only the code, so these texts are checked right after their step
     CHECKED = {'RequirementsAgent': 'spec', 'IaCAgent': 'generated_iac', 'CICDAgent': 'generated_cicd'}
+
+    OUTCOME = ('errors', 'status', 'response', 'outcome', 'failure', 'replayed', 'idempotency_status')
 
     def __init__(self, agents: Dict[str, BaseAgent], writer: LocalArtifactWriter = None):
         self.agents, self.writer = agents, writer or LocalArtifactWriter()
@@ -512,6 +592,8 @@ class SDLCAgentChain:
     def run(self, state, config=None, **kw):
         config = config or {}
         cfg = a2c_settings(config)
+        # v1.18.0 (A2C-039): without the outcome that an earlier call left in the same request
+        state = {k: copy.deepcopy(v) for k, v in state.items() if k not in self.OUTCOME}
         deadline = Deadline.coerce(kw.pop('deadline', None))
         failed_keys = kw.get('failed_keys')
         if failed_keys is None:
@@ -520,7 +602,8 @@ class SDLCAgentChain:
         limits = dict(min_confidence=float(cfg['a2c_min_confidence']),
                       max_latency=float(cfg['a2c_max_latency']),
                       max_tokens=int(cfg['a2c_max_tokens']))
-        seq = NFR_FIRST if cfg['a2c_sequence'] == 'nfr_first' else TOPOLOGY
+        seq = [node for node in _sequence(cfg['a2c_sequence'])
+               if not (node[0] == 'IaCAgent' and _standalone(state))]
         root = state.get('project_root')
         versions = {}
         if root and cfg['a2c_write_artifacts']:      # version read for conditional writes
@@ -544,6 +627,9 @@ class SDLCAgentChain:
                 state.get('agent_scores', {}).pop(name, None)
                 state, failed = step(name, mode)
                 if failed:
+                    failure = state.get('failure') or {}
+                    if config.get('llm_service') is None and failure.get('error') == 'ValueError':
+                        failure['retryable'] = True        # A2C-012: no model is bound; the request is fine
                     return self._fail(state, failed_keys, base_key, 'AGENT_FAILED')
                 secrets = literal_secrets(state.get(self.CHECKED[name])) if name in self.CHECKED else []
                 if secrets:
@@ -564,7 +650,10 @@ class SDLCAgentChain:
                 and regen < int(cfg['a2c_max_regenerations']):
             regen += 1
             state['regeneration_feedback'] = state['critic_report'].get('missing', [])
-            for name, mode in (('CodeGenAgent', 'nfr'), ('CodeCriticAgent', None)):
+            again = [('CodeGenAgent', 'nfr')]
+            if 'generated_observability' in state['critic_report'].get('broken', []):   # does not compile (A2C-045)
+                again.insert(0, ('CodeGenAgent', 'observability'))
+            for name, mode in again + [('CodeCriticAgent', None)]:
                 state, failed = step(name, mode)
                 if failed:
                     return self._fail(state, failed_keys, base_key, 'AGENT_FAILED')
@@ -602,7 +691,19 @@ class SDLCAgentChain:
                 return
             committed += r['status'] == 'COMMITTED'
             state['artifacts'][rel] = r['version']
+            self._remember(root, rel)
         state['outcome'] = PhysicalOutcome.COMMITTED.value if committed else None
+
+    @staticmethod
+    def _remember(root, rel):
+        """A2C-018: record each file as it is written, so that a build that never finishes still knows
+        its own files. Without a2c_generated (this file copied into a project) there is no such record."""
+        try:
+            from a2c_generated import record_outputs
+        except ImportError:
+            return
+        if (Path(root) / rel).is_file():             # not with a writer that writes somewhere else
+            record_outputs(root, [rel])
 
     @staticmethod
     def _fail(state, failed_keys, key, status):
@@ -640,7 +741,7 @@ class SDLCWorkflow(BaseWorkflow):
         self.writer = writer
 
     def _build_workflow(self, config=None, **kwargs):
-        seq = NFR_FIRST if resolve_config('a2c_sequence', config, kwargs) == 'nfr_first' else TOPOLOGY
+        seq = _sequence(resolve_config('a2c_sequence', config, kwargs))
         return {'nodes': list(self.agents), 'sequence': seq}
 
     def _validate_workflow(self, workflow, config=None, **kwargs):
@@ -652,6 +753,11 @@ class SDLCWorkflow(BaseWorkflow):
     def _generate_idempotency_key(self, state, config=None, **kwargs) -> str:
         return (f"a2c:{state.get('project_name')}:{state.get('project_type')}"
                 f":{state.get('target_cloud')}")
+
+    def _request_fingerprint(self, state, config=None, **kwargs) -> str:
+        """The same request object may come again: what an earlier call left in it is not part of the request."""
+        return super()._request_fingerprint(
+            {k: v for k, v in state.items() if not (v and k in SDLCAgentChain.OUTCOME)}, config, **kwargs)
 
     def _replayable_result(self, state, config=None, **kwargs) -> Dict[str, Any]:
         return {'response': state.get('response'), 'outcome': state.get('outcome')}
@@ -682,6 +788,11 @@ class DevPlatformValidationService(BaseValidationService):
     def _validate_sdlc_assistant_agent(self, state, config=None, **kwargs):
         required = ['project_name', 'project_type', 'mandatory_nfrs', 'target_cloud', 'tenant_id']
         errors = [f'missing field: {k}' for k in required if k not in state]
+        name, kind = state.get('project_name'), state.get('project_type')     # both are part of the business key
+        if 'project_name' in state and not (isinstance(name, str) and re.fullmatch(PROJECT_NAME.rstrip('$'), name)):
+            errors.append(f'project_name {name!r} is not allowed: it must match {PROJECT_NAME}')
+        if 'project_type' in state and not (isinstance(kind, str) and kind.strip()):
+            errors.append(f'project_type {kind!r} is not allowed: it must be a text that is not empty')
         if 'mandatory_nfrs' in state and not isinstance(state['mandatory_nfrs'], list):
             errors.append('mandatory_nfrs must be a list')
         return (not errors, errors)

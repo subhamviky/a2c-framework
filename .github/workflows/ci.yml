@@ -63,7 +63,7 @@ jobs:
         env:
           E2A_REFERENCE_PATH: ${{ github.workspace }}/e2a-framework/reference
         run: |
-          for t in smoke_test_adaptive_scaffolds smoke_test_generator_concurrency smoke_test_g2c_contract smoke_test_a2c smoke_test_aidlc_integration smoke_test_template_mode smoke_test_declarations smoke_test_g2c_v12 smoke_test_evaluation smoke_test_java12 smoke_test_profile_binding smoke_test_provenance smoke_test_change smoke_test_change_java smoke_test_critic_v160 smoke_test_gateway_gate smoke_test_nfr_contract smoke_test_dispositions smoke_test_skills smoke_test_verify smoke_test_manifest_order smoke_test_upgrade_moves smoke_test_scaffold_marker smoke_test_regenerate smoke_test_request_schema; do
+          for t in smoke_test_adaptive_scaffolds smoke_test_generator_concurrency smoke_test_g2c_contract smoke_test_a2c smoke_test_aidlc_integration smoke_test_template_mode smoke_test_declarations smoke_test_g2c_v12 smoke_test_evaluation smoke_test_java12 smoke_test_profile_binding smoke_test_provenance smoke_test_change smoke_test_change_java smoke_test_critic_v160 smoke_test_gateway_gate smoke_test_nfr_contract smoke_test_dispositions smoke_test_skills smoke_test_verify smoke_test_manifest_order smoke_test_upgrade_moves smoke_test_scaffold_marker smoke_test_regenerate smoke_test_request_schema smoke_test_p0_fixes smoke_test_contract_fixes smoke_test_g2c_fixes smoke_test_change_fixes smoke_test_critic_fixes; do
             echo "== $t"
             rc=0; python -W always "$t.py" > "$RUNNER_TEMP/$t.log" 2>&1 || rc=$?   # keep going: the log is shown below
             tail -1 "$RUNNER_TEMP/$t.log"
@@ -72,6 +72,10 @@ jobs:
             # DeprecationWarning, not "removed in v1.3": A2C's build report says that too, on purpose
             if grep "uses the v1.1 keyword signature" "$RUNNER_TEMP/$t.log"; then echo "::error::$t uses E2A's v1.1 adapters"; exit 1; fi
           done
+      - name: A new Python project of every type installs, and its own commands pass
+        run: |
+          pipx install "poetry>=2.0,<3"
+          python smoke_test_project_commands.py
 
   interactive:
     runs-on: ubuntu-latest

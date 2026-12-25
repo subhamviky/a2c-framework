@@ -27,15 +27,15 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from a2c_assets import read_template
-from a2c_base import MANDATORY_NFRS
+from a2c_base import APPROVED_CLOUDS, MANDATORY_NFRS
 import g2c_java12
 import g2c_v12
 
 E2A_REF = 'v1.22.0'         # the E2A version a generated Python project installs: A2C's own pin
-from a2c_contracts import contracts_from
-from a2c_generated import changed_since_build, refusal
-from a2c_layout import LAYOUTS, move_workflows
-from a2c_upgrade import UpgradeError, clean_request, generated_files, upgrade, write_manifest
+from a2c_contracts import check as check_contracts, contracts_from
+from a2c_generated import changed_since_build, record_outputs, refusal
+from a2c_layout import GENERATED, LAYOUTS, foreign_root_files, move_workflows
+from a2c_upgrade import MANIFEST, UpgradeError, clean_request, generated_files, upgrade, write_manifest
 from a2c_provenance import ProvenanceError, abandon_run, file_hash, finish_run, start_run
 from a2c_settings import normalize as normalize_settings, terraform as settings_terraform
 from a2c_template_llm import SETTINGS_PLACEHOLDERS, build_template_llm, code_artifact_paths
@@ -68,7 +68,8 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def __init__(self, project_root: Path, language: str, cloud: str, run_tests: bool = False,
                  settings: List[Dict[str, Any]] = (), e2a_contract: str = '1.1',
-                 evaluation: Dict[str, Any] = None, *, adaptive: bool = False, a2c_enabled: bool = True):
+                 evaluation: Dict[str, Any] = None, *, adaptive: bool = False, a2c_enabled: bool = True,
+                 library: bool = False, monorepo: bool = False):
         super().__init__()
         self.project_root, self.language, self.cloud = Path(project_root), language, cloud
         self.settings = list(settings)
@@ -77,6 +78,8 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
         self.run_tests = run_tests
         self.adaptive = adaptive
         self.a2c_enabled = a2c_enabled               # v1.11.1: with A2C off, Phase B wrote nothing to require
+        self.library = library                       # v1.18.0: a library has no container
+        self.monorepo = monorepo                     # P0's workflow may be at the repository root already
         self.findings: List[str] = []
 
     def _add_iac_tests(self) -> None:
@@ -93,18 +96,23 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def _files(self):
         for path in self.project_root.rglob('*'):
-            if path.is_file() and not (SKIP_DIRS & set(path.parts)):
+            # the folders inside the project: the output folder itself may lie in one named target (A2C-073)
+            if path.is_file() and not (SKIP_DIRS & set(path.relative_to(self.project_root).parts)):
                 yield path
 
     def _run_static_security_scans(self, config, **kwargs) -> bool:
+        scanned = 0
         for path in self._files():
             try:
                 text = path.read_text(encoding='utf-8')
             except (UnicodeDecodeError, OSError):
                 continue
+            scanned += 1
             for name, pattern in SECRET_PATTERNS:
                 if pattern.search(text):
                     self.findings.append(f'secret scan: {name} in {path.relative_to(self.project_root)}')
+        if not scanned:
+            self.findings.append(f'secret scan: no file was scanned in {self.project_root}')
         if shutil.which('terraform') and (self.project_root / 'infra').is_dir():
             proc = subprocess.run(['terraform', 'fmt', '-check', '-recursive'],
                                   cwd=self.project_root / 'infra', capture_output=True, text=True)
@@ -114,9 +122,12 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
 
     def _verify_scaffold_contracts(self, config, **kwargs) -> bool:
         self._add_iac_tests()
-        required = ['.github/workflows/ci.yml', 'Dockerfile']
-        if self.a2c_enabled:                          # Phase B's own artifacts
-            required += ['.github/workflows/a2c-ci.yml', 'infra/main.tf', 'docs/a2c/spec.md']
+        root, name = self.project_root.parent, self.project_root.name
+        moved = self.monorepo and (root / '.github' / 'workflows' / f'{name}-ci.yml').is_file()
+        required = ([] if moved else ['.github/workflows/ci.yml']) + ([] if self.library else ['Dockerfile'])
+        if self.a2c_enabled:                          # Phase B's own artifacts; standalone has no Terraform
+            required += ['.github/workflows/a2c-ci.yml', 'docs/a2c/spec.md']
+            required += [] if self.cloud == 'standalone' else ['infra/main.tf']
         required.append('pyproject.toml' if self.language == 'python' else 'pom.xml')
         missing = [r for r in required if not (self.project_root / r).is_file()]
         self.findings += [f'missing artifact: {m}' for m in missing]
@@ -184,9 +195,18 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
         if name != 'harness.scaffold' or own:
             part['output_path'] = str(output)
     cloud = a2c.get('target_cloud') or ctx.get('platform', 'aws')
+    # v1.18.0 (A2C-037, A2C-057): one approved cloud for the whole build, before any phase writes
+    if ctx.get('platform', cloud) != cloud:
+        raise ValueError(f"context.platform is {ctx['platform']!r}, but a2c_sdlc.target_cloud is {cloud!r}: a build is "
+                         'for one cloud. Give both the same value, or leave one out')
+    if cloud not in APPROVED_CLOUDS:
+        raise ValueError(f'cloud {cloud!r} is not approved: use {", ".join(APPROVED_CLOUDS)}')
+    if a2c.get('enabled') and runtime == 'java' and cloud == 'aws':
+        raise ValueError('a Java service on aws is not available yet: the AWS template runs a Python Lambda function, '
+                         'not a container. Use gcp or azure, or standalone and your own Terraform')
     ctx.setdefault('platform', cloud)
     harness.setdefault('platform', cloud)
-    from base_project_bootstrapper import ADAPTIVE_CORE, validate_adaptive
+    from base_project_bootstrapper import ADAPTIVE_CORE, check_values, validate_adaptive
     validate_adaptive(ctx)
     # v1.3: an E2A agent (Python or Java, e2a-java) targets the E2A v1.2 contract; "1.1" was removed
     e2a_agent = harness.get('generator_type', 'e2a_inherited') == 'e2a_inherited'
@@ -235,8 +255,11 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
     ctx['release_gate'] = harness['e2a_contract'] == '1.2' and runtime == 'python'
     # v1.2 (A-5): contracts are read (and checked) once, relative to the working directory or the request
     base = Path(request.get('_request_dir', '.'))
-    ctx['contract_schemas'] = [{'path': str(p), 'schema': c.schema}
-                               for p, c in zip(a2c.get('contracts', []), contracts_from(a2c.get('contracts', []), base))]
+    contracts = contracts_from(a2c.get('contracts', []), base)
+    check_contracts(contracts, runtime == 'java')
+    ctx['contract_schemas'] = [{'path': c.path, 'schema': c.schema} for c in contracts]
+    if ctx.get('source', 'inline') == 'inline':       # v1.18.0 (A2C-007): P0 checks these too, but after G2C began
+        check_values(ctx)
     nfrs = list(dict.fromkeys(a2c.get('mandatory_nfrs', []) + MANDATORY_NFRS))
     lines = [request.get('prompt', {}).get('user_prompt', '').strip(),
              f"Project: {ctx['project_name']}; Cloud: {cloud}",
@@ -257,12 +280,24 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
     if changed:                       # v1.14.0 (A2C-014): stop before any phase writes
         return {'success': False, 'phase_reached': 'REFUSED_CHANGED_FILES', 'project_root': str(root),
                 'errors': [refusal(changed)], 'retryable': False,
-                'next_step': f'use aidlc-build --upgrade {root}: it keeps your changes'}
+                'next_step': (f'use aidlc-build --upgrade {root}: it keeps your changes'
+                              if (root / MANIFEST).is_file() else          # A2C-018: no build has finished here
+                              'no build of this project has finished yet: keep a copy of your changes, delete the '
+                              'named files, run aidlc-build again, and then put your changes back')}
+    monorepo = ctx.get('repository_layout', 'single') == 'monorepo'
+    a2c_enabled = bool((request.get('a2c_sdlc') or {}).get('enabled'))
+    foreign = foreign_root_files(Path(output), ctx['project_name'], a2c_enabled) if monorepo else []
+    if foreign:                       # v1.18.0 (A2C-059): somebody else's files at the repository root
+        return {'success': False, 'phase_reached': 'REFUSED_FOREIGN_FILES', 'project_root': str(root),
+                'errors': [f'nothing was written, because this build would replace files that it did not write: '
+                           f'{", ".join(foreign)}'], 'retryable': False,
+                'next_step': 'rename or delete these files, then run aidlc-build again'}
     llm = build_template_llm()
     pipeline = ProjectStaticPipeline(root, runtime, cloud, run_tests, request['context'].get('settings', []),
                                      request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'),
                                      adaptive=ctx.get('adaptive', False),
-                                     a2c_enabled=bool((request.get('a2c_sdlc') or {}).get('enabled')))
+                                     a2c_enabled=a2c_enabled, library=ctx.get('project_type') == 'library',
+                                     monorepo=monorepo)
     config = {
         'llm_service': llm,
         'idempotency_store': InMemoryIdempotencyStore(),
@@ -281,6 +316,8 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         'phase_reached': result.get('phase_reached'),
         'project_root': str(root),
         'critic_score': ((result.get('sdlc_result') or {}).get('critic_report') or {}).get('score'),
+        # A2C-038: requirements the critic has no pattern for, so no check says anything about them
+        'nfrs_not_checked': ((result.get('sdlc_result') or {}).get('critic_report') or {}).get('not_checked', []),
         'g2c_files': (result.get('generator_result') or {}).get('generated_files', []),
         'pipeline_stages': (result.get('pipeline_report') or {}).get('stages', {}),
         'stage_notes': dict(STAGE_NOTES, test_execution=(
@@ -293,7 +330,9 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         'findings': pipeline.findings,
         'evaluation_cases': pipeline.evaluation_cases,
         'warnings': list(request.get('_warnings', [])),
-        'errors': result.get('errors') or generator.get('errors', []),    # v1.13.0: also why P0 or G2C refused
+        # v1.13.0: also why P0 or G2C refused; v1.18.0: and A2C, e.g. a misspelled a2c_sequence
+        'errors': (result.get('errors') or generator.get('errors')
+                   or (result.get('sdlc_result') or {}).get('errors') or []),
         'llm_usage': llm.usage_summary(),
     }
     if not report['success']:       # v1.6.0 (E2A v1.9.1, EV-01 2.4): can the same request simply be run again?
@@ -303,16 +342,21 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         if not report['retryable']:
             report['next_step'] = ('this request fails the same way every time: fix what the errors and findings '
                                    'name, then run aidlc-build again')
-    layout = request['context'].get('repository_layout', 'single')
-    if root.is_dir() and layout == 'monorepo':           # v1.2 (P-6): workflows run from the repository root
-        report['root_workflows'] = move_workflows(Path(output), request['context']['project_name'])
+    if root.is_dir() and report['success'] and monorepo:  # v1.2 (P-6): workflows run from the repository root
+        from base_project_bootstrapper import SCAFFOLD_MARKER       # without it, ci.yml is not P0's
+        names = GENERATED if (root / SCAFFOLD_MARKER).is_file() else ('a2c-ci.yml',)
+        report['root_workflows'] = move_workflows(Path(output), request['context']['project_name'], names)
+        if report['root_workflows']:                     # A2C-018: known also to the next build
+            record_outputs(root, [f'../{rel}' for rel in report['root_workflows']])
     if root.is_dir() and report['success']:              # B-4: coding agents read the rules the gate enforces
         from a2c_standing_context import move_instructions, write_standing_context
         from a2c_upgrade import a2c_version
         report['standing_context'] = write_standing_context(root, original, a2c_version(),
-                                                            monorepo=layout == 'monorepo')
-        if layout == 'monorepo':
-            report['standing_context'] += move_instructions(Path(output), request['context']['project_name'])
+                                                            monorepo=monorepo)
+        if monorepo:
+            instructions = move_instructions(Path(output), request['context']['project_name'])
+            report['standing_context'] += instructions
+            record_outputs(root, [f'../{rel}' for rel in instructions])
     if root.is_dir() and report['success']:              # v1.2 (A-6): the manifest --upgrade works from
         report['manifest'] = str(write_manifest(Path(output), request['context']['project_name'], original))
     if root.is_dir():
@@ -378,7 +422,7 @@ def main(argv=None) -> int:
     if run:
         report['provenance'] = _finish_create(run, request, Path(args.output), report, args.signoff)
     print(json.dumps({k: report[k] for k in ('success', 'phase_reached', 'project_root', 'critic_score',
-                                             'findings', 'errors', 'retryable', 'next_step', 'llm_usage', 'root_workflows',
+                                             'nfrs_not_checked', 'findings', 'errors', 'retryable', 'next_step', 'llm_usage', 'root_workflows',
                                              'provenance')
                       if k in report}, indent=2, default=str))
     return 0 if report['success'] else 1
@@ -430,7 +474,10 @@ def _upgrade(args) -> int:
 
     def rebuild(req, output):
         req['_request_dir'] = str(project.parent)          # contracts resolve from the repository root
-        return build(req, output)
+        try:
+            return build(req, output)
+        except ValueError as error:                        # a refused request is an answer, not a crash
+            raise UpgradeError(str(error)) from error
 
     run, before = None, {}
     if args.commit:
@@ -453,18 +500,32 @@ def _upgrade(args) -> int:
             abandon_run(run, model='template', outcome='refused', reason=str(error), stream=_stderr)
         print(json.dumps({'success': False, 'error': str(error)}, indent=2))
         return 1
+    except BaseException as error:                   # upgrade() has put its files back: no empty branch stays
+        if run:
+            abandon_run(run, model='template', outcome='stopped', reason=f'{type(error).__name__}: {error}',
+                        stream=_stderr)
+        if not isinstance(error, ValueError):
+            raise
+        print(json.dumps({'success': False, 'error': str(error)}, indent=2))
+        return 1
     if run:
         changed = [run.rel(project.parent / rel) for rel in report['replaced'] + report['added']]
-        report['provenance'] = finish_run(
-            run, subject=f"chore({project.name}): upgrade the scaffold to a2c-framework {report['to']}",
-            body=(f"aidlc-build --upgrade from {report['from']} to {report['to']}: {len(report['replaced'])} files "
-                  f"replaced, {len(report['added'])} added; {len(report['yours'])} of your files have a patch to "
-                  'review (a2c-upgrade.patch, not committed).'),
-            model='template', files=changed, before=before, origin='generated',
-            changelog_line=f"Scaffold upgraded to a2c-framework {report['to']} (from {report['from']}).",
-            plan={'yours': report['yours'], 'no_longer_generated': report['no_longer_generated'],
-                  'moved': report['moved'], 'needs_missing_file': report['needs_missing_file']},
-            signoff=args.signoff, stream=_stderr)
+        try:
+            report['provenance'] = finish_run(
+                run, subject=f"chore({project.name}): upgrade the scaffold to a2c-framework {report['to']}",
+                body=(f"aidlc-build --upgrade from {report['from']} to {report['to']}: {len(report['replaced'])} files "
+                      f"replaced, {len(report['added'])} added; {len(report['yours'])} of your files have a patch to "
+                      'review (a2c-upgrade.patch, not committed).'),
+                model='template', files=changed, before=before, origin='generated',
+                changelog_line=f"Scaffold upgraded to a2c-framework {report['to']} (from {report['from']}).",
+                plan={'yours': report['yours'], 'no_longer_generated': report['no_longer_generated'],
+                      'moved': report['moved'], 'needs_missing_file': report['needs_missing_file']},
+                signoff=args.signoff, stream=_stderr)
+        except ProvenanceError as error:             # e.g. a hook refused the commit: the upgraded files are kept
+            print(json.dumps({'success': False, 'error': f'{error}. The upgrade is in your working tree on '
+                              f'{run.branch}, but it is NOT committed: correct the cause and commit it there, or go back '
+                              f'to {run.start_branch}, delete the branch and run the command again'}, indent=2))
+            return 1
     print(json.dumps({'success': True, **{k: v for k, v in report.items() if k != 'unchanged'},
                       'unchanged': len(report['unchanged'])}, indent=2))
     return 0

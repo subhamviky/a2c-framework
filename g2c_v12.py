@@ -26,9 +26,11 @@ validation service with one validator stub per agent, one tool stub per tool (ma
 for writes), and tests: AgentContract per agent, the conformance rules, and one request
 through the workflow.
 """
+import ast
 import json
+import keyword
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from a2c_contracts import Contract, python as contract_python
 
@@ -68,14 +70,64 @@ DEFAULT_PROFILE = 'simulated'      # E2A's built-in profile (v1.6.0): SimulatedL
 
 
 # ------------------------------------------------------------------ the request
-def normalize(harness: Dict[str, Any]) -> Dict[str, Any]:
-    """agents / workflow / governance, checked; a single agent_name becomes one model agent."""
+# These names become classes, functions and files, so each is a name and never a path or a piece of code (A2C-050).
+CLASS_NAME = re.compile(r'[A-Z][A-Za-z0-9]*')
+TOOL_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_.-]*')
+
+
+def class_name(value: Any, what: str) -> str:
+    if not isinstance(value, str) or not CLASS_NAME.fullmatch(value) or keyword.iskeyword(value):
+        raise HarnessError(f'{what} {value!r}: use PascalCase')
+    return value
+
+
+def _check_tools(agents: List[Dict[str, Any]]) -> None:
+    """get-price and orders.get are fine: pascal() gives GetPrice and OrdersGet. The class must be one, and only one."""
+    classes: Dict[str, str] = {}
+    for a in agents:
+        for tool in a['reads'] + a['writes']:
+            name = pascal(tool) if isinstance(tool, str) and TOOL_NAME.fullmatch(tool) else ''
+            if not name[:1].isalpha() or keyword.iskeyword(name):
+                raise HarnessError(f"agent {a['name']}: tool name {tool!r}: use letters, digits, _ . - and start with a letter")
+            if classes.setdefault(name, tool) != tool:
+                raise HarnessError(f'tools {classes[name]!r} and {tool!r} would both become the class {name}: rename one')
+
+
+def _declared(agent: Dict[str, Any]) -> Dict[str, Any]:
+    """The fields of the model's answer that reach the state."""
+    return (agent.get('output_schema') or {}).get('properties') or {}
+
+
+def _check_route(step: Dict[str, Any], earlier: List[Dict[str, Any]], as_key: Callable[[Any], Any]) -> None:
+    """A2C-033: can the route be taken? Not checked where only hand-written code or the request can set the field:
+    before any agent ran, or after a deterministic agent."""
+    where, field, routes = f"workflow step {step['step']}", step['route_by'], list(step.get('agents') or {})
+    if not isinstance(field, str) or not field or not routes:
+        raise HarnessError(f'{where}: a route needs a field (route_by {field!r}) and agents, one per value')
+    fields = [_declared(a)[field] for a in earlier if field in _declared(a)]
+    if not fields:
+        if earlier and all(a['kind'] == 'model' for a in earlier):
+            raise HarnessError(f'{where}: no earlier agent answers with {field!r}; they answer with '
+                               f'{sorted({f for a in earlier for f in _declared(a)})}. Declare it in an output_schema')
+        return
+    allowed: List[Any] = []
+    for spec in fields:
+        if not isinstance(spec, dict) or not ('enum' in spec or 'const' in spec):
+            return                               # any value may come
+        allowed += spec['enum'] if 'enum' in spec else [spec['const']]
+    wrong = [r for r in routes if r not in [as_key(v) for v in allowed]]
+    if wrong:
+        raise HarnessError(f'{where}: {field!r} is never {wrong}; the schema allows {allowed}')
+
+
+def normalize(harness: Dict[str, Any], as_key: Callable[[Any], Any] = lambda value: value) -> Dict[str, Any]:
+    """agents / workflow / governance, checked; a single agent_name becomes one model agent.
+    as_key: how the runtime looks an answer up among the routes (Java: as text)."""
     agents = harness.get('agents') or [{'name': harness.get('agent_name', 'GeneratedAgent')}]
     out, names = [], set()
     for raw in agents:
         a = {'name': raw} if isinstance(raw, str) else dict(raw)
-        if not re.match(r'^[A-Z][A-Za-z0-9]*$', a.get('name', '')):
-            raise HarnessError(f"agent name {a.get('name')!r}: use PascalCase")
+        class_name(a.get('name'), 'agent name')
         if a['name'] in names:
             raise HarnessError(f"agent {a['name']} is declared twice")
         names.add(a['name'])
@@ -90,20 +142,26 @@ def normalize(harness: Dict[str, Any]) -> Dict[str, Any]:
                                'run, and a model must not write them')
         a['reads'], a['writes'] = list(a.get('reads') or []), list(a.get('writes') or [])
         out.append(a)
+    _check_tools(out)
     workflow = harness.get('workflow')
     if workflow:
         workflow = dict(workflow)
-        workflow.setdefault('name', 'GeneratedWorkflow')
-        steps, step_names = [], set()
+        class_name(workflow.setdefault('name', 'GeneratedWorkflow'), 'workflow name')
+        steps, step_names, earlier = [], set(), []
         for st in workflow.get('steps') or []:
             st = dict(st)
             if st.get('step') in step_names or not st.get('step'):
                 raise HarnessError(f"workflow step {st.get('step')!r}: a unique name is required")
+            if not isinstance(st['step'], str) or not TOOL_NAME.fullmatch(st['step']):
+                raise HarnessError(f"workflow step {st['step']!r}: use letters, digits, _ . - and start with a letter")
             step_names.add(st['step'])
             used = list((st.get('agents') or {}).values()) if 'route_by' in st else [st.get('agent')]
             unknown = [u for u in used if u not in names]
             if unknown:
                 raise HarnessError(f"workflow step {st['step']}: unknown agent(s) {unknown}")
+            if 'route_by' in st:
+                _check_route(st, earlier, as_key)
+            earlier += [a for a in out if a['name'] in used]
             steps.append(st)
         if not steps:
             raise HarnessError('workflow: at least one step')
@@ -392,6 +450,27 @@ STAND_IN = '''class StandIn:
 '''
 
 
+def _test_answers(spec: Dict[str, Any]) -> tuple:
+    """({agent: its simulated answer}, the test request): together they take a declared route in every routed step."""
+    agents = {a['name']: a for a in spec['agents']}
+    answers = {n: example(a['output_schema']) if a.get('output_schema') else {} for n, a in agents.items()}
+    request, chosen, earlier, always = {'tenant_id': 'test-tenant', 'query': 'test'}, {}, set(), set()
+    for st in (spec.get('workflow') or {}).get('steps') or []:
+        if 'route_by' in st:
+            field = st['route_by']
+            value = chosen.setdefault(field, next(iter(st['agents'])))
+            for name in earlier:
+                if field in _declared(agents[name]):
+                    answers[name][field] = value
+            if not any(field in _declared(agents[name]) for name in always):
+                request[field] = value           # from the caller, or from code that is still to be written
+            earlier |= set(st['agents'].values())
+        else:
+            earlier.add(st['agent'])
+            always.add(st['agent'])
+    return answers, request
+
+
 def tests(spec: Dict[str, Any], package: str) -> Dict[str, str]:
     out = {}
     reading = any(a['reads'] for a in spec['agents'])
@@ -510,11 +589,12 @@ def test_a_tool_outside_the_allow_list_is_refused(monkeypatch):
 '''
     if wf:
         rules = []
+        answers, request = _test_answers(spec)
         for a in spec['agents']:
             if a['kind'] == 'model':
-                answer = json.dumps(example(a['output_schema'])) if a.get('output_schema') else '{}'
+                answer = json.dumps(answers[a['name']])
                 rules.append(f'    llm.add_rule({a["name"]!r}, system_contains("You are {a["name"]}."), {answer!r})')
-        first = wf['steps'][0]['step']
+        steps = [s['step'] for s in wf['steps']]
         out['tests/test_workflow.py'] = f'''"""Generated by G2C: one request through the declared steps, with the model bound from E2A's
 "simulated" profile (whatever profile the deployment uses)."""
 from e2a import bindings_from_profile
@@ -530,13 +610,26 @@ def test_one_request_runs_the_declared_steps():
     bindings = bindings_from_profile("simulated", verify=True)
     llm = bindings.llm_service
 {chr(10).join(rules) if rules else "    pass"}
-    state = {wf['name']}().execute({{"tenant_id": "test-tenant", "query": "test"}},
+    state = {wf['name']}().execute({json.dumps(request)},
                                      bindings.config(tools={{n: StandIn(t.material) for n, t in tools().items()}}),
                                      idempotency_key="test-1")
-    assert state["steps"][0]["step"] == {first!r}
+    ran = [s["step"] for s in state["steps"]]
+    assert state.get("status") != "FAILED", state.get("errors")
     assert all(s["status"] in ("DONE", "SKIPPED", "FALLBACK") for s in state["steps"]), state["steps"]
+    # a step that ends in its fallback stops the workflow: then give that agent an answer its schema accepts
+    stopped = bool(ran) and state["steps"][-1]["status"] == "FALLBACK"
+    assert ran == ({steps!r}[:len(ran)] if stopped else {steps!r})
 '''
     return out
+
+
+def check_sources(harness: Dict[str, Any]) -> None:
+    """A2C-050: every Python file of the declaration is valid Python, before anything is written."""
+    for rel, text in files(harness, 'app').items():
+        try:
+            ast.parse(text)
+        except (SyntaxError, ValueError) as error:
+            raise HarnessError(f'the declaration does not give valid Python in {rel}: {error}')
 
 
 def files(harness: Dict[str, Any], package: str) -> Dict[str, str]:

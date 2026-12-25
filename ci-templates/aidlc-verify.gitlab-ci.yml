@@ -10,6 +10,9 @@
 # A maintainer's allowance for one merge request comes from its labels (restrict who may set them):
 # aidlc:allow-infra and aidlc:regeneration. Make the pipeline required in the merge request
 # settings ("Pipelines must succeed"). AIDLC_TEST_COMMAND optionally runs the project's tests here.
+# For a Java project (pom.xml) the job also installs Maven, a JDK and e2a-java at the version the pom
+# names, because the gate compiles changed Java files and fails when it cannot. If the project needs
+# another JDK than the image's Debian offers, set `image:` to one that has it, with Maven, Python 3.12 and git.
 aidlc-verify:
   stage: test
   image: python:3.12-slim
@@ -25,6 +28,15 @@ aidlc-verify:
     - test -n "$A2C_REF" || { echo "set A2C_REF to an a2c-framework tag"; exit 2; }
     - python -m venv /opt/a2c
     - /opt/a2c/bin/pip install -q "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
+    - |
+      if [ -f "$AIDLC_PROJECT/pom.xml" ] && [ ! -f "$AIDLC_PROJECT/pyproject.toml" ]; then
+        command -v mvn > /dev/null || apt-get install -y -qq maven default-jdk-headless > /dev/null
+        v=$(python -c "import re, sys; m = re.search(r'<artifactId>e2a-core</artifactId>\s*<version>([^<]+)', open(sys.argv[1]).read()); print(m.group(1) if m else '')" "$AIDLC_PROJECT/pom.xml")
+        if [ -n "$v" ]; then
+          git clone -q --depth 1 --branch "v$v" https://github.com/subhamviky/e2a-framework.git /opt/e2a
+          mvn -B -q -f /opt/e2a/java/pom.xml install -DskipTests
+        fi
+      fi
   script:
     - git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - |

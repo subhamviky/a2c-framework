@@ -66,10 +66,14 @@ def recreate(repo: Path, owner_repo: str, branch: str, base: str, http: Http) ->
     commits = [c for c in _git(repo, 'rev-list', '--reverse', f'{base}..{branch}').split() if c]
     if not commits:
         raise PushError(f'nothing to push: {branch} has no commits after {base}')
-    status, _ = http('GET', f'/repos/{owner_repo}/git/ref/heads/{branch}', None)
-    if status == 200:
-        raise PushError(f'branch {branch} already exists on GitHub')
-    _ok(*http('POST', f'/repos/{owner_repo}/git/refs', {'ref': f'refs/heads/{branch}', 'sha': base}), 'create branch')
+    status, answer = http('GET', f'/repos/{owner_repo}/git/ref/heads/{branch}', None)
+    if status != 200:
+        _ok(*http('POST', f'/repos/{owner_repo}/git/refs', {'ref': f'refs/heads/{branch}', 'sha': base}),
+            'create branch')
+    elif (answer.get('object') or {}).get('sha') != _git(repo, 'rev-parse', base).strip():
+        raise PushError(f'branch {branch} already exists on GitHub, with other commits')
+    # else: an earlier push made the branch and then failed. It holds nothing yet, so go on with it (A2C-076);
+    # expectedHeadOid below still refuses the commit when somebody else moves the branch meanwhile
     head, created = base, []
     for sha in commits:
         additions, deletions = [], []

@@ -4,6 +4,7 @@ point each (BaseLLMAgentService has two) and four foundation interfaces.
 No P0 scaffold. Output: e2a_base.py | E2ABase.java | e2aBase.ts | e2a_base.go."""
 from pathlib import Path
 
+from a2c_generated import changed_targets, record_outputs
 from base_generator_agent import BaseGeneratorAgent
 import generator_templates as T
 
@@ -32,11 +33,20 @@ class E2AAbstractClassGenerator(BaseGeneratorAgent):
 
     def _write_output(self, response, request, config=None, **kwargs):
         fname = T.ABSTRACT_FILES['e2a_abstract'][request["runtime"]]
-        return [self._write_file(request['output_path'], fname, response)]
+        written = [self._write_file(request['output_path'], fname, response)]
+        record_outputs(request['output_path'], [fname])
+        return written
+
+    def _changed_output(self, response, request, config=None):
+        """A2C-029: a shared foundation file that somebody changed is kept."""
+        return changed_targets(request['output_path'], {T.ABSTRACT_FILES['e2a_abstract'][request['runtime']]: response})
 
     def _existing_output(self, request, config=None):
         p = Path(request['output_path']) / T.ABSTRACT_FILES['e2a_abstract'][request['runtime']]
         return [str(p.resolve())] if p.is_file() else None
+
+    def _ignored_by_template(self, request):
+        return [k for k in ('base_class_name', 'abstract_methods', 'class_description') if request.get(k)]
 
     def _template_output(self, request, config=None, **kwargs):
         return T.e2a_abstract(request.get('runtime', 'python'))

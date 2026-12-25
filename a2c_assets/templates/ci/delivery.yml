@@ -60,8 +60,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Build the container image
+        if: hashFiles('Dockerfile') != ''
         run: docker build -t {{project_slug}}:${{ github.sha }} .
       - name: Scan the image (Trivy)
+        if: hashFiles('Dockerfile') != ''
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "{{project_slug}}:${{ github.sha }}"

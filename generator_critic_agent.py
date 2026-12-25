@@ -18,7 +18,8 @@ Rule sets (critic_type, from config or request['generator_type']):
   (every type)   concurrency rules: no agent-level _validate_state, no own
                  semaphore or rate limiter, no provider SDK import or call
 
-Python output is parsed with ast; other runtimes use patterns for the structure. Java output is
+Python output is parsed with ast, for the structure and (A2C-026) for the concurrency rules; other
+runtimes use patterns. Java output is
 also compiled with `javac` (with the abstract base files the request points
 to) when a JDK is on PATH; a compile error scores 0.0. Disable with
 critic_config['java_compile_check'] = False. Since v1.6.0 (EV-01, 2.3) Node (TypeScript) output is
@@ -46,6 +47,14 @@ A2C_ELEMENTS = ['SDLCAssistantAgent', 'DevRequest', 'SDLCWorkflow', 'CodeCriticA
 ENTRY_POINTS = ('run', 'execute', 'retrieve')
 INHERITED_HOOKS = ('_build_messages', '_evaluate_output')
 JAVA_INHERITED_HOOKS = ('buildMessages', 'evaluateOutput')
+
+# The model vendors' Python packages: a model is called only through config['llm_service'].
+VENDOR_MODULES = ('openai', 'anthropic', 'google.generativeai', 'google.genai', 'vertexai', 'litellm')
+# A cloud SDK reaches a model too, but also storage and queues: refused only in a generated class, whose I/O
+# goes through io_read and io_modify, and not in every file that aidlc-change or aidlc-verify checks.
+CLOUD_MODULES = ('boto3',)
+_LIMITERS = {'RateLimiter', 'TokenBucket', 'token_bucket', 'ratelimit'}
+_SEMAPHORES = {f'{m}.{c}' for m in ('asyncio', 'threading') for c in ('Semaphore', 'BoundedSemaphore')}
 
 # a string (kept: a vendor's name may be in one) or a comment (dropped)
 _C_STYLE = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`|(//[^\n]*|/\*.*?\*/)', re.S)
@@ -79,6 +88,55 @@ def code_only(source, runtime='python'):
     return ''.join(text)
 
 
+def _module_in(name, modules):
+    return any(name == m or name.startswith(m + '.') for m in modules)
+
+
+def _broken_rules(tree, vendors):
+    """The indexes in CONCURRENCY_RULES of the rules this Python code breaks, read from its syntax tree:
+    a word in a comment, a docstring or a message breaks none, and an alias hides none."""
+    broken, names, prose = set(), {}, set()
+    for node in ast.walk(tree):                                   # names: local name -> what it stands for
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                names[a.asname or a.name.split('.')[0]] = a.name if a.asname else a.name.split('.')[0]
+                if _module_in(a.name, vendors):
+                    broken.add(3)
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            for a in node.names:
+                names[a.asname or a.name] = f'{node.module}.{a.name}'
+                if _module_in(node.module, vendors) or _module_in(f'{node.module}.{a.name}', vendors):
+                    broken.add(3)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            prose.add(id(node.value))                             # a docstring, or a string used as a comment
+
+    def dotted(node):
+        if isinstance(node, ast.Name):
+            return names.get(node.id, node.id)
+        return f'{dotted(node.value)}.{node.attr}' if isinstance(node, ast.Attribute) else '?'
+
+    for node in ast.walk(tree):
+        defined = node.name if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else None
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            name = dotted(node)
+            if name in _SEMAPHORES or name.endswith('BoundedSemaphore'):
+                broken.add(1)
+            if _LIMITERS & set(name.split('.')):
+                broken.add(2)
+            if name.endswith(('.invoke_model', '.chat.completions.create')):
+                broken.add(4)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                defined = node.id
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in prose:
+            if 'bedrock-runtime' in node.value:
+                broken.add(4)
+        if defined == '_validate_state':
+            broken.add(0)
+        if defined in _LIMITERS:
+            broken.add(2)
+    return broken
+
+
 class GeneratorCriticAgent:
     CONCURRENCY_RULES = [
         (re.compile(r'\bdef\s+_validate_state\b'),
@@ -87,8 +145,7 @@ class GeneratorCriticAgent:
          'own semaphore: model concurrency is enforced by config["llm_service"]'),
         (re.compile(r'\b(?:RateLimiter|TokenBucket|token_bucket|ratelimit)\b'),
          'own rate limiter: RPM/TPM quota is enforced by config["llm_service"]'),
-        (re.compile(r'^\s*(?:import|from)\s+(?:openai|anthropic|google\.generativeai|vertexai)\b',
-                    re.M),
+        (re.compile(r'^\s*(?:import|from)\s+(?:%s)\b' % '|'.join(map(re.escape, VENDOR_MODULES)), re.M),
          'direct provider SDK import: the model is called only through _infer()'),
         (re.compile(r'invoke_model\(|bedrock-runtime|\.chat\.completions\.create\('),
          'direct provider call: the model is called only through _infer()'),
@@ -101,8 +158,15 @@ class GeneratorCriticAgent:
         self.config = config or {}
 
     # ------------------------------------------------------------------ public
-    def concurrency_findings(self, source, runtime='python'):
-        """Violations of the shared-gateway rule found in generated source, comments left out."""
+    def concurrency_findings(self, source, runtime='python', generated=False):
+        """Violations of the shared-gateway rule found in source, comments left out. generated: this is a
+        class G2C generated, so a cloud SDK is a finding too."""
+        if runtime == 'python':
+            try:
+                broken = _broken_rules(ast.parse(source or ''), VENDOR_MODULES + (CLOUD_MODULES if generated else ()))
+                return [msg for i, (_, msg) in enumerate(self.CONCURRENCY_RULES) if i in broken]
+            except (SyntaxError, ValueError):
+                pass                              # not readable as Python: the patterns below
         code = code_only(source or '', runtime)
         return [msg for pattern, msg in self.CONCURRENCY_RULES if pattern.search(code)]
 
@@ -114,7 +178,7 @@ class GeneratorCriticAgent:
         source = response if isinstance(response, str) else str(response or '')
         ctype = self.config.get('critic_type') or request.get('generator_type') or ''
         runtime = request.get('runtime', 'python')
-        findings = self.concurrency_findings(source, runtime)
+        findings = self.concurrency_findings(source, runtime, generated=True)
         missing, passed, deduction = [], [], self.PENALTY * len(findings)
 
         tree = None
@@ -245,7 +309,7 @@ class GeneratorCriticAgent:
             if cls is None:
                 missing.append(f'class {agent}')
                 return 0.5
-            bases = [getattr(b, 'id', getattr(b, 'attr', '')) for b in cls.bases]
+            bases = [b for b in (getattr(b, 'id', getattr(b, 'attr', '')) for b in cls.bases) if b != 'object']
             methods = {n.name for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         else:
             m = re.search(r'\bclass\s+%s\b([^{\n]*)' % re.escape(agent), source)
@@ -287,9 +351,14 @@ class GeneratorCriticAgent:
                 passed.append(hook)
             else:
                 missing.append(f'override {hook}'); d += self.MISSING_ELEMENT
-        overridden = [e for e in ENTRY_POINTS if e in methods] if tree is not None else []
+        assigned = {n.id for stmt in cls.body if isinstance(stmt, (ast.Assign, ast.AnnAssign))
+                    for n in ast.walk(stmt) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+                    } if tree is not None else set()                # run = lambda ... replaces it as well
+        overridden = [e for e in ENTRY_POINTS if e in methods | assigned] if tree is not None else []
         if overridden:
             missing.append(f'entry point overridden: {overridden}'); d += self.MISSING_ELEMENT
+            if request.get('e2a_contract') == '1.2' and assigned.intersection(overridden):
+                d += self.MISSING_ELEMENT        # as much as for a def, which conformance R1 (above) finds too
         else:
             passed.append('entry point inherited')
         if re.search(r'\._[A-Z]\w*__\w+', source):

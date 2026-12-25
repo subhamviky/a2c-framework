@@ -39,12 +39,12 @@ import subprocess
 from dataclasses import asdict, dataclass, field
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from e2a.release import SECRET_PATTERNS
 
 __all__ = ['ProvenanceError', 'Developer', 'Git', 'resolve_developer', 'a2c_version', 'change_id',
-           'load_policy', 'redact', 'commit_message', 'ChangeRecord', 'write_change_record',
+           'load_policy', 'redact', 'redact_all', 'secret_values', 'commit_text', 'commit_message', 'ChangeRecord', 'write_change_record',
            'audit_event', 'emit_audit', 'bump_version', 'next_version', 'add_changelog_entry',
            'mark_origins', 'run_url', 'latest_release', 'committer_for', 'file_hash', 'sha256', 'KINDS', 'BOT_NAME', 'BOT_EMAIL']
 
@@ -112,6 +112,10 @@ class Git:
     def switch_new(self, name: str) -> None:
         self.run('switch', '-q', '-c', name)
 
+    def switch_back(self, name: str, commit: str) -> None:
+        """To the branch a run started from, or to its commit when the run started on no branch."""
+        self.run('switch', '-q', *(['--detach', commit] if name == 'HEAD' else [name]))
+
     def switch(self, name: str) -> None:
         self.run('switch', '-q', name)
 
@@ -125,6 +129,12 @@ class Git:
 
     def staged(self) -> List[str]:
         return [p for p in self.run('diff', '--cached', '--name-only', '-z').split('\0') if p]
+
+    def changed(self) -> Set[str]:
+        """Every path that differs from the last commit: edited, staged, deleted or new. Ignored files are left out."""
+        out = self.run('diff', '--name-only', '--no-renames', '-z', 'HEAD') + '\0' \
+            + self.run('ls-files', '--others', '--exclude-standard', '-z')
+        return {p for p in out.split('\0') if p}
 
     def latest_release_tag(self) -> Optional[str]:
         tags = self.run('tag', '--merged', 'HEAD', '--sort=-v:refname', check=False).splitlines()
@@ -227,11 +237,44 @@ def sha256(text: str) -> str:
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
-def redact(text: str) -> str:
-    """Anything that looks like a secret (E2A's release-gate patterns) is replaced."""
+_KEY_BLOCK = re.compile(r'(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)')
+
+
+def secret_values(text: Optional[str]) -> List[str]:
+    """The secrets in a text, so that they are found again where the pattern around them is gone."""
+    found = [m.group(0) for m in _KEY_BLOCK.finditer(text or '')]
+    for name, pattern in SECRET_PATTERNS:
+        for match in pattern.finditer(text or ''):
+            quoted = re.search(r'["\']([^"\']+)["\']$', match.group(0)) if name == 'literal secret' else None
+            found.append(quoted.group(1) if quoted else match.group(0))
+    return sorted(set(found), key=len, reverse=True)
+
+
+def redact(text: str, known: Iterable[str] = ()) -> str:
+    """Anything that looks like a secret (E2A's release-gate patterns) is replaced, and every `known` secret."""
+    text = _KEY_BLOCK.sub('[REDACTED private key]', text)
     for name, pattern in SECRET_PATTERNS:
         text = pattern.sub(f'[REDACTED {name}]', text)
+    for value in known:
+        text = text.replace(value, '[REDACTED secret]')
     return text
+
+
+def redact_all(value: Any, known: Iterable[str] = ()) -> Any:
+    """`redact` for every text inside a dict or list."""
+    if isinstance(value, str):
+        return redact(value, known)
+    if isinstance(value, dict):
+        return {k: redact_all(v, known) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact_all(v, known) for v in value]
+    return value
+
+
+def _rewrite(path: Path, text: str) -> None:
+    """Write a text back with the line endings the file has, so that the diff shows only the change (A2C-063)."""
+    windows = path.is_file() and b'\r\n' in path.read_bytes()
+    path.write_text(text, encoding='utf-8', newline='\r\n' if windows else '\n')
 
 
 def file_hash(path: Path) -> Optional[str]:
@@ -239,10 +282,25 @@ def file_hash(path: Path) -> Optional[str]:
 
 
 # ------------------------------------------------------------------ the commit message
+_TRAILER = re.compile(r'(?i)^\W*(?:(?:signed-off|reviewed|co-authored|co-developed|assisted|acked|tested|approved|'
+                      r'reported|suggested|helped|requested)-by|change-id|aidlc-run|prompt-sha256)\s*:')
+
+
+def commit_text(text: str, known: Iterable[str] = ()) -> str:
+    """Text a model wrote, as it may stand in a commit message: no secret, and no line that looks like a
+    trailer. Only the tool writes trailers, and only the developer signs off (--signoff)."""
+    lines = [line for line in redact(text or '', known).splitlines() if not _TRAILER.match(line)]
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+
+
 def commit_message(subject: str, body: str, *, change: str, model: str, developer: Developer,
                    policy: Dict[str, Any], prompt: Optional[str] = None, signoff: bool = False,
                    env: Optional[Dict[str, str]] = None) -> str:
-    subject = ' '.join(subject.split())[:100]
+    known = secret_values(prompt)
+    subject = ' '.join(commit_text(subject, known).split())[:100]
+    if not subject:
+        raise ProvenanceError('the commit message has no subject')
+    body = commit_text(body, known)
     trailers = [f'Change-Id: {change}', f'Assisted-by: a2c-framework/{a2c_version()}:{model}']
     url = run_url(env)
     if url:
@@ -255,8 +313,8 @@ def commit_message(subject: str, body: str, *, change: str, model: str, develope
     if signoff:                                  # the developer asked for it; the tool never adds it alone
         trailers.append(f'Signed-off-by: {developer.ident()}')
     parts = [subject]
-    if body.strip():
-        parts.append(body.strip())
+    if body:
+        parts.append(body)
     return '\n\n'.join(parts) + '\n\n' + '\n'.join(trailers) + '\n'
 
 
@@ -284,6 +342,8 @@ def write_change_record(project_dir: Path, record: ChangeRecord, prompt: Optiona
     if prompt:
         record.prompt_sha256 = sha256(prompt)
         record.prompt = redact(prompt) if policy.get('prompt_storage') == 'text' else None
+    known = secret_values(prompt)                # the plan and the test output may repeat the prompt
+    record.plan, record.verification = redact_all(record.plan, known), redact_all(record.verification, known)
     path = Path(project_dir) / CHANGES / f'{record.id}.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(asdict(record), indent=2, sort_keys=True, default=str) + '\n', encoding='utf-8')
@@ -385,7 +445,7 @@ def bump_version(project_dir: Path, kind: str, released: Optional[str]) -> Optio
         stripped = re.sub(r'(?s)<parent>.*?</parent>', lambda m: ' ' * len(m.group(0)), text)
         found = re.search(r'<version>([^<]+)</version>', stripped)
         text = text[:found.start(1)] + new + text[found.end(1):]
-    path.write_text(text, encoding='utf-8')
+    _rewrite(path, text)
     return {'file': path.name, 'from': current, 'to': new}
 
 
@@ -416,7 +476,7 @@ def add_changelog_entry(project_dir: Path, kind: str, line: str) -> Optional[Pat
     else:
         block = block.rstrip('\n') + f'\n\n{heading}\n- {entry}\n\n'
     text = text[:start] + block + text[end:].lstrip('\n')
-    path.write_text(text.rstrip('\n') + '\n', encoding='utf-8')
+    _rewrite(path, text.rstrip('\n') + '\n')
     return path
 
 
@@ -496,6 +556,7 @@ def finish_run(run: Run, *, subject: str, body: str, model: str, files: Iterable
     version = None
     if run.kind in BUMP:
         version = bump_version(run.project_dir, run.kind, latest_release(run.git, run.project_dir))
+    changelog_line = commit_text(changelog_line, secret_values(prompt))
     changelog = add_changelog_entry(run.project_dir, run.kind, changelog_line)
     mark_origins(run.project_dir, files, origin, run.change)
     record = ChangeRecord(
@@ -511,9 +572,13 @@ def finish_run(run: Run, *, subject: str, body: str, model: str, files: Iterable
                   (run.project_dir / version['file']) if version else None):
         if extra is not None and Path(extra).exists():
             paths.append(run.rel(Path(extra)))
-    run.git.add(paths)
     message = commit_message(subject, body, change=run.change, model=model, developer=run.developer,
                              policy=run.policy, prompt=prompt, signoff=signoff, env=env)
+    written = '\n'.join((message, changelog_line, record_path.read_text(encoding='utf-8')))
+    found = sorted({name for name, pattern in SECRET_PATTERNS if pattern.search(written)})
+    if found:
+        raise ProvenanceError(f'the change record, the changelog or the commit message holds a secret ({", ".join(found)})')
+    run.git.add(paths)
     sha = run.git.commit(message, run.developer, committer_for(run.developer))
     event = audit_event(change=run.change, kind=run.kind, developer=run.developer, model=model,
                         outcome='committed', files_changed=len(files), project=run.project_dir.name,
@@ -525,11 +590,12 @@ def finish_run(run: Run, *, subject: str, body: str, model: str, files: Iterable
 
 def abandon_run(run: Run, *, model: str, outcome: str, reason: str, env: Optional[Dict[str, str]] = None,
                 stream: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
-    """Nothing is committed: back to the starting branch, the run's branch removed, the event logged."""
-    if run.git.current_branch() == run.branch:
-        run.git.switch(run.start_branch)
+    """Nothing is committed: back to the starting branch, the run's branch removed, the event logged.
+    A branch that holds a commit is never removed."""
+    if run.git.current_branch() == run.branch and run.git.head() == run.base_commit:
+        run.git.switch_back(run.start_branch, run.base_commit)
         run.git.delete_branch(run.branch)
     event = audit_event(change=run.change, kind=run.kind, developer=run.developer, model=model, outcome=outcome,
-                        files_changed=0, project=run.project_dir.name, env=env, reason=reason[:500])
+                        files_changed=0, project=run.project_dir.name, env=env, reason=redact(reason)[:500])
     emit_audit(event, stream)
     return event
