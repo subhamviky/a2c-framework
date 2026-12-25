@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.19.0 · Checked request values, tests that stay, and safer queues
+
+### Fixed
+- **Security: values that stand in a Dockerfile, a CI file or a build file are checked in every request (A2C-090). Behaviour change.** `runtime_version`, `java_source_version`, `spring_boot_version` and `e2a_java` must be version numbers, such as `3.12`, `3.12-slim` or `21`. `include_paths` must be relative paths inside the project, without spaces or `..`. `group_id` and `artifact_id` must be plain names. A line break is also refused in `dependencies`, `dev_dependencies`, `authors`, setting names and evaluation file names. The check runs before anything is written, for a request given inline, from a file or by a model, and also through G2C and `aidlc-build`.
+
 ## v1.18.0 · Fixes for builds, generated code, and changes with aidlc-change
 
 ### Fixed

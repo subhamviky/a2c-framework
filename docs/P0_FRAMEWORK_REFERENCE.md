@@ -39,7 +39,7 @@ The P0 Framework fills this gap. It is a new abstract class alongside A2C — no
 |:---|:---|:---|
 | v1.1.2 | `authors` | Written into `pyproject.toml`; empty by default (no hard-coded author). |
 | v1.1.2 | `port` | One port for the Dockerfile (`EXPOSE`, health check, server command), `docker-compose.yml` and A2C's Terraform, and since v1.12.2 also the Python `Makefile` and `.env.example`, and since v1.13.1 the Java `application.yml`, `docker-compose.yml` and dev container; default 8000 (Python), 8080 (Java). |
-| v1.1.2 | `include_paths` | Extra folders copied into the Python image (`policies`, `knowledge`, …). `common`, which G2C adds for an A2C assistant, is also put on the Python path. |
+| v1.1.2 | `include_paths` | Extra folders copied into the Python image (`policies`, `knowledge`, …). `common`, which G2C adds for an A2C assistant, is also put on the Python path. Each entry is a relative path inside the project, without spaces, `..` or a leading `/` or `-` (v1.19.0). |
 | v1.1.2 | AWS Lambda | `src/<package>/lambda_entry.py` (Mangum) and the `mangum` dependency for Python services on AWS. |
 | v1.2 | `settings` (from `a2c_sdlc.settings`) | One line per setting in `.env.example`; `src/<package>/settings.py` with `load_settings()` and `tests/test_settings.py` (Python), or an `app:` block with `${NAME[:default]}` placeholders in `application.yml` (Java). |
 | v1.2 | `contract_schemas` (from `a2c_sdlc.contracts`) | Pydantic models in `src/<package>/contracts/` and `tests/test_contracts.py` (Python); Java records in `<group>/contracts/`. |
@@ -78,15 +78,15 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `config_path` | str | If source='json' | Path to scaffold-config.json |
 | `prompt` | str | If source='prompt' | Free-text description for LLM parsing. The model cannot set the tenant, the output folder, a field that P0 writes, or `e2a_java`, `release_gate` and `evaluation_harness`, which `aidlc-build` sets (v1.18.0) |
 | `runtime` | str | Yes | `'python'` \| `'java'` \| `'node'` \| `'go'` |
-| `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'` |
+| `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'`. A version starts with a digit and has only letters, digits, `.`, `_` and `-`; anything else is refused, here and in `java_source_version`, `spring_boot_version` and `e2a_java` (v1.19.0) |
 | `platform` | str | Yes | `'aws'` \| `'gcp'` \| `'azure'` \| `'standalone'` |
 | `project_name` | str | Yes | PascalCase: `'SettlementEngine'`. It names the project folder: letters, digits, `-` and `_`, starting with a letter; anything else is refused (v1.12.3) |
 | `package_name` | str | Python only | snake_case: `'settlement_engine'`; anything else is refused (v1.12.3) |
-| `group_id` | str | Java only | `'com.company.domain'` |
+| `group_id` | str | Java only | `'com.company.domain'`; a line break or a space is refused, also in `artifact_id` (v1.19.0) |
 | `artifact_id` | str | Java only | kebab-case: `'settlement-engine'` |
 | `build_tool` | str | Yes | `'poetry'` \| `'pip'` \| `'maven'` \| `'gradle'` \| `'npm'` \| `'go_modules'` |
 | `project_type` | str | No | `'fastapi_microservice'` \| `'spring_boot'` \| `'lambda'` \| `'langgraph_agent'` \| `'library'`. A Python `library` has no Dockerfile and no `make run`; a `lambda` project gets the same application as a service, and its handler on AWS (v1.18.0) |
-| `dependencies` | List[str] | No | Runtime deps: `['fastapi>=0.111', 'pydantic>=2.7']` |
+| `dependencies` | List[str] | No | Runtime deps: `['fastapi>=0.111', 'pydantic>=2.7']`. One line per entry |
 | `dev_dependencies` | List[str] | No | Dev/test deps: `['pytest>=8', 'ruff>=0.4']` |
 | `spring_boot_version` | str | Java only | Default: `'3.3.0'` |
 | `java_source_version` | str | Java only | Default: `'21'` |

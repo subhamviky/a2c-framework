@@ -17,6 +17,7 @@ case without `expect` still fails (fail-closed). Without a declared harness the 
 v1.2.1 stubs, which fail until written.
 """
 import json
+import re
 from typing import Any, Dict, List, Optional
 
 EVALUATION_KEYS = {'set', 'redteam', 'threshold'}
@@ -39,6 +40,8 @@ def normalize_evaluation(value: Any) -> Optional[Dict[str, Any]]:
         if path and (path.startswith('/') or '..' in path.split('/') or not path.endswith('.json')):
             raise ValueError(f'a2c_sdlc.evaluation.{key}: a relative path to a .json file inside the project, '
                              f'not {path!r}')
+        if path and re.search(r'[\x00-\x1f\x7f"\\]', path):        # v1.19.0 (A2C-090): it stands in the generated gate
+            raise ValueError(f'a2c_sdlc.evaluation.{key}: {path!r} has a line break, a quote or a backslash')
     if value.get('threshold') is not None:
         threshold = float(value['threshold'])
         if not 0.0 < threshold <= 1.0:

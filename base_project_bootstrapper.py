@@ -33,6 +33,18 @@ logging.basicConfig(level=logging.INFO)
 # The documented form of the names that become folders (the request schema exports the same patterns)
 PROJECT_NAME = r'^[A-Za-z][A-Za-z0-9_-]*$'
 PACKAGE_NAME = r'^[a-z][a-z0-9_]*$'
+# v1.19.0 (A2C-090): the form of values that stand in a Dockerfile, a CI file, a build file or a shell line
+VERSION = r'^[0-9][A-Za-z0-9._-]*$'
+INCLUDE_PATH = r'^(?![-/])(?!.*(^|/)\.\.(/|$))[\w.@+-]+(/[\w.@+-]+)*/?$'
+_FORMS = {
+    'runtime_version': (VERSION, "a version number such as '3.12'"),
+    'java_source_version': (VERSION, "a version number such as '21'"),
+    'spring_boot_version': (VERSION, "a version number such as '3.3.0'"),
+    'e2a_java': (VERSION, "a version number such as '1.21.0'"),
+    'group_id': (r'^[\w-]+(\.[\w-]+)*$', "names joined by dots, such as 'com.company.domain'"),
+    'artifact_id': (r'^[\w.-]+$', "one name, such as 'settlement-engine'"),
+}
+_LINE_OR_CONTROL = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029]')
 
 # v1.13.0: which request built this folder, and whether that run finished (A2C-001, A2C-002)
 SCAFFOLD_MARKER = Path('.a2c') / 'scaffold.json'
@@ -243,6 +255,20 @@ def check_values(request: dict) -> None:
         value = request.get(field, [])
         if not isinstance(value, (list, tuple)) or not all(isinstance(item, str) for item in value):
             raise ValueError(f'{field} must be a list of texts')
+        for item in value:
+            if _LINE_OR_CONTROL.search(item):
+                raise ValueError(f'{field} {item!r} is not allowed: it must be one line, without control characters')
+    for field, (pattern, form) in _FORMS.items():          # v1.19.0 (A2C-090)
+        value = request.get(field, '')
+        if field not in request or (field == 'e2a_java' and not value):
+            continue
+        text = str(value) if type(value) is int else value         # 21 is as good as '21'
+        if not isinstance(text, str) or not re.fullmatch(pattern, text):
+            raise ValueError(f'{field} {value!r} is not allowed: it must be {form}')
+    for item in request.get('include_paths', []):
+        if not re.fullmatch(INCLUDE_PATH, item):
+            raise ValueError(f"include_paths {item!r} is not allowed: it must be a relative path inside the project, "
+                             "such as 'policies' or 'data/rules', without spaces")
     if request.get('build_tool') == 'maven':
         for spec in request.get('dependencies', []):
             maven_dependency(spec)

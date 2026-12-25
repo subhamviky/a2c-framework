@@ -45,7 +45,8 @@ from a2c_base import MANDATORY_NFRS, NFR_PATTERNS
 from a2c_evaluation import EVALUATION_KEYS
 from a2c_layout import LAYOUTS
 from a2c_settings import NAME as SETTING_NAME
-from base_project_bootstrapper import PACKAGE_NAME, PROJECT_NAME, BaseProjectBootstrapper, ProjectBootstrapperFactory
+from base_project_bootstrapper import (INCLUDE_PATH, PACKAGE_NAME, PROJECT_NAME, VERSION, BaseProjectBootstrapper,
+                                       ProjectBootstrapperFactory)
 from generator_factory import GeneratorFactory
 import g2c_java12
 import g2c_v12
@@ -84,15 +85,15 @@ SCAFFOLD_PROPERTIES = {
     'prompt': _s('Describe the project', description='Used when source is "prompt"'),
     'project_name': _s('Project name', pattern=PROJECT_NAME),
     'runtime': _s('Runtime', enum=RUNTIMES, default='python'),
-    'runtime_version': _s('Runtime version', **{'x-suggestions': ['3.12', '21']}),
+    'runtime_version': _s('Runtime version', pattern=VERSION, **{'x-suggestions': ['3.12', '21']}),
     'build_tool': _s('Build tool', enum=sorted(BUILD_TOOL.values())),
     'platform': _s('Cloud platform', enum=PLATFORMS),
     'project_type': _s('Project type', enum=PYTHON_PROJECT_TYPES + JAVA_PROJECT_TYPES + ['langgraph_agent']),
     'package_name': _s('Python package', pattern=PACKAGE_NAME),
     'group_id': _s('Maven group id', pattern=r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'),
     'artifact_id': _s('Maven artifact id', pattern=r'^[a-z][a-z0-9-]*$'),
-    'spring_boot_version': _s('Spring Boot version'),
-    'java_source_version': _s('Java source version'),
+    'spring_boot_version': _s('Spring Boot version', pattern=VERSION),
+    'java_source_version': _s('Java source version', pattern=VERSION),
     'packaging': _s('Packaging', enum=['jar', 'war']),
     'adaptive': {'type': 'boolean', 'title': 'Adaptive starter (E2A orchestration)', 'default': False},
     'python_requires': _s('python_requires'),
@@ -104,7 +105,7 @@ SCAFFOLD_PROPERTIES = {
     'include_makefile': {'type': 'boolean', 'title': 'Makefile', 'default': True},
     'authors': _list('Authors'),
     'port': {'type': 'integer', 'title': 'Service port', 'minimum': 1, 'maximum': 65535},
-    'include_paths': _list('Extra folders in the image'),
+    'include_paths': _list('Extra folders in the image', {'type': 'string', 'pattern': INCLUDE_PATH}),
     'repository_layout': _s('Repository layout', enum=list(LAYOUTS), default='single'),
     'output_path': _s('Output folder', default='./'),
     'tenant_id': _s('Tenant'),
