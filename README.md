@@ -16,6 +16,8 @@ For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and
 
 > **An AI-governed software factory framework designed to programmatically enforce enterprise-grade architectural discipline, Infrastructure-as-Code (IaC), and secure CI/CD pipelines at generation time.** [The challenges it handles, at a glance](#challenges-handled-at-a-glance).
 
+**Positioning:** A2C is a production-derived enterprise extension layer for AI-assisted SDLC. It complements managed coding agents and established developer platforms rather than replacing them, applying 13+ years of enterprise platform and customer-facing engineering experience to architecture contracts, gated generation, verification and safe change control.
+
 [![Status: Active Design](https://img.shields.io/badge/Status-Active%20Design-yellow.svg)](https://github.com/subhamviky/a2c-framework)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
