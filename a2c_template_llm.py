@@ -238,6 +238,10 @@ def _a2c_iac(messages, ctx):
     cloud = _find(r'Generate Terraform for .+? on (\w+):', system, '').lower()
     if cloud not in ('aws', 'gcp', 'azure'):
         raise ValueError(f'there is no Terraform template for the cloud {cloud!r}')
+    language = _find(r'(?m)^Language: (\w+)$', system, 'python').capitalize()
+    if cloud == 'aws' and language != 'Python':
+        raise ValueError(f'a {language} service on aws is not available yet: the AWS template runs a Python Lambda function, '
+                         'not a container. Use gcp or azure, or standalone and your own Terraform')
     port = int(_find(r'Service port: (\d+)', system, '8080'))           # v1.1.2: the P0 port
     package = _find(r'Python package: (\w+)', system)
     settings = normalize_settings(json.loads(_find(r'App settings: (\[.*\])', system, '[]')))

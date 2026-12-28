@@ -178,4 +178,11 @@ for n in range(LIMIT + 500):
 check('the latency samples are bounded, and the newest ones count',
       len(obs.metrics.latencies_ms['many']) == LIMIT and obs.metrics.p95('many') > LIMIT)
 
+# ---- template mode has no container for AWS, so Java there is refused also without aidlc-build
+root = Path(tempfile.mkdtemp())
+state = run(build_template_llm(), root, language='java')
+check('SDLCWorkflow called directly: Java on AWS is refused, not given the Terraform of a Python function',
+      state['status'] == 'AGENT_FAILED' and 'Java service on aws' in str(state['errors']) and files(root) == [], state.get('errors'))
+check('Python on AWS still works', run(build_template_llm(), Path(tempfile.mkdtemp()))['status'] == 'GENERATED')
+
 print(f'\n{passed} checks passed')
