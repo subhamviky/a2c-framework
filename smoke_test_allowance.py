@@ -153,8 +153,8 @@ check('the gate takes its allowances from the answer, not from the inputs of the
     and not any(k.startswith('ALLOW_') for k in job['env']))
 check('the token is given to the step that asks, and to no other', [
     s.get('name') for s in job['steps'] if 'github.token' in str(s)] == [reader['name']] and 'github.token' not in str(job['env']))
-check('the allowances are read before anything of the pull request runs', job['steps'].index(reader)
-      < job['steps'].index(steps['Install the project (only for test_command)']))
+check('the allowances are read where nothing of the pull request runs', '--no-project-code' in gate['run']
+      and not any(word in str(job) for word in ('install_command', 'test_command', 'mvn')))
 
 
 def shell(step, tmp, **env):

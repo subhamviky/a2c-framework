@@ -5,7 +5,12 @@ name: aidlc-scaffold (reusable)
 # service to the branch aidlc/<project_name> there.
 # v1.5.0 (AD-01): the commit's AUTHOR is the person who started the run (the bot is only the
 # committer), with the Assisted-by and AIDLC-Run trailers and a change record; GitHub signs it
-# (pushed through its API) unless `signed: false`; the run's log is kept as an artifact.
+# (pushed through its API) with `signed: true`; the run's log is kept as an artifact.
+# Two jobs (since v1.21.0), so that nothing is generated beside a token that can write:
+#   generate  runs aidlc-build and commits the service here; its token only reads
+#   push      makes the same commit again and pushes it, and runs nothing of the service
+# The commit travels between them as an artifact, and `push` compares its SHA-256 with the one from
+# `generate` (a2c_handoff.py). Use the same tag in `uses` and `a2c_ref`.
 # Call it from a project repository:
 #
 #   on:
@@ -16,10 +21,10 @@ name: aidlc-scaffold (reusable)
 #     scaffold:
 #       permissions:
 #         contents: write
-#       uses: subhamviky/a2c-framework/.github/workflows/aidlc-scaffold.yml@v1.5.0
+#       uses: subhamviky/a2c-framework/.github/workflows/aidlc-scaffold.yml@<tag>
 #       with:
 #         request: ${{ inputs.request }}
-#         a2c_ref: v1.5.0
+#         a2c_ref: <tag>
 on:
   workflow_call:
     inputs:
@@ -42,17 +47,24 @@ on:
         type: boolean
         default: false
 
+permissions: {}
+
 jobs:
-  scaffold:
+  generate:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+      artifact: ${{ steps.name.outputs.artifact }}
     env:
       REQUEST: ${{ inputs.request }}
       A2C_REF: ${{ inputs.a2c_ref }}
       LAYOUT: ${{ inputs.layout }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -73,32 +85,38 @@ jobs:
           echo "AIDLC_DEVELOPER_LOGIN=$LOGIN" >> "$GITHUB_ENV"
           echo "AIDLC_DEVELOPER_ID=$(gh api "users/$LOGIN" --jq .id)" >> "$GITHUB_ENV"
 
-      - name: Build the service and commit it as the developer
+      - name: Build the service and commit it here as the developer
         id: build
         run: |
-          project=$(python -c "import json, sys; print(json.load(open(sys.argv[1]))['context']['project_name'])" "$REQUEST")
+          project=$(python -I -c "import json, sys; print(json.load(open(sys.argv[1]))['context']['project_name'])" "$REQUEST")
           if [ -e "$project" ]; then
             echo "::error::$project already exists; delete it first or use another project_name"
             exit 1
           fi
           echo "project=$project" >> "$GITHUB_OUTPUT"
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           # monorepo (v1.2): the generated workflows move to the root, scoped to the service
-          aidlc-build --request "$REQUEST" --output . --repository-layout "$LAYOUT" --commit 2> "$RUNNER_TEMP/aidlc-run.log"
+          out="$RUNNER_TEMP/aidlc-build-result.json"
+          aidlc-build --request "$REQUEST" --output . --repository-layout "$LAYOUT" --commit > "$out" 2> "$RUNNER_TEMP/aidlc-run.log" || { cat "$out"; cat "$RUNNER_TEMP/aidlc-run.log" >&2; exit 1; }
+          cat "$out"
           cat "$RUNNER_TEMP/aidlc-run.log" >&2
 
-      - name: Push the scaffold to aidlc/<project>
+      - name: Pack the commit
+        id: pack
         env:
           PROJECT: ${{ steps.build.outputs.project }}
-          BASE: ${{ steps.build.outputs.base }}
-          SIGNED: ${{ inputs.signed }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$SIGNED" = "true" ]; then
-            python -m a2c_signed_push --branch "aidlc/$PROJECT" --base "$BASE"
-          else
-            git push origin "aidlc/$PROJECT"
-          fi
+        run: python -I -m a2c_handoff pack --project "$PROJECT" --folder "$RUNNER_TEMP/handoff" --result "$RUNNER_TEMP/aidlc-build-result.json"
+      - name: Name the artifact (a job that runs again later finds this one)
+        id: name
+        run: echo "artifact=aidlc-scaffold-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Hand the commit to the next job
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            ${{ runner.temp }}/handoff/change.patch
+            ${{ runner.temp }}/handoff/commit.txt
+            ${{ runner.temp }}/handoff/result.json
+          if-no-files-found: error
 
       - name: Keep the run's log (audit)
         if: always()
@@ -107,3 +125,48 @@ jobs:
           name: aidlc-run-${{ github.run_id }}
           path: ${{ runner.temp }}/aidlc-run.log
           if-no-files-found: ignore
+
+  push:
+    # The only job that may write. It runs nothing of the service: do not install or build it here.
+    needs: generate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      REQUEST: ${{ inputs.request }}
+      A2C_REF: ${{ inputs.a2c_ref }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install A2C
+        run: pip install "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ needs.generate.outputs.artifact }}
+          path: ${{ runner.temp }}/handoff
+      - name: Make the commit, when it is the one that was generated
+        id: commit
+        env:
+          DIGEST: ${{ needs.generate.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          AIDLC_DEVELOPER_LOGIN: ${{ github.triggering_actor }}
+        run: |
+          AIDLC_DEVELOPER_ID=$(gh api "users/$AIDLC_DEVELOPER_LOGIN" --jq .id)
+          export AIDLC_DEVELOPER_ID
+          project=$(python -I -c "import json, sys; print(json.load(open(sys.argv[1]))['context']['project_name'])" "$REQUEST")
+          python -I -m a2c_handoff commit --scaffold --project "$project" --folder "$RUNNER_TEMP/handoff" --digest "$DIGEST"
+
+      - name: Push the scaffold to aidlc/<project>
+        env:
+          BRANCH: ${{ steps.commit.outputs.branch }}
+          BASE: ${{ steps.commit.outputs.base }}
+          SIGNED: ${{ inputs.signed }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$SIGNED" = "true" ]; then
+            python -I -m a2c_signed_push --branch "$BRANCH" --base "$BASE"
+          else
+            git push origin "$BRANCH"
+          fi

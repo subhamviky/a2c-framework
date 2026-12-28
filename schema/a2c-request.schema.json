@@ -3269,6 +3269,14 @@
           "help": "run the project tests with this shell command"
         },
         {
+          "dest": "no_project_code",
+          "flag": "--no-project-code",
+          "kind": "flag",
+          "type": "boolean",
+          "required": false,
+          "help": "start nothing of the project, so do not compile Java either: another job does it"
+        },
+        {
           "dest": "report",
           "flag": "--report",
           "kind": "value",

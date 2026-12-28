@@ -2,7 +2,7 @@
 
     aidlc-verify --project reconciliation-service --base origin/main \\
         [--allow-infra] [--allow-regeneration] [--allow-fewer-tests] [--test-command "poetry run pytest -q"] \\
-        [--report out.json]
+        [--report out.json] [--no-project-code]
 
 `aidlc-change` checks the edits its own model makes. A change written by a person, or by a managed
 coding agent (Claude Code, OpenAI Codex, the GitHub Copilot coding agent, Gemini CLI), reaches the
@@ -32,6 +32,10 @@ repository as a pull request instead. This gate runs the same checks on that pul
   6. Critic    the A2C critic's rules over every changed Python file (no provider SDK, own
                semaphore or rate limiter; the model is called through `_infer()`)
   7. Tests     only with --test-command; otherwise the project's own CI runs them
+
+Maven and the test command run code of the pull request, and that code could change the gate beside it. With
+--no-project-code the gate only reads files: Java is not compiled here, and --test-command is refused. The GitHub
+workflow aidlc-verify.yml does so, and compiles and tests in another job (v1.21.0, A2C-092).
 
 The gate checks commits. When the project has changes that are not committed, it stops with a message
 instead of an answer about something else (exit status 2).
@@ -355,7 +359,9 @@ def _baseline_conformance(repo: Path, project_rel: str, merge_base: str) -> List
 
 def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration: bool = False,
          test_command: Optional[str] = None, report_file: Optional[Path] = None,
-         allow_fewer_tests: bool = False) -> Dict[str, Any]:
+         allow_fewer_tests: bool = False, run_code: bool = True) -> Dict[str, Any]:
+    if test_command and not run_code:
+        raise VerifyError('a test command runs code of the project: leave out either the command or --no-project-code')
     project = Path(project).resolve()
     if not project.is_dir():
         raise VerifyError(f'{project}: no such project folder')
@@ -392,12 +398,13 @@ def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration
         result = {'checks': {'others': 'not run, because a changed file cannot be read'}, 'failures': []}
     else:
         result = C.verify(project, present, _baseline_conformance(repo, project_rel, merge_base),
-                          ['bash', '-c', test_command] if test_command else None)
+                          ['bash', '-c', test_command] if test_command else None, run_code=run_code)
     checks = {'paths': 'passed' if not paths else paths,
               'fewer_tests': f"allowed by a maintainer: {'; '.join(fewer)}" if fewer and allow_fewer_tests
               else fewer or 'passed', **result['checks']}
     if not test_command:
-        checks['tests'] = "not run here: the project's own CI runs them (pass --test-command to run them)"
+        checks['tests'] = ("not run here: the project's own CI runs them" + (' (pass --test-command to run them)' if run_code else
+                           ', or another job of this workflow'))
     failures = [f'paths: {p}' for p in paths] + ([] if allow_fewer_tests else fewer) + result['failures']
     report.update(passed=not failures, checks=checks, failures=failures)
     return report
@@ -426,6 +433,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--allow-fewer-tests', action='store_true',
                         help="a maintainer's allowance for fewer tests, checks or evaluation cases than before")
     parser.add_argument('--test-command', default='', help='run the project tests with this shell command')
+    parser.add_argument('--no-project-code', action='store_true',
+                        help='start nothing of the project, so do not compile Java either: another job does it')
     parser.add_argument('--report', default='', help='also write the JSON report to this file')
     return parser
 
@@ -435,7 +444,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         report = gate(Path(args.project), args.base, args.allow_infra, args.allow_regeneration,
-                      args.test_command or None, args.report or None, args.allow_fewer_tests)
+                      args.test_command or None, args.report or None, args.allow_fewer_tests, not args.no_project_code)
     except VerifyError as error:
         print(json.dumps({'passed': False, 'error': str(error)}, indent=2))
         return 2

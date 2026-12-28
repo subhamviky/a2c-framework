@@ -845,7 +845,8 @@ NO_MAVEN = 'Maven (mvn) was not found, so the Java code cannot be compiled'
 
 
 def verify(project: Path, changed: List[str], baseline_conformance: List[str], test_cmd: Optional[List[str]],
-           why_no_tests: str = 'no tests found', known_secrets: Sequence[str] = ()) -> Dict[str, Any]:
+           why_no_tests: str = 'no tests found', known_secrets: Sequence[str] = (), run_code: bool = True) -> Dict[str, Any]:
+    """Without `run_code` nothing of the project is started, so Maven neither: its pom.xml can run any program."""
     from generator_critic_agent import GeneratorCriticAgent
     checks: Dict[str, Any] = {}
     failures: List[str] = []
@@ -862,7 +863,9 @@ def verify(project: Path, changed: List[str], baseline_conformance: List[str], t
     java, java_changed = is_java(project), any(r.endswith('.java') for r in changed)
     with_tests = java and test_cmd == MAVEN_VERIFY       # Maven compiles before it runs the tests
     compiled = 'passed'
-    if java and java_changed and not shutil.which('mvn'):
+    if java and java_changed and not run_code:
+        compiled = 'the Java files were not compiled here, because Maven runs code of the project'
+    elif java and java_changed and not shutil.which('mvn'):
         compile_errors.append(NO_MAVEN)              # never "passed" when nothing was compiled (A2C-068)
     elif java and java_changed and not with_tests:
         ok, out = run_tests(project, ['mvn', '-B', '-q', '-DskipTests', 'test-compile'])
