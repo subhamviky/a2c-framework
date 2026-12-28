@@ -1,6 +1,7 @@
 """B-4 and the AI-DLC gate: aidlc-build writes the coding agents' standing context, and aidlc-verify
 checks a pull request whoever wrote it. No network, no model: the "pull requests" are commits made
 here, the way a person or a managed coding agent would push them."""
+import hashlib
 import io
 import json
 import re
@@ -318,6 +319,74 @@ with tempfile.TemporaryDirectory() as tmp:
     check('A2C-082 the allowance is an input of the workflow, and a label for GitLab',
           all('--allow-fewer-tests' in (HERE / f).read_text() for f in
               ('.github/workflows/aidlc-verify.yml', 'ci-templates/aidlc-verify.gitlab-ci.yml')))
+
+    # A2C-081: pipeline files and agent files of the whole repository
+    def outside(rel, text='changed\n'):
+        return lambda project: append(rel, text)(project.parent)
+    ROOT = ('.github/workflows/gate.yml', '.github/actions/gate/action.yml', '.github/CODEOWNERS', '.gitlab-ci.yml', 'ci/Jenkinsfile',
+            '.claude/settings.json', '.mcp.json', '.codex/config.toml', 'AGENTS.md', 'CLAUDE.md', '.cursor/rules/a.mdc',
+            '.github/copilot-instructions.md', 'other-service/.claude/settings.json', 'other-service/AGENTS.md')
+    for n, rel in enumerate(ROOT):
+        found = pull_request(repo, f'agent/root-{n}', outside(rel))
+        check(f'A2C-081 {rel} of the repository needs an allowance', failed(found, 'paths')
+              and rel in ' '.join(found['checks']['paths']) and found['changed_outside_project'] == [f'A {rel}'])
+        check(f'A2C-081 {rel}: a regeneration is not enough, the infrastructure allowance is',
+              not V.gate(repo / PROJECT, 'main', allow_regeneration=True)['passed']
+              and V.gate(repo / PROJECT, 'main', allow_infra=True)['passed'])
+    for n, rel in enumerate(('.claude/settings.json', '.mcp.json', '.codex/config.toml', 'AGENTS.md', 'CLAUDE.md')):
+        check(f'A2C-081 {rel} of the service needs an allowance',
+              failed(pull_request(repo, f'agent/own-{n}', append(rel, 'more\n')), 'paths'))
+    linked = pull_request(repo, 'agent/linked', lambda project: (project.parent / '.claude').symlink_to('tools'))
+    check('A2C-081 a link in place of the folder is found', failed(linked, 'paths'))
+    plain = pull_request(repo, 'agent/plain', lambda project: [
+        append(rel, 'x\n')(project.parent) for rel in ('README.md', 'other-service/infra/main.tf', 'other-service/src/a.py')])
+    check('A2C-081 other files of other services do not concern this gate', plain['passed']
+          and 'changed_outside_project' not in plain)
+
+    git(repo, 'switch', '-q', 'main')
+    for rel in ('other-service/AGENTS.md', 'other-service/.claude/settings.json', '.github/workflows/other-service-ci.yml'):
+        append(rel, 'theirs\n')(repo)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'another service')
+    check('A2C-081 unchanged files of other services block nothing',
+          pull_request(repo, 'agent/unrelated', append('README.md', 'x\n'))['passed'])
+
+    def regenerated(change_manifest, spoil=False):
+        def edit(project):
+            (project / 'AGENTS.md').write_text('rules of a newer version\n', encoding='utf-8')
+            if change_manifest:
+                path = project / '.a2c' / 'manifest.json'
+                data = json.loads(path.read_text())
+                data['files'][f'{PROJECT}/AGENTS.md'] = hashlib.sha256((project / 'AGENTS.md').read_bytes()).hexdigest()
+                copilot = f'.github/instructions/{PROJECT}.instructions.md'          # where a monorepo has it
+                append(copilot, 'the same for Copilot\n')(project.parent)
+                data['files'][copilot] = hashlib.sha256((project.parent / copilot).read_bytes()).hexdigest()
+                path.write_text(json.dumps(data), encoding='utf-8')
+            if spoil:
+                append('AGENTS.md', 'and one more rule\n')(project)
+        return edit
+    upgrade = pull_request(repo, 'a2c/upgrade', regenerated(True))
+    check('A2C-081 an upgrade that writes AGENTS.md fails without an allowance', 'AGENTS.md' in ' '.join(
+        f for f in upgrade['checks']['paths'] if 'coding agent' in f))
+    check('A2C-081 it passes when a maintainer allows the regeneration: the manifest has the hash of the file',
+          V.gate(repo / PROJECT, 'main', allow_regeneration=True)['passed'])
+    for name, edit in (('is not in the manifest', regenerated(False)), ('was edited after the run', regenerated(True, True))):
+        pull_request(repo, f'a2c/{name.split()[1]}', edit)
+        check(f'A2C-081 an AGENTS.md that {name} is not covered by it',
+              failed(V.gate(repo / PROJECT, 'main', allow_regeneration=True), 'paths'))
+    forged = json.dumps({'request': {'context': {'project_name': 'x'}},
+                         'files': {'x/AGENTS.md': hashlib.sha256(b'forged\n').hexdigest()}})
+    check('A2C-081 a manifest that the pull request brings along proves nothing', failed(pull_request(
+        repo, 'agent/forged', lambda project: (append('x/AGENTS.md', 'forged\n')(project.parent),
+                                               append('x/.a2c/manifest.json', forged)(project.parent))), 'paths'))
+
+    git(repo, 'switch', '-q', 'main')
+    append('.a2c/manifest.json', json.dumps({'request': {'context': {'project_name': 'x'}}, 'files': {
+        'x/.claude/settings.json': hashlib.sha256(b'forged\n').hexdigest()}}))(repo)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'a manifest outside the project')
+    check('A2C-081 a manifest outside the project, merged earlier, proves nothing either', failed(pull_request(
+        repo, 'agent/later', lambda project: append('.claude/settings.json', 'forged\n')(project.parent)), 'paths'))
 
     git(repo, 'switch', '-q', 'agent/good')
     out = io.StringIO()

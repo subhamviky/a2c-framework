@@ -592,6 +592,17 @@ free = ('src/compose.py', 'src/dockerfile_parser/x.py', 'src/setup_db.py', 'src/
         'src/requirements.py', 'src/package.py', 'config/build.yaml', 'README.md')
 wrong = [n for n in free if C._path_rule(n, False) or V.path_findings([('M', n)], False, False)]
 check('ordinary files with similar names stay free', not wrong, str(wrong))
+AGENT = ('AGENTS.md', 'agents.md', 'AGENTS.override.md', 'CLAUDE.md', 'CLAUDE.local.md', 'GEMINI.md', '.mcp.json', '.claude/settings.json',
+         '.claude/commands/x.md', '.claude/package.json', '.claude', '.codex/config.toml', '.cursor/rules/x.mdc', '.cursorrules',
+         '.gemini/settings.json', '.windsurf/rules/x.md', '.clinerules', '.vscode/tasks.json', '.devcontainer/devcontainer.json',
+         '.github/copilot-instructions.md', '.github/instructions/x.instructions.md', '.github/agents/x.agent.md')
+wrong = [n for n in AGENT + tuple(f'sub/{n}' for n in AGENT) if not C._path_rule(n, False)
+         or len(V.path_findings([('A', n)], False, True)) != 1 or V.path_findings([('A', n)], True, False)
+         or V.path_findings([('M', n)], False, False, [n])]
+check(f'A2C-081 {len(AGENT)} names of agent files need the allowance, in both commands', not wrong, str(wrong))
+wrong = [n for n in ('src/agents/order_agent.py', 'docs/agents.html', 'src/claude.py', 'docs/github/x.md', 'src/cursor/x.py', 'docs/MY_AGENTS.md')
+         if C._path_rule(n, False) or V.path_findings([('M', n)], False, False)]
+check('A2C-081 ordinary files with similar names stay free', not wrong, str(wrong))
 repo = repository({**BASE, '.gitlab-ci.yml': 'test:\n  script: [pytest]\n'})
 r = run(repo, [plan(('.gitlab-ci.yml', '<file>')), edit('replace', '.gitlab-ci.yml', '<file>', 'x')])
 check('aidlc-change refuses the plan', refused(repo, r, 'allow-infra'), json.dumps(r)[:600])

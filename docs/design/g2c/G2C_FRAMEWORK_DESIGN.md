@@ -472,7 +472,7 @@ Resolution order is config › environment › default.
 | `e2a_abstract` | Nine E2A classes present; Python uses `@abstractmethod` | 0.10 per class; 0.15 |
 | `a2c_abstract` | `SDLCAssistantAgent`, `DevRequest`, `SDLCWorkflow`, `CodeCriticAgent`, `_apply_policy`, mandatory-NFR injection | 0.15 each |
 | `e2a_inherited`, `a2c_inherited` | Class `<agent_name>` exists (else 0.5); has a base (`SDLCAssistantAgent` for A2C); `_build_messages` and `_evaluate_output` overridden; no `run`/`execute`/`retrieve` override; no name-mangled private access | 0.15 each |
-| `e2a_inherited` with `e2a_contract: "1.2"` | As above, but `_evaluate_output` is required only for an agent with a model step; each `e2a.conformance` R1 finding in the source | 0.15 each |
+| `e2a_inherited` with `e2a_contract: "1.2"` | As above, but `_evaluate_output` and `_fallback` (v1.20.0) are required, and only for an agent with a model step; each `e2a.conformance` R1 finding in the source | 0.15 each |
 
 `GeneratorCriticAgent` is deterministic and makes no model call: it checks generated class structure, and A2C's `CodeCriticAgent` checks NFR patterns in generated business code.
 

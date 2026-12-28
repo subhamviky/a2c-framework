@@ -12,6 +12,14 @@ terraform {
       version = "~> 5.0"
     }
   }
+
+  # The state lives outside the machine that runs Terraform, or the next run does not know this one.
+  # The deployment workflow adds the rest with -backend-config; nothing here creates the storage account.
+  # How to create it, and how to move a local state: "Remote state" in the A2C reference, Section 9.
+  # It locks by itself, and uses your Entra login, not the key of the storage account.
+  backend "azurerm" {
+    use_azuread_auth = true
+  }
 }
 
 provider "azurerm" {

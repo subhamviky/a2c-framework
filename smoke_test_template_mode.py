@@ -7,6 +7,7 @@ import re
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -228,6 +229,105 @@ aws = re.sub(r' +', ' ', __import__('a2c_assets').read_template('terraform/aws.t
 check('A2C-079 aws: the visibility timeout is six times the timeout of the function',
       'visibility_timeout_seconds = 6 * local.lambda_timeout_seconds' in aws
       and '\n timeout = local.lambda_timeout_seconds' in aws)
+
+# ---- A2C-077: every route on AWS asks for a login (the refusals themselves are proved by terraform test in CI)
+def blocks(text, kind):
+    """{address: text} of the resources of one kind."""
+    return dict(re.findall(rf'(?ms)^resource "{kind}" "(\w+)" {{\n(.*?)^}}$', text))
+
+
+def routes_without_login(text):
+    return [name for name, body in blocks(text, 'aws_apigatewayv2_route').items()
+            if 'authorization_type = var.local_tests_without_login ? "NONE" : "JWT"' not in body
+            or 'authorizer_id = var.local_tests_without_login ? null : aws_apigatewayv2_authorizer.jwt.id' not in body]
+
+
+def variables(text):
+    return dict(re.findall(r'(?ms)^variable "(\w+)" {\n(.*?)^}$', text))
+
+
+aws_tf = re.sub(r' +', ' ', (aws_root / 'infra/main.tf').read_text())
+check('A2C-077 aws: every route asks for a token', blocks(aws_tf, 'aws_apigatewayv2_route')
+      and not routes_without_login(aws_tf))
+check('A2C-077 aws: this check finds a route without a login', routes_without_login(
+    aws_tf + '\nresource "aws_apigatewayv2_route" "open" {\n route_key = "GET /open"\n}\n') == ['open'])
+check('A2C-077 aws: issuer and audience have no default and are checked', all(
+    'default' not in variables(aws_tf).get(name, 'default') and 'validation {' in variables(aws_tf)[name]
+    for name in ('jwt_issuer', 'jwt_audience')))
+issuer_rule = re.compile(json.loads('"' + re.search(r'regex\("(.+?)", var.jwt_issuer', aws_tf).group(1) + '"'))
+check('A2C-077 aws: the rule for the issuer', all(issuer_rule.search(good) for good in (
+          'https://login.example.com', 'https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_x'))
+      and not any(issuer_rule.search(bad) for bad in ('', ' ', 'https://', 'http://login.example.com', 'login.example.com',
+                                                      'https://a b.example.com', 'https://login.example.com?x=1')))
+check('A2C-077 aws: the exception for local tests is off, and only for the environment "local"',
+      'default = false' in variables(aws_tf)['local_tests_without_login']
+      and 'condition = !var.local_tests_without_login || var.environment == "local"' in aws_tf)
+aws_tests = (aws_root / 'infra/tests/aws.tftest.hcl').read_text()
+check('A2C-077 aws: terraform test covers the route, both refusals and the exception',
+      'aws_apigatewayv2_route.proxy.authorization_type == "JWT"' in aws_tests and all(
+          f'expect_failures = [{address}]' in aws_tests
+          for address in ('var.jwt_issuer', 'var.jwt_audience', 'aws_apigatewayv2_route.proxy')) and '{{' not in aws_tests)
+
+
+# ---- A2C-080: the state is remote, the deploy job stops without it, and the rollback claims nothing
+def step(workflow, name):
+    """The shell script of one step."""
+    body = workflow.split(f'- name: {name}', 1)[1].split('        run: |\n', 1)[1]
+    lines = []
+    for line in body.split('\n'):
+        if line.strip() and not line.startswith(' ' * 10):
+            break
+        lines.append(line[10:])
+    return '\n'.join(lines)
+
+
+def run_step(script, folder, **env):
+    done = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', script], cwd=folder,
+                          env={'PATH': os.environ['PATH'], **env}, capture_output=True, text=True)
+    return done.returncode, done.stdout + done.stderr
+
+
+ROLLBACK = 'Rollback (placeholder, it rolls nothing back)'
+CHECK = 'The settings are there, and the state is not lost with this runner'
+for cloud, backend, settings in (
+        ('aws', 's3', ('TF_STATE_BUCKET', 'TF_STATE_REGION', 'JWT_ISSUER', 'JWT_AUDIENCE')),
+        ('gcp', 'gcs', ('TF_STATE_BUCKET', 'GCP_PROJECT_ID')),
+        ('azure', 'azurerm', ('TF_STATE_STORAGE_ACCOUNT', 'TF_STATE_CONTAINER', 'AZURE_SUBSCRIPTION_ID'))):
+    request = json.loads(json.dumps(aws_request))
+    request['context'].update(platform=cloud, project_name=f'state-{cloud}')
+    request['a2c_sdlc']['target_cloud'] = cloud
+    report = build(request, Path(tempfile.mkdtemp()))
+    root = Path(report['project_root'])
+    flow, infra = (root / '.github/workflows/a2c-ci.yml').read_text(), root / 'infra'
+    check(f'A2C-080 {cloud}: a remote backend without values in the file', report['success'] and re.search(
+        rf'(?m)^  backend "{backend}" {{', (infra / 'main.tf').read_text()) and '{{' not in flow.replace('${{', ''))
+    everything = dict.fromkeys(settings, 'x')
+    check(f'A2C-080 {cloud}: the deploy job goes on when everything is set', run_step(step(flow, CHECK), infra, **everything)[0] == 0)
+    for name in settings:
+        code, said = run_step(step(flow, CHECK), infra, **{**everything, name: ''})
+        check(f'A2C-080 {cloud}: the deploy job stops without {name}, and names it',
+              code == 1 and f'first: {name}\n' in said and f'{name}: ${{{{ vars.{name} }}}}' in flow)
+    main = (infra / 'main.tf').read_text()
+    (infra / 'main.tf').write_text(main.replace(f'backend "{backend}"', '# none'))
+    code, said = run_step(step(flow, CHECK), infra, **everything)
+    check(f'A2C-080 {cloud}: a main.tf without a backend (yours, after an upgrade) is not deployed', code == 1 and backend in said)
+    fake = infra / 'bin'
+    fake.mkdir()
+    (fake / 'terraform').write_text('#!/bin/sh\necho "terraform $*"\n')
+    (fake / 'terraform').chmod(0o755)
+    code, said = run_step(step(flow, 'Deploy'), infra, **{**everything, 'PATH': f'{fake}:{os.environ["PATH"]}'})
+    init = said.split('\n')[0]
+    check(f'A2C-080 {cloud}: init gets the place of the state, one per project and environment', code == 0
+          and init.startswith('terraform init -input=false -backend-config=') and f'state-{cloud}/dev' in init
+          and all('=x' in part for part in init.split('-backend-config=')[1:] if f'state-{cloud}' not in part)
+          and 'terraform apply -auto-approve -input=false -lock-timeout=5m' in said)
+    code, said = run_step(step(flow, ROLLBACK), infra)
+    check(f'A2C-080 {cloud}: the rollback step says that nothing was rolled back', code == 1 and 'nothing was rolled back' in said)
+    check(f'A2C-080 {cloud}: the tests need no state', 'terraform init -backend=false -input=false' in flow)
+standalone = __import__('a2c_assets').read_template('ci/delivery-standalone.yml')
+code, said = run_step(step(standalone, ROLLBACK), HERE)
+check('A2C-080 standalone: the same rollback step, and no Terraform', code == 1 and 'nothing was rolled back' in said
+      and 'TF_STATE' not in standalone)
 
 # ---- Phase C has teeth: a planted secret fails the build
 workdir = Path(tempfile.mkdtemp())

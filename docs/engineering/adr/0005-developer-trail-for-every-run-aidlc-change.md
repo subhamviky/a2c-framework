@@ -18,4 +18,4 @@ B, with `--upgrade` using provenance.
 
 ## Consequences
 
-Existing projects can be changed with a trail. Workflow commits had to be tuned to what GitHub really signs (v1.5.4).
+Existing projects can be changed with a trail. Workflow commits had to be tuned to what GitHub really signs (v1.5.4). Since v1.20.0 the workflow has three jobs, so the tests of a change do not run beside a token that can write; the price is that a failing test no longer goes back to the model there.

@@ -7,18 +7,28 @@ name: aidlc-verify (reusable)
 #
 #   on:
 #     pull_request:
+#       types: [opened, synchronize, reopened, labeled, unlabeled]     # a label starts a new run
 #   jobs:
 #     aidlc-verify:
 #       permissions:
 #         contents: read
+#         pull-requests: read          # who set the label, and when (since v1.20.0)
 #       uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@<tag>
 #       with:
 #         project: reconciliation-service
 #         a2c_ref: <tag>
-#         # A maintainer's allowance for one pull request, from labels only maintainers may apply:
+#         # A maintainer's allowance for one pull request. The inputs only ask for it: it counts when a
+#         # maintainer who did not open the pull request set the label after the last push (a2c_allowance.py)
 #         allow_infra: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-infra') }}
 #         allow_regeneration: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:regeneration') }}
 #         allow_fewer_tests: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-fewer-tests') }}
+#
+# The label must have the name shown here. Two variables of the repository (Settings > Secrets and
+# variables > Actions > Variables) change who may set it: AIDLC_MAINTAINERS, a list of logins, and
+# AIDLC_SOLE_MAINTAINER, the login of the only maintainer, who may then allow an own pull request too.
+#
+# A pull request can bring its own version of the workflow that calls this gate, and then this gate may
+# not run at all. No script can prevent that: protect .github/ with CODEOWNERS and a ruleset.
 #
 # A2C is installed in its own virtual environment, so its E2A pin never meets the project's.
 # The project's tests stay in the project's own CI (test_command runs them here if you prefer,
@@ -29,14 +39,15 @@ on:
       project: {description: "the service folder, relative to the repository root ('.' for a single project)", required: true, type: string}
       a2c_ref: {description: "a2c-framework tag or commit", required: true, type: string}
       base: {description: "the branch the pull request merges into (default: the pull request's base)", required: false, type: string, default: ""}
-      allow_infra: {description: "a maintainer's allowance for Terraform, CI and container files", required: false, type: boolean, default: false}
-      allow_regeneration: {description: "a maintainer's allowance for A2C's records and declarations: a pull request an A2C run made (aidlc-build --upgrade, aidlc-change)", required: false, type: boolean, default: false}
-      allow_fewer_tests: {description: "a maintainer's allowance for fewer tests, checks or evaluation cases than before", required: false, type: boolean, default: false}
+      allow_infra: {description: "true when the pull request has the label aidlc:allow-infra: Terraform, CI and container files, rule files of coding agents. Counts only when a maintainer set the label after the last push", required: false, type: boolean, default: false}
+      allow_regeneration: {description: "the same for aidlc:regeneration: A2C's records and declarations, in a pull request an A2C run made (aidlc-build --upgrade, aidlc-change)", required: false, type: boolean, default: false}
+      allow_fewer_tests: {description: "the same for aidlc:allow-fewer-tests: fewer tests, checks or evaluation cases than before", required: false, type: boolean, default: false}
       install_command: {description: "optional: install the project for test_command", required: false, type: string, default: ""}
       test_command: {description: "optional: run the project's tests in the gate too", required: false, type: string, default: ""}
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   verify:
@@ -45,9 +56,6 @@ jobs:
       PROJECT: ${{ inputs.project }}
       A2C_REF: ${{ inputs.a2c_ref }}
       BASE: ${{ inputs.base || github.base_ref || github.event.repository.default_branch }}
-      ALLOW_INFRA: ${{ inputs.allow_infra }}
-      ALLOW_REGENERATION: ${{ inputs.allow_regeneration }}
-      ALLOW_FEWER_TESTS: ${{ inputs.allow_fewer_tests }}
       INSTALL_COMMAND: ${{ inputs.install_command }}
       TEST_COMMAND: ${{ inputs.test_command }}
     steps:
@@ -61,10 +69,32 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/a2c"
           "$RUNNER_TEMP/a2c/bin/pip" install -q "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
+      - name: Who set the labels, and when (a label alone is no allowance)
+        id: allowances
+        if: inputs.allow_infra || inputs.allow_regeneration || inputs.allow_fewer_tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          ASK_INFRA: ${{ inputs.allow_infra }}
+          ASK_REGENERATION: ${{ inputs.allow_regeneration }}
+          ASK_FEWER_TESTS: ${{ inputs.allow_fewer_tests }}
+          AIDLC_MAINTAINERS: ${{ vars.AIDLC_MAINTAINERS }}
+          AIDLC_SOLE_MAINTAINER: ${{ vars.AIDLC_SOLE_MAINTAINER }}
+        run: |
+          args=(--pull "$PULL" --head "$HEAD")
+          if [ "$ASK_INFRA" = "true" ]; then args+=(--want infra); fi
+          if [ "$ASK_REGENERATION" = "true" ]; then args+=(--want regeneration); fi
+          if [ "$ASK_FEWER_TESTS" = "true" ]; then args+=(--want fewer-tests); fi
+          "$RUNNER_TEMP/a2c/bin/python" -I -m a2c_allowance "${args[@]}"    # -I: no module of the pull request
       - name: Install the project (only for test_command)
         if: inputs.install_command != ''
         run: bash -c "$INSTALL_COMMAND"
       - name: Verify the pull request
+        env:
+          ALLOW_INFRA: ${{ steps.allowances.outputs.infra }}
+          ALLOW_REGENERATION: ${{ steps.allowances.outputs.regeneration }}
+          ALLOW_FEWER_TESTS: ${{ steps.allowances.outputs.fewer-tests }}
         run: |
           git fetch -q origin "$BASE"
           args=(--project "$PROJECT" --base "origin/$BASE" --report "$RUNNER_TEMP/aidlc-verify.json")

@@ -72,6 +72,8 @@ jobs:
         run: |
           echo "Add the deployment of the image to your platform here."
           exit 1
-      - name: Roll back on failure
+      - name: Rollback (placeholder, it rolls nothing back)
         if: failure()
-        run: echo "Re-deploy the previous image tag (rollback) and page the owner."
+        run: |
+          echo "::error::The deployment failed and nothing was rolled back. This step is a placeholder: add the rollback of your platform here."
+          exit 1

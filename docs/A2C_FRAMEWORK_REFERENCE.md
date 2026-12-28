@@ -592,6 +592,45 @@ A request declares what projects used to patch by hand after scaffolding. `aidlc
 
 **Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. A patch stays pending until the content of its file changes: until then every upgrade lists the file under `yours` and `still_pending` and writes the patch again. Afterwards it counts as handled, and `notes` says so once; the manifest keeps the open ones under `pending`. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version. **One place names the output folder (v1.15.0):** `--output`. A request whose own `output_path` is another folder is refused, and an upgrade ignores a saved one. **A build that did not finish** has no manifest, but G2C and A2C record each file they write in `<project>/.a2c/generated.json`, so the next build still finds the ones you changed. Line endings alone (CRLF on Windows) are no change.
 
+**The API on AWS needs a login (v1.20.0).** API Gateway checks a token on every route before the function starts, also on `/health`. A plan needs `jwt_issuer` (the https address of your token issuer, for example a Cognito user pool) and `jwt_audience` (a list with at least one entry), and is refused without them. In the deployment workflow they are the repository variables `JWT_ISSUER` and `JWT_AUDIENCE` (`["client-id"]`). The gateway checks who calls; what the caller may do is for the service to check, from the claims in the request. For a test against a local AWS stand-in such as moto, set `environment = "local"` and `local_tests_without_login = true`; with any other environment the plan is refused. `jwt_issuer` and `jwt_audience` need a value there too, any valid one.
+
+**Remote state (v1.20.0).** Terraform remembers in its state what it has created. The deployment workflow runs on a new machine each time, so `infra/main.tf` keeps the state in a storage of yours: S3 (with a lock file, Terraform 1.11 or later), Google Cloud Storage or Azure Blob Storage, which lock by themselves. A2C does not create that storage, and the deploy job stops and names what is missing. **None of this was tried in a real cloud account:** the tests check the files and the workflow's scripts, and Terraform plans against mock providers.
+
+| Cloud | Repository variables | Object in the storage |
+|:---|:---|:---|
+| AWS | `TF_STATE_BUCKET`, `TF_STATE_REGION` | `<project>/dev/terraform.tfstate` |
+| Google Cloud | `TF_STATE_BUCKET`, `GCP_PROJECT_ID` | `<project>/dev/default.tfstate` |
+| Azure | `TF_STATE_STORAGE_ACCOUNT`, `TF_STATE_CONTAINER`, `AZURE_SUBSCRIPTION_ID` | `<project>/dev/terraform.tfstate` |
+
+Create the storage once, by hand. **A state can contain secrets as plain text**, so keep it private, encrypted (all three clouds do that by default) and versioned, and let only the deployment identity and the few people who repair deployments read it:
+
+```bash
+# AWS. The deployment role needs s3:ListBucket on the bucket, s3:GetObject and s3:PutObject on the state object,
+# and s3:GetObject, s3:PutObject and s3:DeleteObject on the same name with .tflock at the end.
+aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" --create-bucket-configuration LocationConstraint="$REGION"   # us-east-1: without the last option
+aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+
+# Google Cloud. The deployment account needs roles/storage.objectUser on this bucket.
+gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update "gs://$BUCKET" --versioning
+
+# Azure. The deployment identity needs "Storage Blob Data Contributor" on this container.
+az storage account create --name "$ACCOUNT" --resource-group "$GROUP" --location "$REGION" --sku Standard_LRS --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2
+az storage account blob-service-properties update --account-name "$ACCOUNT" --resource-group "$GROUP" --enable-versioning true
+az storage container create --name tfstate --account-name "$ACCOUNT" --auth-mode login
+```
+
+If you have already applied `infra/` from your own machine, move that state before the first run of the workflow, or the workflow creates everything again. Run this in `infra/`, where `terraform.tfstate` is, with the values that the step "Deploy" of the workflow uses; keep the local file until `terraform plan` shows no change, then delete it:
+
+```bash
+terraform init -migrate-state -backend-config="bucket=$BUCKET" -backend-config="key=<project>/dev/terraform.tfstate" -backend-config="region=$REGION"   # AWS
+terraform init -migrate-state -backend-config="bucket=$BUCKET" -backend-config="prefix=<project>/dev"                                               # Google Cloud
+terraform init -migrate-state -backend-config="storage_account_name=$ACCOUNT" -backend-config="container_name=tfstate" -backend-config="key=<project>/dev/terraform.tfstate"   # Azure
+```
+
+`terraform init -backend=false`, `validate` and `test` need no storage. To apply against moto or for a short trial with a local state, put `terraform { backend "local" {} }`, on three lines, in a file `infra/backend_override.tf` and do not commit it. The step after a failed deployment is a placeholder: it says that nothing was rolled back, and fails.
+
 The design is in the A2C Framework Design Document, Sections 5.6, 5.7 and 8.8.
 
 ## 10. Evaluation Sets and the Release Gate (v1.2.1)
@@ -633,14 +672,16 @@ aidlc-build --upgrade <project> --commit
 - **The developer is the author** of every commit a run makes: the checkout's git identity, or in a workflow the person who started it, with the bot as committer. No identifiable developer: refused before anything is written.
 - **Trailers**: `Change-Id`, `Assisted-by: a2c-framework/<version>:<model>`, `Prompt-Sha256`, and `AIDLC-Run` in a workflow. `Signed-off-by` only with `--signoff`; `Co-authored-by` for the tool only if `.a2c/policy.json` asks for it. Trailer lines in the model's text (`Signed-off-by`, `Reviewed-by` and similar) are removed, and the plan shows the commit text.
 - **Branches**: `aidlc/<project>`, `aidlc-upgrade/<project>/<change-id>`, `aidlc-change/<project>/<change-id>`. A clean working tree is required; the main branch is never written; the tool never merges.
-- **`aidlc-change` edits only what a developer could edit**: hooks, functions, tests and new modules inside the confirmed plan. Never a method E2A owns, `.a2c/`, `.env*`, versions, dependencies or the changelog; Terraform, CI files of any provider, container and compose files only with `--allow-infra`. A path that goes through a link is refused. A declaration change goes through the request and `aidlc-build --upgrade --commit`.
+- **`aidlc-change` edits only what a developer could edit**: hooks, functions, tests and new modules inside the confirmed plan. Never a method E2A owns, `.a2c/`, `.env*`, versions, dependencies or the changelog; Terraform, CI files of any provider, container and compose files, and the rule files of coding agents only with `--allow-infra`. A path that goes through a link is refused. A declaration change goes through the request and `aidlc-build --upgrade --commit`.
 - **An edit writes its own region and new names only.** A `replace` may bring a helper, an import or a constant whose name is new; an `add` may define new names only (in Java also an overload with other parameter types). Anything that exists already needs a target of its own in the plan. After each edit the file is read again: the code must be in its region, and nothing beside it may have changed.
 - **Files without regions** (everything except Python and Java, for example `README.md` or YAML) can only be replaced as a whole, with the region `<file>`; `add` is refused. The plan shows it, and the result warns when most lines are gone.
-- **Verification**: compile, E2A conformance (no new findings), secret scan, the critic's concurrency checks, the project's tests (green on the base commit first). Three attempts; then nothing is committed and `aidlc-change.patch` is left for the developer. Each failed attempt is undone byte for byte, and a changed file that would not be in the commit stops it. So does work that the developer did while the plan was made or shown.
+- **Verification**: compile, E2A conformance (no new findings), secret scan, the critic's concurrency checks, the project's tests (green on the base commit first). Three attempts; then nothing is committed and `aidlc-change.patch` is left for the developer. In the workflow `aidlc-change.yml` the tests run in a later job, so a failing test ends the run instead of going back to the model. Each failed attempt is undone byte for byte, and a changed file that would not be in the commit stops it. So does work that the developer did while the plan was made or shown.
 - **A Java project needs Maven.** Without it the run is refused before the model is asked.
 - **An interrupted run** (an error, Ctrl-C) restores the files and removes its empty branch; what the developer wrote meanwhile stays. When only the commit is refused, for example by a hook, the finished edits stay on the run's branch, uncommitted. The next run then names that branch. It answers "already made" only when the branch holds the change record.
 - **Records**: `.a2c/changes/<change-id>.json` (prompt, plan and test output redacted for secrets; the prompt also as its hash only), the next release's version, a `CHANGELOG.md` entry under *Unreleased*, `origins` in the manifest (a changed file is never replaced by `--upgrade`), and one audit event on the `a2c.audit` logger.
 - **Workflows**: `aidlc-scaffold.yml` and `aidlc-change.yml` push with `git push` (the developer is the author, the bot the committer; unsigned) and keep the run's log and the model's answers as an artifact. `signed: true` (repositories that require signed commits): `a2c_signed_push` has GitHub's bot author and sign the commit, with the developer as `Co-authored-by`. A push that failed after it made the branch can simply run again; a branch with other commits is refused.
+- **`aidlc-change.yml` has three jobs (v1.20.0)**, so code the model wrote never runs beside a token that can write. `propose` has the model's credentials and a token that only reads; it checks the change without running it (a Java change is compiled). `check` runs the project's tests with no secret, no `id-token` and a token that only reads. `open` pushes and opens the pull request, and runs nothing of the change. The patch, the commit's data and the result travel between them, and `check` and `open` compare their SHA-256 with the one of `propose` (`a2c_handoff`). The change record says that the tests did not run in `propose`; the pull request links the run where they did. The job `check` can still use the network.
+- **The key of the model's provider** is the one secret `model_api_key`, and `model_api_key_env` names the variable in which the profile looks for it, for example `GEMINI_API_KEY`. Only the step that calls the model gets it. A profile that needs no key (Google Cloud federation) or `llm: replay:<file>` needs neither. This was not tried with a real provider account.
 
 **Project policy** (`.a2c/policy.json`, written by people):
 
@@ -658,7 +699,7 @@ Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a re
 
 | Check | Fails when |
 |---|---|
-| paths | `.a2c/` or `.env.example` changed without `--allow-regeneration`; a declaration (`pyproject.toml`, `pom.xml`, `setup.py`, lock, requirements and constraints files, and the manifests of Node, Go and Gradle) changed without it; Terraform, CI (GitHub, GitLab, Jenkins, Azure Pipelines, CodeBuild, Cloud Build and others), Dockerfile, Containerfile or compose changed without `--allow-infra`; any other `.env*` file changed. The names are in `a2c_change.INFRA` and `DEPENDENCIES`, the same for `aidlc-change`. A list of names is never complete |
+| paths | `.a2c/` or `.env.example` changed without `--allow-regeneration`; a declaration (`pyproject.toml`, `pom.xml`, `setup.py`, lock, requirements and constraints files, and the manifests of Node, Go and Gradle) changed without it; Terraform, CI (GitHub, GitLab, Jenkins, Azure Pipelines, CodeBuild, Cloud Build and others), Dockerfile, Containerfile or compose changed without `--allow-infra`; a rule or settings file of a coding agent (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.mcp.json`, `.codex/`, `.cursor/`, `.vscode/`, `.devcontainer/`, Copilot's files under `.github/` and others) changed without it, unless the file is exactly as A2C wrote it (its hash in the manifest of the project, or in any manifest with the regeneration allowance); any other `.env*` file changed. CI files and agent files are checked in the whole repository, the others in the project folder (v1.20.0). The names are in `a2c_change.INFRA`, `PIPELINE`, `AGENT_FILES` and `DEPENDENCIES`, the same for `aidlc-change`. A list of names is never complete |
 | fewer_tests | the changed test and evaluation files together have fewer tests, fewer tests that run (a skip or `xfail` counts as not run), fewer checks, or fewer files, cases or expectations in `evals/` than before, without `--allow-fewer-tests` (v1.19.0). Tests are pytest functions in `test_*.py` and `*_test.py`, and JUnit tests in `src/test`. A Python test that ran before and is skipped now is also reported when new tests were added. A renamed or moved test counts the same. The gate counts and does not judge: a test replaced by an empty one, or an expectation with another value, is for the review |
 | compile | a changed Python file does not compile; in a Maven project, a changed Java file does not compile or Maven is missing |
 | conformance | `e2a.conformance` reports a finding the base did not have (compared without line numbers, so moved code is not new) |
@@ -668,7 +709,58 @@ Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a re
 
 **The gate checks commits.** When the project has changes that are not committed, it stops with a message and exit status 2. Untracked build output (`build/`, `dist/`, `target/`, `__pycache__/`, `*.egg-info/`) is left out.
 
-An `aidlc-build --upgrade` or `aidlc-change` pull request writes `.a2c/` records (the manifest, `.a2c/changes/<id>.json`), so it needs `--allow-regeneration`: in CI, a maintainer's label confirming the records come from that run. The gate cannot tell a genuine record from a hand-written one; that is the maintainer's check.
+An `aidlc-build --upgrade` or `aidlc-change` pull request writes `.a2c/` records (the manifest, `.a2c/changes/<id>.json`), so it needs `--allow-regeneration`: in CI, a maintainer's label confirming the records come from that run. The gate cannot tell a genuine record from a hand-written one; that is the maintainer's check. With that allowance, an `AGENTS.md` or another agent file that A2C wrote passes too, because the manifest has its hash. A workflow at the root that A2C generated needs `--allow-infra` as well.
+
+**Who may give an allowance (v1.20.0).** On GitHub, `aidlc-verify.yml` does not trust a label by itself, because whoever may edit a pull request can set one. The inputs `allow_infra`, `allow_regeneration` and `allow_fewer_tests` only ask. `a2c_allowance` then reads the timeline of the pull request, and the label (`aidlc:allow-infra`, `aidlc:regeneration`, `aidlc:allow-fewer-tests`) counts only when:
+
+- a person set it last: no bot, and no app that acts in a person's name;
+- this person has the role write, maintain or admin, and did not open the pull request;
+- it was set after the last push, and the base branch was not changed since. After another commit, a maintainer removes the label and sets it again.
+
+What cannot be read gives no allowance, and the run says why. The time of the last push comes from GitHub's record of the branch, not from the dates in the commits. The calling job needs two things:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+jobs:
+  aidlc-verify:
+    permissions:
+      contents: read
+      pull-requests: read
+```
+
+Two variables of the repository change who counts (Settings > Secrets and variables > Actions > Variables; a pull request cannot change them):
+
+| Variable | Meaning |
+|---|---|
+| `AIDLC_MAINTAINERS` | Logins, separated by commas. Only these count, and they still need the role |
+| `AIDLC_SOLE_MAINTAINER` | One login. This person, with the role admin, may also allow a pull request they opened. Every other rule stays |
+
+Set `AIDLC_MAINTAINERS` when an agent has a user account of its own with the role write: to GitHub that is a person too. GitHub may not pass variables to a pull request from a fork; then everybody with the role counts, but still not the person who opened it.
+
+**If you are the only maintainer:** without a setting, you cannot allow a pull request you opened yourself. The better way is to let agents open pull requests under another account, or through `aidlc-change.yml`, whose pull requests the workflow opens; then you are not the author and your label counts. Otherwise set `AIDLC_SOLE_MAINTAINER` to your login. Then your label only says that you looked. An agent that works with your own token looks like you to GitHub, so do not give one a token that can set labels.
+
+On GitLab, `ci-templates/aidlc-verify.gitlab-ci.yml` still reads the labels only: it does not know who set them. There, restrict who may edit merge requests.
+
+**What the gate cannot protect.** It is a script that the repository itself calls. On `pull_request`, GitHub runs the workflow files of the pull request, so a pull request can bring a workflow that does not call the gate, or a job with the same name that always passes. When the gate runs, it reports a changed workflow; when it does not run, it reports nothing. Only settings outside the files help:
+
+1. a `CODEOWNERS` file for the pipeline and agent files:
+
+   ```
+   /.github/           @your-login
+   /.gitlab-ci.yml     @your-login
+   **/AGENTS.md        @your-login
+   **/CLAUDE.md        @your-login
+   **/.claude/         @your-login
+   **/.mcp.json        @your-login
+   **/.codex/          @your-login
+   **/.cursor/         @your-login
+   ```
+
+2. a ruleset (or branch protection) for the main branch that requires a pull request, a review from code owners, a new review after a push, and the check `aidlc-verify`. In an organization, a ruleset can also require a workflow from another repository, if your plan has it. Nobody can approve an own pull request: if you are alone, put yourself on the bypass list, and the rule still holds for agents and bots with another account.
+
+The names of agent files are a list, and a list is never complete. `CLAUDE.md` can import other files, and the gate does not follow them.
 
 The baseline's conformance runs in a temporary `git worktree` of the merge base, removed afterwards. The checks after paths are `a2c_change.verify()`, unchanged except that its conformance comparison now ignores line numbers (the same fix applies to `aidlc-change`).
 
@@ -728,7 +820,7 @@ The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim na
 
 Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
 in a P0 configuration. This option targets Python 3.12 and Poetry.
-The generated `adaptive` extra pins orchestration v0.5.3 and E2A v1.23.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
+The generated `adaptive` extra pins orchestration v0.5.4 and E2A v1.25.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
 Install with `poetry install -E adaptive`. The normal generated workflow uses
 E2A Steps and Route. The generator and adaptive scaffold use the same released core source for this version.
 

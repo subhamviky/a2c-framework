@@ -77,7 +77,7 @@ def _find(pattern: str, text: str, default: Optional[str] = None) -> Optional[st
 
 
 SETTINGS_PLACEHOLDERS = ('settings_variables', 'settings_env', 'settings_resources', 'settings_secret_arns',
-                         'settings_test_variables', 'settings_test_variables_block', 'settings_test_asserts')
+                         'settings_test_variables', 'settings_test_asserts')
 
 
 def _render(template: str, values: Dict[str, str]) -> str:
@@ -95,6 +95,37 @@ def _values(project: str, cloud: str = 'aws', java_package: str = None, port: in
             'lambda_handler': f'{python_package}.lambda_entry.handler' if python_package else 'app.handler',
             # v1.2 (A-3): app settings; empty unless the request declares some
             **{k: '' for k in SETTINGS_PLACEHOLDERS}}
+
+
+# A2C-080: per cloud, the Terraform backend, its -backend-config arguments and the repository variables
+# that the deploy job needs: {variable: (what it is, the name Terraform reads, or None)}
+_STATE = {'TF_STATE_BUCKET': ('bucket of the Terraform state', None)}
+DEPLOY = {
+    'aws': ('s3', ('bucket=$TF_STATE_BUCKET', 'key={slug}/dev/terraform.tfstate', 'region=$TF_STATE_REGION'),
+            {**_STATE, 'TF_STATE_REGION': ('region of that bucket', None),
+             'JWT_ISSUER': ("https address of the callers' token issuer", 'TF_VAR_jwt_issuer'),
+             'JWT_AUDIENCE': ('accepted audiences as a list: ["client-id"]', 'TF_VAR_jwt_audience')}),
+    'gcp': ('gcs', ('bucket=$TF_STATE_BUCKET', 'prefix={slug}/dev'),
+            {**_STATE, 'GCP_PROJECT_ID': ('project to deploy to', 'TF_VAR_project_id')}),
+    'azure': ('azurerm', ('storage_account_name=$TF_STATE_STORAGE_ACCOUNT', 'container_name=$TF_STATE_CONTAINER',
+                          'key={slug}/dev/terraform.tfstate'),
+              {'TF_STATE_STORAGE_ACCOUNT': ('storage account of the Terraform state', None),
+               'TF_STATE_CONTAINER': ('blob container of the Terraform state', None),
+               'AZURE_SUBSCRIPTION_ID': ('subscription to deploy to', 'TF_VAR_subscription_id')}),
+}
+
+
+def _deploy_values(project: str, cloud: str) -> Dict[str, str]:
+    backend, arguments, variables = DEPLOY[cloud]
+    width = max(map(len, variables))
+    return {
+        'state_backend': backend, 'deploy_names': ' '.join(variables),
+        'deploy_variables': ''.join(f'#   {name.ljust(width)}  {what}\n' for name, (what, _) in variables.items()),
+        'deploy_check_env': ''.join(f'          {name}: ${{{{ vars.{name} }}}}\n' for name in variables),
+        'deploy_env': ''.join(f'          {read or name}: ${{{{ vars.{name} }}}}\n'
+                              for name, (_, read) in variables.items()),
+        'state_init': ' \\\n'.join(f'            -backend-config="{a.format(slug=project_slug(project))}"'
+                                  for a in arguments) + '\n'}
 
 
 def _facts(messages) -> Dict[str, object]:
@@ -219,7 +250,12 @@ def _a2c_cicd(messages, ctx):
     project = facts.get('project') or _find(r'Project: ([^;\n]+)', user, 'service')
     cloud = facts.get('cloud') or _find(r'Cloud: (\w+)', user, 'aws')
     template = 'ci/delivery-standalone.yml' if cloud == 'standalone' else 'ci/delivery.yml'
-    return _render(read_template(template), _values(project, cloud))
+    values = _values(project, cloud)
+    if cloud != 'standalone':
+        if cloud.lower() not in DEPLOY:
+            raise ValueError(f'there is no delivery workflow for the cloud {cloud!r}')
+        values.update(_deploy_values(project, cloud.lower()))
+    return _render(read_template(template), values)
 
 
 def _a2c_code(messages, ctx):

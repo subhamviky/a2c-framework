@@ -29,7 +29,8 @@ RULES = [
      'the gate unless a maintainer allows regeneration for this pull request.'),
     ('Infrastructure',
      'Terraform, CI files of any provider, Dockerfiles and compose files change only when a maintainer allows infrastructure '
-     'changes for this pull request.'),
+     'changes for this pull request. The same holds for the files coding agents read (`AGENTS.md`, `CLAUDE.md`, `.claude/`, '
+     '`.mcp.json`, `.codex/`, `.cursor/` and others). CI files and these files are checked in the whole repository.'),
     ('Framework-owned methods',
      'Never define or override a method E2A owns (`run`, `execute` and the sealed lifecycle). Fill the hooks '
      'the generated class declares. `e2a.conformance` reports any new finding and the gate fails.'),

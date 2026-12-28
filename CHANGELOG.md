@@ -1,5 +1,48 @@
 # Changelog
 
+## v1.20.0 · Allowances only a maintainer can give, a login on AWS, and E2A v1.25.0
+
+**If you call `aidlc-verify.yml` or `aidlc-change.yml`, or deploy with the generated infrastructure, read "For an existing project" first.** Nothing here was tried in a real cloud account or with a real provider key.
+
+### Fixed
+- **Security: CI files and the rule files of coding agents need an allowance in the whole repository (A2C-081). Behaviour change.** `aidlc-verify` looked only at the service folder and did not know files such as `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.codex/` or `.cursor/`. A pull request that changes one of them, or a CI file, now needs the infrastructure allowance, wherever the file is. An agent file that is exactly as A2C wrote it passes; after an upgrade it needs only the regeneration allowance. `aidlc-change` edits agent files only with `--allow-infra`. The gate cannot protect the workflow that calls it: the documentation says what `CODEOWNERS` and a ruleset must do.
+- **Security: a label is an allowance only when a maintainer set it after the last push (A2C-084). Behaviour change.** `aidlc-verify.yml` asks GitHub who set the label, and when. A label set by a bot, by an app, by the person who opened the pull request, by somebody without the role write, or before the last push gives no allowance, and the run says why. What cannot be read gives none either. Two repository variables are optional: `AIDLC_MAINTAINERS` names the only people who count, and `AIDLC_SOLE_MAINTAINER` lets the only maintainer allow an own pull request. The GitLab job still reads only the labels.
+- **Security: in `aidlc-change.yml`, code the model wrote no longer runs beside a token that can write (A2C-083). Behaviour change.** Three jobs: `propose` lets the model write the change, `check` runs the project's tests without a secret and with a token that only reads, `open` opens the pull request with exactly the commit that was tested. A failing test now ends the run and does not go back to the model; start the run again. `aidlc-change` on your computer works as before.
+- **`aidlc-change.yml` passes the key of the model's provider (A2C-085).** The secret `model_api_key` and the input `model_api_key_env`, the name of the variable that the profile reads, are new. Only the step that calls the model gets the key. Before, no key arrived, also with `secrets: inherit`. Google Cloud federation and `llm: replay:<file>` work as before.
+- **Security: a generated API on AWS asks for a login (A2C-077). Behaviour change.** It took requests from everybody who knew its address. API Gateway now checks a token on every route, also on `/health`. `infra/main.tf` has two new required variables, `jwt_issuer` (the https address of your token issuer) and `jwt_audience` (a list), and a plan without them is refused. For tests against moto or another local stand-in there is `local_tests_without_login`, which works only with `environment = "local"`.
+- **The second deployment knows the first one (A2C-080). Behaviour change.** The deploy job lost Terraform's state with its machine, so the next run tried to create everything again. New infrastructure keeps the state in S3 (with a lock file), Google Cloud Storage or Azure Blob Storage. The job reads the place of the state from repository variables, and stops when one is missing or when `infra/` has no remote backend. It never creates the storage itself. Only one deployment runs at a time. The step after a failed deployment says that nothing was rolled back, and fails; before, it only printed a text.
+
+### Changed
+- **A2C and new Python services install E2A v1.25.0, and new Java services e2a-java 1.24.0. Behaviour change.** Adaptive scaffolds and `a2c-framework[interactive]` use orchestration v0.5.4; the interactive session is tested with managed providers v0.6.0. In a new service:
+  - the `firewall` stage of Python reads every text field, not only the question. Name exceptions in `trusted_fields`;
+  - an agent with a model step does not run without `_evaluate_output` and `_fallback`. Generated agents have both, and G2C's critic now names a missing `_fallback`;
+  - in evaluation cases, `contains` finds whole words only, `amounts` compares numbers, and a case with `"critical": true` must always pass;
+  - in Java, an agent that the tool policy does not name gets no tool. Generated services name every agent.
+
+### For an existing project
+1. **If you call `aidlc-verify.yml`:** set `uses` and `a2c_ref` to the same new tag. Add `pull-requests: read` to the calling job; without it GitHub does not start the workflow. Let a label start a run:
+   ```yaml
+   on:
+     pull_request:
+       types: [opened, synchronize, reopened, labeled, unlabeled]
+   permissions:
+     contents: read
+     pull-requests: read
+   ```
+   The inputs `allow_infra`, `allow_regeneration` and `allow_fewer_tests` stay, but now they only ask: a fixed `true` without the label gives no allowance. The labels must be called `aidlc:allow-infra`, `aidlc:regeneration` and `aidlc:allow-fewer-tests`. After each push, a maintainer looks again, removes the label and sets it again.
+2. **If you are the only maintainer,** you cannot allow a pull request you opened yourself. Let agents use another account, or set the repository variable `AIDLC_SOLE_MAINTAINER` to your login. Read [section 12 of the reference](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100) first. It also has an example of `CODEOWNERS` and a ruleset for `.github/` and the agent files: add them.
+3. **If you call `aidlc-change.yml`:** set `uses` and `a2c_ref` to the same new tag. The permissions of the calling job stay the same. For a provider with an API key, replace `secrets: inherit`:
+   ```yaml
+   with:
+     model_api_key_env: GEMINI_API_KEY
+   secrets:
+     model_api_key: ${{ secrets.GEMINI_API_KEY }}
+   ```
+4. **`aidlc-build --upgrade`** writes the new rule into `AGENTS.md` and replaces an unchanged `infra/main.tf`. In a monorepo its pull request needs `aidlc:allow-infra` too when it changes workflows at the root. For a Python project, run `poetry lock` afterwards.
+5. **Before the next deployment,** create a storage for the Terraform state and set the repository variables that are listed at the top of `a2c-ci.yml`; on Google Cloud and Azure that is also `GCP_PROJECT_ID` or `AZURE_SUBSCRIPTION_ID`. The commands, and how to move a state that you have on your own machine, are in ["Remote state"](docs/A2C_FRAMEWORK_REFERENCE.md#9-declarations-and-upgrades-v12). On AWS, also set `JWT_ISSUER` and `JWT_AUDIENCE`, let your callers send a token, and use Terraform 1.11 or later.
+6. **If you changed `infra/main.tf`, it stays yours.** Take the `backend` block, and on AWS the authorizer and the two variables, from `a2c-upgrade.patch`. Until then `terraform test` fails on AWS, and the deploy job stops on every cloud.
+7. **If you wrote agents or evaluation cases yourself:** give every agent with a model step a `_fallback`, name fields that may contain an instruction on purpose in `trusted_fields`, and run your evaluation cases once. More in ["To upgrade"](https://github.com/subhamviky/e2a-framework/blob/v1.25.0/CHANGELOG.md) of E2A, for v1.24.0 and v1.25.0.
+
 ## v1.19.0 · Checked request values, tests that stay, and E2A v1.23.0
 
 ### Fixed
