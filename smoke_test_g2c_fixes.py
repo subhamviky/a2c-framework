@@ -1,4 +1,5 @@
-"""G2C, the generator of agents: rows A2C-015 to 019, 021 to 027, 029 to 031, 033 to 035, 050 and 051.
+"""G2C, the generator of agents: rows A2C-015 to 019, 021 to 027, 029 to 031, 033 to 035, 050, 051,
+100 to 104 and 109.
 Offline: template mode, scripted models and E2A's simulated gateway. No container is built (A2C-030 is
 checked on the generated files, laid out as the Dockerfile lays them out)."""
 import ast
@@ -19,7 +20,7 @@ import g2c_java12
 import g2c_v12
 import generator_templates as T
 from a2c_cli import E2A_REF, build
-from a2c_concurrency import InMemoryArtifactRegistry, InMemoryClaimStore
+from a2c_concurrency import InMemoryArtifactRegistry, InMemoryClaimStore, fingerprint_of
 from a2c_generated import changed_since_build
 from a2c_upgrade import upgrade
 from base_generator_agent import SEMANTIC_REVIEW_PROMPT, _strip_fences
@@ -510,7 +511,7 @@ def a2c_033_routes():
         run = pytest(r['project_root'], test)
         check(f'A2C-033: a route by {name} is generated, and its test passes', run.returncode == 0, run.stdout[-800:])
     levels = {'agents': [{'name': 'A', 'output_schema': {'type': 'object', 'properties': {'level': {'enum': [1, 2]}}}}, 'B'],
-              'workflow': {'steps': [{'step': 'a', 'agent': 'A'}, {'step': 'b', 'route_by': 'level', 'agents': {'1': 'B'}}]}}
+              'workflow': {'steps': [{'step': 'a', 'agent': 'A'}, {'step': 'b', 'route_by': 'level', 'agents': {'1': 'B', '2': 'B'}}]}}
     try:
         g2c_v12.normalize(levels)
         python = True
@@ -645,7 +646,173 @@ def a2c_035_compensate():
               two | {'output_path': str(out)}, wf._used_config)['success'], done)
 
 
-for test in [v for k, v in list(globals().items()) if k.startswith('a2c_0')]:
+# ------------------------------------------------------------------ A2C-100 to A2C-109
+def a2c_100_same_order():
+    """How an order arrives is not part of it; a claim of v1.20 or earlier still answers."""
+    def doors(out, project='Disputes'):
+        plain = agent(out, scaffold=scaffold(project))
+        (out / 'scaffold.json').write_text(json.dumps({'scaffold': scaffold(project)}))
+        (out / 'request.json').write_text(json.dumps({'generator': {k: v for k, v in plain.items() if k != 'scaffold'},
+                                                      'scaffold': scaffold(project)}))
+        return {'inline': plain, "with source 'inline'": agent(out, source='inline', scaffold=scaffold(project, source='inline')),
+                'with a scaffold file': agent(out, scaffold={'source': 'json', 'config_path': str(out / 'scaffold.json')}),
+                'from a file': {'generator_type': 'e2a_inherited', 'source': 'json', 'config_path': str(out / 'request.json')}}
+    out, store = folder(), InMemoryClaimStore()
+    built = {name: generate(request, idempotency_store=store) for name, request in doors(out).items()}
+    check('A2C-100: one order through four doors is built once',
+          [r['status'] for r in built.values()] == ['generated'] + ['replay'] * 3, {k: (v['status'], v.get('errors')) for k, v in built.items()})
+    check('A2C-100: a changed order is still a conflict',
+          generate(agent(out, scaffold=scaffold(license='MIT')), idempotency_store=store)['status'] == 'conflict')
+    (out / 'scaffold.json').write_text(json.dumps({'scaffold': scaffold(license='MIT')}))
+    check('A2C-100: and so is a changed scaffold file',
+          generate(doors_file(out), idempotency_store=store)['status'] == 'conflict')
+
+    for name in doors(folder()):
+        out, store = folder(), InMemoryClaimStore()
+        request = doors(out)[name]
+        r = generate(request, idempotency_store=store)
+        stored = dict(request)                          # what v1.20 put into the fingerprint
+        if 'config_path' in stored:
+            stored = {**doors(out)['inline'], 'source': 'inline', 'resolved_from': 'json'}
+        stored.update(e2a_contract='1.2', abstract_class_source='package', package_name='e2a')
+        key = f"t1:g2c:{r['generator_key']}"
+        store._rec[key]['fp'] = fingerprint_of(stored)
+        if 'config_path' in request.get('scaffold', {}):         # ... and into the key
+            old = key.replace(':Disputes', ':DisputeAgentService')
+            store._rec[old] = store._rec.pop(key)
+        before, model = files(out), Model(GOOD)
+        r = generate(request, idempotency_store=store, llm_service=model)
+        check(f'A2C-100: an order {name} that an earlier version finished is replayed, not built again',
+              r['status'] == 'replay' and model.calls == 0 and files(out) == before, (r['status'], r.get('errors')))
+        if name == "with source 'inline'":
+            r = generate(doors(out)['inline'], idempotency_store=store)
+            check('A2C-100: also when it now comes through another door', r['status'] == 'replay', r.get('errors'))
+        other = generate(dict(request, domain='freight'), idempotency_store=store)
+        check(f'A2C-100: another order {name} is a conflict or a build of its own, never that replay',
+              other['status'] != 'replay', other['status'])
+
+
+def doors_file(out):
+    return agent(out, scaffold={'source': 'json', 'config_path': str(out / 'scaffold.json')})
+
+
+def a2c_101_answer_model():
+    schema = {'type': 'object', 'required': ['intent'], 'properties': {'intent': {'enum': ['A', 'B']}}}
+    out = folder()
+    r = generate(agent(out / 'app', agents=[{'name': 'DisputeAgent', 'output_schema': schema}]))
+    check('A2C-101: without a scaffold, the model of the answer is written beside the agent',
+          r['success'] and sorted(files(out)) == ['app/.a2c/generated.json', 'app/dispute_agent.py', 'app/dispute_agent_output.py']
+          and len(r['generated_files']) == 2, (r.get('errors'), sorted(files(out))))
+    run = subprocess.run([sys.executable, '-c', 'from app.dispute_agent import DisputeAgent; print(DisputeAgent.agent_name)'],
+                         cwd=out, capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
+    check('A2C-101: and the agent can be imported', run.stdout.strip() == 'DisputeAgent', run.stderr[-400:])
+    mine = out / 'app/dispute_agent_output.py'
+    mine.write_text(mine.read_text() + '\n# mine\n')
+    r = generate(agent(out / 'app', agents=[{'name': 'DisputeAgent', 'output_schema': schema}]))
+    check('A2C-101: a changed model is kept, as every changed file', r['status'] == 'conflict' and '# mine' in mine.read_text(), r)
+    out = folder()
+    check('A2C-101: a schema that cannot be written is refused before anything is written', 'oneOf' in refusal(agent(out, agents=[
+        {'name': 'DisputeAgent', 'output_schema': {**schema, 'oneOf': []}}])) and files(out) == {})
+
+
+def a2c_102_base_class():
+    review = lambda t: GeneratorCriticAgent({'critic_type': 'e2a_inherited'}).review(t, {
+        'agent_name': 'DisputeAgent', 'runtime': 'python', 'e2a_contract': '1.2'})
+    for what, source in (('no base class', GOOD.replace('(BaseAgent)', '')), ('a dict as its base', GOOD.replace('(BaseAgent)', '(dict)')),
+                         ('a base of its own that has none', 'class Mine:\n    pass\n\n\n' + GOOD.replace('(BaseAgent)', '(Mine)'))):
+        out, model = folder(), Model(source)
+        r = generate(agent(out), llm_service=model)
+        check(f'A2C-102: a class with {what} is not written, and the model is told why', r['status'] == 'critic_threshold_not_met'
+              and model.calls == 3 and files(out) == {} and 'base class' in r['errors'][0], r)
+    for what, source in (('an alias', GOOD.replace('import BaseAgent', 'import BaseAgent as Base').replace('(BaseAgent)', '(Base)')),
+                         ('the module', GOOD.replace('from e2a import BaseAgent', 'import e2a').replace('(BaseAgent)', '(e2a.BaseAgent)')),
+                         ('a class between', GOOD.replace('class DisputeAgent(BaseAgent)', 'class Mine(BaseAgent):\n    pass\n\n\nclass DisputeAgent(Mine)'))):
+        report = review(source)
+        check(f'A2C-102: {what} is a base class', report['findings'] == [] and report['score'] == 1.0, report)
+    text = g2c_java12.agent_source(g2c_java12.normalize({'agents': ['DisputeAgent']})['agents'][0], 'com.acme')
+    java_review = lambda t: GeneratorCriticAgent({'critic_type': 'e2a_inherited'}).review(t, {
+        'agent_name': 'DisputeAgent', 'runtime': 'java', 'e2a_contract': '1.2'})
+    check('A2C-102: Java too', java_review(text)['findings'] == [] and java_review(text.replace(' extends BaseAgent', ''))['findings'])
+    a2c = lambda t: GeneratorCriticAgent({'critic_type': 'a2c_inherited'}).review(t, {'agent_name': 'Team', 'runtime': 'python'})
+    text = T.inherited('a2c_inherited', 'python', 'Team', 'from common.a2c_base import SDLCAssistantAgent', [])
+    check('A2C-102: an A2C assistant must extend SDLCAssistantAgent', a2c(text)['findings'] == []
+          and 'extends SDLCAssistantAgent' in a2c(text.replace('import SDLCAssistantAgent', 'import BaseAgent').replace(
+              '(SDLCAssistantAgent)', '(BaseAgent)'))['findings'])
+
+
+def a2c_103_every_value():
+    def text(steps, agents):
+        out = folder()
+        return refusal(declared(out, agents=agents, workflow={'name': 'W', 'steps': steps})), files(out)
+    model = lambda name, *values: {'name': name, 'output_schema': {'type': 'object', 'properties': {'intent': {'enum': list(values)}}}}
+    route = lambda *values: {'step': 'act', 'route_by': 'intent', 'agents': {v: 'StatusAgent' for v in values}}
+    first = {'step': 'route', 'agent': 'RouterAgent'}
+    said, written = text([first, route('A')], [model('RouterAgent', 'A', 'B', 'C'), 'StatusAgent'])
+    check('A2C-103: values without a route are refused by name, and nothing is written',
+          "['B', 'C']" in said and 'intent' in said and written == {}, said)
+    check('A2C-103: with a route for each value it is generated',
+          text([first, route('A', 'B', 'C')], [model('RouterAgent', 'A', 'B', 'C'), 'StatusAgent'])[0] == '')
+    later = {'step': 'again', 'agent': 'SecondAgent'}
+    check('A2C-103: only the values that can arrive count: a later agent answers again',
+          text([first, later, route('A')], [model('RouterAgent', 'A', 'B'), model('SecondAgent', 'A'), 'StatusAgent'])[0] == '')
+    check('A2C-103: after a deterministic agent your code may have changed the value',
+          text([first, later, route('A')], [model('RouterAgent', 'A', 'B'), {'name': 'SecondAgent', 'kind': 'deterministic'},
+                                            'StatusAgent'])[0] == '')
+    try:
+        g2c_java12.normalize({'agents': [model('RouterAgent', 1, 2), 'StatusAgent'], 'workflow': {'steps': [first, route('1')]}})
+        said = ''
+    except ValueError as error:
+        said = str(error)
+    check('A2C-103: Java too, where a number is looked up as text', '[2]' in said, said)
+
+
+def a2c_104_project_name():
+    def built(out, sc, **extra):
+        (out / 's.json').write_text(json.dumps({'scaffold': {'project_name': 'FromFile', 'platform': 'gcp', **sc}}))
+        r = generate({**{k: v for k, v in agent(out).items() if k != 'platform'},
+                      'scaffold': {'source': 'json', 'config_path': str(out / 's.json')}, **extra})
+        return r, Path(r.get('project_root') or '/none').name
+    out = folder()
+    r, name = built(out, {})
+    check('A2C-104: the project name of the scaffold file is used, for the key too', name == 'FromFile'
+          and r['generator_key'].endswith(':FromFile') and (out / 'FromFile/src/from_file/agents/dispute_agent.py').is_file(), r)
+    check('A2C-104: so is its platform', not (out / 'FromFile/src/from_file/lambda_entry.py').exists()
+          and 'GCP_PROJECT_ID' in (out / 'FromFile/.env.example').read_text())
+    out = folder()
+    r, name = built(out, {'package_name': 'mine'}, platform='aws')
+    check('A2C-104: an argument wins over the file', 'AWS_REGION' in (out / name / '.env.example').read_text(), r)
+    out = folder()
+    (out / 's.json').write_text('{}')
+    r = generate(agent(out, scaffold={'source': 'json', 'config_path': str(out / 's.json'), 'project_name': 'Mine'}))
+    check('A2C-104: a name in the request wins', Path(r['project_root']).name == 'Mine')
+    out = folder()
+    (out / 's.json').write_text('{}')
+    r = generate(agent(out, scaffold={'source': 'json', 'config_path': str(out / 's.json')}))
+    check('A2C-104: without any name the default stays', Path(r['project_root']).name == 'DisputeAgentService')
+    r = generate(agent(folder(), scaffold={'source': 'json', 'config_path': '/no/such.json'}))
+    check('A2C-104: a file that is not there is still reported', r['status'] == 'scaffold_failed' and 'such.json' in r['errors'][0], r)
+
+
+def a2c_109_ignored():
+    for name, change in (('agents', {'agents': ['RefundAssistant', 'Other']}),
+                         ('agents', {'agents': [{'name': 'RefundAssistant', 'reads': ['get_price']}]}),
+                         ('workflow', {'workflow': {'name': 'W', 'steps': [{'step': 's', 'agent': 'RefundAssistant'}]}}),
+                         ('governance', {'governance': {'stages': ['approval']}})):
+        out, store = folder(), InMemoryClaimStore()
+        text = refusal(assistant(out, **change), idempotency_store=store)
+        check(f'A2C-109: a2c_inherited refuses {change} and names the generator for it',
+              name in text and "'e2a_inherited'" in text and files(out) == {} and store._rec == {}, text)
+    check('A2C-109: a list with only its own name loses nothing', generate(assistant(folder(), agents=['RefundAssistant']))['success'])
+    base = {'generator_type': 'a2c_abstract', 'runtime': 'python', 'tenant_id': 't1'}
+    for name, change in (('a path to no file', {'abstract_class_path': '/no/e2a_base.py'}),
+                         ('a source path to no file', {'abstract_class_path': '/no/e2a_base.py', 'abstract_class_source': 'path'}),
+                         ('a source path without a path', {'abstract_class_source': 'path'})):
+        out = folder()
+        text = refusal({**base, 'output_path': str(out), **change})
+        check(f'A2C-109: a2c_abstract refuses {name}', 'abstract_class_path' in text and files(out) == {}, text)
+
+
+for test in [v for k, v in list(globals().items()) if k.startswith(('a2c_0', 'a2c_1'))]:
     section(test)
 print(f'\n{len(failures)} failed, {passed} checks passed')
 sys.exit(1 if failures else 0)

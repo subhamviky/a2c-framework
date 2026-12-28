@@ -297,6 +297,17 @@ for runtime, request in (('python', python), ('java', java)):
         text, readme = files.get('LICENSE'), files['README.md'].split('## License')[1].strip()
         check(f'A2C-011 {runtime}, {licence}: LICENSE and README agree', readme == line and (
             text is None if start is None else text.startswith(start) and text.endswith(end)), (readme, text))
+for runtime, request in (('python', python), ('java', java)):
+    d = out()
+    result = bootstrap(request(license='BSD-3-Clause'), {'output_path': str(d)})
+    check(f'A2C-099 {runtime}: an unknown licence is refused with the supported ones, and never becomes another one',
+          not result['success'] and all(w in str(result['errors']) for w in ('BSD-3-Clause', 'Apache-2.0', 'MIT', 'PROPRIETARY'))
+          and not list(d.rglob('LICENSE')), result)
+d = out()
+result = GeneratorFactory.create({'generator_type': 'e2a_inherited'}).generate({
+    'generator_type': 'e2a_inherited', 'runtime': 'python', 'agent_name': 'Refund', 'output_path': str(d), 'tenant_id': 't1',
+    'scaffold': {'project_name': 'svc', 'package_name': 'svc', 'license': 'GPL'}}, {})
+check('A2C-099 G2C refuses it before anything is written', not result['success'] and 'GPL' in str(result['errors']) and tree(d) == {}, result)
 d = out()
 bootstrap(python(), {'output_path': str(d)})
 check('A2C-011 without a licence it is still Apache-2.0', 'Apache License 2.0' in (d / 'svc/README.md').read_text())

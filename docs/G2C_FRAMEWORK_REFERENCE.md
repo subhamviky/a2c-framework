@@ -384,7 +384,7 @@ Generates the A2C base abstract class file — `SDLCAssistantAgent`, `DevRequest
 
 ### 6.2 Key Difference — Requires E2A Context
 
-`A2CAbstractClassGenerator` always includes the full `e2a_base.py` content in the system prompt so the LLM generates A2C classes that correctly extend `BaseAgent`. The `abstract_class_source` field determines how `e2a_base.py` is obtained. If not provided, `E2AAbstractClassGenerator` is called first and the result is injected automatically.
+`A2CAbstractClassGenerator` always includes the full `e2a_base.py` content in the system prompt so the LLM generates A2C classes that correctly extend `BaseAgent`. The `abstract_class_source` field determines how `e2a_base.py` is obtained. If a path is given and there is no file, the request is refused. If not provided, `E2AAbstractClassGenerator` is called first and the result is injected automatically.
 
 ```python
     def _build_system_prompt(self, request, config=None, **kwargs) -> str:
@@ -546,7 +546,7 @@ class FinancialSettlementSDLCAgent(SDLCAssistantAgent):
 |:---|:---|:---|
 | `'e2a_abstract'` | All 9 abstract classes present; single public entry point per class; PROTECTED methods single-underscore; PRIVATE methods double-underscore; NFR enforcement in base class code, not comments; Foundation classes are interfaces with no shared implementation | Deduct 0.15 per missing class; 0.10 per access modifier violation |
 | `'a2c_abstract'` | `SDLCAssistantAgent` present; `DevRequest` TypedDict fields correct; `_apply_policy()` injects mandatory NFRs; `CodeCriticAgent` integration present; `SDLCWorkflow` chains all 5 agents | Same deduction model |
-| `'e2a_inherited'` | **v1.2 (contract 1.2):** the generated `src/` must pass `e2a.conformance --strict` (rules R1–R3, D1); the rules below apply to contract 1.1. Inherits from correct base; all required protected methods overridden; `run()` NOT overridden; no direct `__private` calls; NFR patterns in code | Deduct 0.25 if `run()` overridden; 0.15 per missing required override |
+| `'e2a_inherited'` | **v1.2 (contract 1.2):** the generated `src/` must pass `e2a.conformance --strict` (rules R1–R3, D1); the rules below apply to contract 1.1. Inherits from correct base; all required protected methods overridden; `run()` NOT overridden; no direct `__private` calls; NFR patterns in code | Deduct 0.25 if `run()` overridden; 0.15 per missing required override. A missing base class fails the gate by itself (A2C-102) |
 | `'a2c_inherited'` | Extends `SDLCAssistantAgent`; `_apply_policy()` injects team-specific NFRs without removing A2C mandatory ones; `DevRequest` fields appropriate to domain | Same as e2a_inherited |
 
 ### 9.3 Critic Response Format and Score Routing
@@ -974,6 +974,8 @@ Everything above describes one `generate()` call. In a shared environment severa
 
 The `generator_key` is `name:type:runtime:platform`, and `name:type:runtime:platform:project` for a request with a scaffold, so two projects of one tenant can have an agent with the same name. An order that an earlier version settled under the key without the project is still replayed; a claim of another request under that key blocks nothing. In a multi-tenant deployment the claim is scoped by tenant, so two tenants generating the same agent name never collide. A run settles its claim as succeeded on success, as retryable on a transient failure (including a rejected or timed-out model call, an answer that was cut off at `max_output_tokens`, or a cancelled run) or a wrong setting such as a token budget that is too low (v1.18.0), as final when the critic threshold is not met after two retries, and as unknown (parked for reconciliation, never blindly re-run) when a failure occurs after the first file write began. The result carries a typed `status`: `generated`, `replay`, `in_progress`, `conflict`, `recovery_required`, `failed_final`, `inference_rejected`, `model_refused`, `deadline_exceeded` or `critic_threshold_not_met`. When the model declines a request on policy grounds, the status is `model_refused` with the reason: nothing was written, `retryable` is `False`, and the claim is free for the request in other words.
 
+How an order arrives is not part of it (A2C-100): the same order is the same given inline, with `source: inline`, from a request file, or with its scaffold in a file. A scaffold file is read before the claim, so its content counts, and the project name in it is in the key. A claim that an earlier version stored for the same order still answers. A scaffold given as a prompt counts as its text, because reading it needs the model.
+
 ### 17.1.1 Files a developer changed (v1.14.0)
 
 A claim protects against a second run only while its store lasts. The inherited generators therefore record the SHA-256 of every file they write in `<project>/.a2c/generated.json`, and compare before they write. P0 records its own files there too, because both write some of them (for example `agents/__init__.py` with the deprecated `langgraph_agent` type):
@@ -1018,7 +1020,7 @@ Since A2C v1.2.0, `E2AInheritedClassGenerator` generates code for the E2A v1.2 c
 
 | Field | Meaning | Default |
 |:---|:---|:---|
-| `harness.e2a_contract` | `"1.2"` | `"1.2"` for Python and Java `e2a_inherited` (v1.3.0: `"1.1"` is refused). `a2c_inherited` generates SDLC subclasses on the v1.2 hooks and ignores it |
+| `harness.e2a_contract` | `"1.2"` | `"1.2"` for Python and Java `e2a_inherited` (v1.3.0: `"1.1"` is refused). `a2c_inherited` generates SDLC subclasses on the v1.2 hooks and ignores it; it refuses `agents`, `workflow` and `governance` (A2C-109) |
 | `harness.agents` | list of `{name, kind: "model" \| "deterministic", reads, writes, output_schema}` | one agent from `harness.agent_name` |
 | `harness.workflow` | `{name, steps: [{step, agent} \| {step, route_by, agents, material}]}` | no workflow |
 | `harness.governance` | `{stages: [...]}` (E2A governance stages) | E2A defaults |
@@ -1026,8 +1028,9 @@ Since A2C v1.2.0, `E2AInheritedClassGenerator` generates code for the E2A v1.2 c
 The declaration is checked when the request is validated, before a claim is taken or a file is written:
 
 - **Names.** Agents and workflows are class names in PascalCase. Tools and steps start with a letter, followed by letters, digits, `_`, `.` or `-`. A tool `get-price` becomes the class `GetPrice`; two tools that would become the same class are refused.
-- **Routes.** `route_by` must be a field in the `output_schema` of an earlier agent, and each route a value of its list. It is not checked in a first step (the request carries the field) or after a deterministic agent (your code sets it).
-- **A project.** Several agents, a workflow or governance stages need a `scaffold`. One agent without a scaffold still gives one file.
+- **Routes.** `route_by` must be a field in the `output_schema` of an earlier agent, and each route a value of its list. Each value that can arrive needs a route, because the declaration has no default route (A2C-103). It is not checked in a first step (the request carries the field) or after a deterministic agent (your code sets it).
+- **The scaffold.** For its project name, platform and other fields, an explicit value in the request wins, then the scaffold's file, then the default (A2C-104).
+- **A project.** Several agents, a workflow or governance stages need a `scaffold`. One agent without a scaffold still gives one file, and with an `output_schema` a second one beside it, `<agent>_output.py`, the model of its answer.
 
 G2C adds the E2A library to the scaffold's dependencies when it is missing, at the version that `aidlc-build` uses.
 

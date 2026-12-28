@@ -203,6 +203,8 @@ import logging
 
 {import_line}
 
+logger = logging.getLogger(__name__)
+
 
 class {agent}({base}):
     """Inherits the public entry point and every NFR from {base}.
@@ -225,7 +227,7 @@ class {agent}({base}):
         return {{'text': '', 'degraded': True}}
 
     def _handle_error{esig}:
-        logging.error(f'[{{self.agent_name}}] {{error}}')
+        logger.error(f'[{{self.agent_name}}] {{error}}')
         state.setdefault('errors', []).append(str(error))
         return state
 '''

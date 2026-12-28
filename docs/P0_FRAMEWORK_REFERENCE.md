@@ -91,7 +91,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `spring_boot_version` | str | Java only | Default: `'3.3.0'` |
 | `java_source_version` | str | Java only | Default: `'21'` |
 | `output_path` | str | No | Base output dir (default: `'./'`) |
-| `license` | str | No | `'Apache-2.0'` \| `'MIT'` \| `'PROPRIETARY'` (default: Apache-2.0) |
+| `license` | str | No | `'Apache-2.0'` \| `'MIT'` \| `'PROPRIETARY'` (default: Apache-2.0). Another one is refused |
 | `include_docker` | bool | No | Generate Dockerfile + .dockerignore (default: true) |
 | `include_makefile` | bool | No | Generate Makefile (default: true) |
 
