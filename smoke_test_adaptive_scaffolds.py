@@ -36,6 +36,8 @@ def test_adaptive_scaffolds():
             (root / "src/sample/main.py").write_text("# consumer-owned\n", encoding="utf-8")
             if adaptive:
                 assert "LogicalRead" in module.read_text()
+                # A2C-097: ruff wants two blank lines between the imports and a function
+                assert "import conversations, route\n\n\ndef " in (root / "tests/test_adaptive_scaffold.py").read_text()
                 module.write_text("# application logical bindings\n", encoding="utf-8")
             replay = PythonPoetryBootstrapper().bootstrap(request)
             assert replay["success"] and replay["replayed"]

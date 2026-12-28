@@ -66,9 +66,9 @@ FULL['a2c_sdlc'].update(settings=[{'name': 'TABLE_NAME', 'default': 'payments'},
                         contracts=['../contracts/payment-event.v1.schema.json'], evaluation={'set': 'evals/a.json', 'redteam': 'evals/r.json'})
 
 
-def variant(name, version='3.12', contract=None, settings=None, **harness):
+def variant(name, version='3.12', contract=None, settings=None, adaptive=False, **harness):
     request = copy.deepcopy(FULL)
-    request['context'].update(project_name=name, package_name=name.replace('-', '_'), runtime_version=version)
+    request['context'].update(project_name=name, package_name=name.replace('-', '_'), runtime_version=version, adaptive=adaptive)
     request['harness'].update(harness)
     if contract:
         folder = Path(tempfile.mkdtemp())
@@ -91,7 +91,8 @@ one = {'agents': [{'name': 'ZuluAgent', 'reads': ['get_order'], 'writes': ['post
 lots = {'agents': [{'name': f'Step{n}Agent', 'kind': 'deterministic'} for n in (10, 9, 2, 1)] + ['AlphaAgent'], 'workflow': {
     'name': 'LongWorkflow', 'steps': [{'step': 'a', 'agent': 'Step10Agent'}]}}
 ruff = None
-for request in (variant('full-demo'), variant('eleven-demo', '3.11', ODD, [], **one), variant('many-demo', **lots)):
+for request in (variant('full-demo'), variant('eleven-demo', '3.11', ODD, [], **one), variant('many-demo', **lots),
+                variant('adaptive-demo', adaptive=True)):
     out = Path(tempfile.mkdtemp())
     report = build(request, out)
     root, name = Path(report['project_root']), request['context']['project_name']

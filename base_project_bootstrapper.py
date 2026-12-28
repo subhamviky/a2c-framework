@@ -1445,7 +1445,7 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
                 ],
             }, indent=2) + '\n'
             files['tests/test_adaptive_scaffold.py'] = (
-                f'from {pkg}.adaptive_runtime import conversations, route\n\n'
+                f'from {pkg}.adaptive_runtime import conversations, route\n\n\n'
                 'def test_rule_before_adaptive():\n'
                 '    assert route("status", lambda _: "known_status") == "known_status"\n'
                 '    assert route("investigate", lambda _: None) == "adaptive_read"\n'
