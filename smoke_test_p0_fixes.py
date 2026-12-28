@@ -233,11 +233,18 @@ for field, value in (('runtime_version', LINE), ('include_paths', [LINE])):
           code == 1 and field in said.getvalue() and tree(d) == before, said.getvalue())
     stored.write_text(original, encoding='utf-8')
 
-for version in ('3.12', '3.12-slim', '3.13', '3.12.4', '3.13-rc'):
+for version, image, number in (('3.12', '3.12-slim', '3.12'), ('3.13', '3.13-slim', '3.13'), ('3.12.4', '3.12.4-slim', '3.12.4'),
+                               ('3.13-rc', '3.13-rc-slim', '3.13-rc'), ('3.12-slim', '3.12-slim', '3.12'),
+                               ('3.12-slim-bookworm', '3.12-slim-bookworm', '3.12'), ('3.13-rc-slim', '3.13-rc-slim', '3.13-rc'),
+                               ('3.12-bookworm', '3.12-bookworm', '3.12')):
     d = out()
     answer = bootstrap(python(runtime_version=version), {'output_path': str(d)})
-    check(f'A2C-090 Python {version} still works', answer['success']
-          and f'FROM python:{version}-slim AS builder' in tree(d)['svc/Dockerfile'], answer['errors'])
+    files = tree(d)
+    check(f'A2C-090 A2C-094 Python {version}: the image is python:{image}', answer['success'] and re.findall(
+        r'(?m)^FROM (python:\S+) AS', files['svc/Dockerfile']) == [f'python:{image}'] * 2, answer['errors'])
+    check(f'A2C-094 Python {version}: outside the Dockerfile stands the number alone',
+          f'python = ">={number}"' in files['svc/pyproject.toml'] and f'python-version: "{number}"' in files['svc/.github/workflows/ci.yml']
+          and f'python:1-{number}"' in files['svc/.devcontainer/devcontainer.json'] and f'Python-{number}-blue' in files['svc/README.md'])
 for version in ('21', '17', 21, '21.0.4', '21-ea'):
     d = out()
     answer = bootstrap(java(java_source_version=version, runtime_version='21', spring_boot_version='3.4.0-SNAPSHOT',

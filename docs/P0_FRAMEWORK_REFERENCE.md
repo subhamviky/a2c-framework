@@ -78,7 +78,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `config_path` | str | If source='json' | Path to scaffold-config.json |
 | `prompt` | str | If source='prompt' | Free-text description for LLM parsing. The model cannot set the tenant, the output folder, a field that P0 writes, or `e2a_java`, `release_gate` and `evaluation_harness`, which `aidlc-build` sets (v1.18.0) |
 | `runtime` | str | Yes | `'python'` \| `'java'` \| `'node'` \| `'go'` |
-| `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'`. A version starts with a digit and has only letters, digits, `.`, `_` and `-`; anything else is refused, here and in `java_source_version`, `spring_boot_version` and `e2a_java` (v1.19.0) |
+| `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'`. A version starts with a digit and has only letters, digits, `.`, `_` and `-`; anything else is refused, here and in `java_source_version`, `spring_boot_version` and `e2a_java` (v1.19.0). For Python it may name a variant of the base image, such as `'3.12-slim-bookworm'`: the Dockerfile uses it as it is, and every other file gets `3.12`. Without a variant the image is `-slim`. The generated Dockerfile needs a Debian image, not Alpine (v1.21.0) |
 | `platform` | str | Yes | `'aws'` \| `'gcp'` \| `'azure'` \| `'standalone'` |
 | `project_name` | str | Yes | PascalCase: `'SettlementEngine'`. It names the project folder: letters, digits, `-` and `_`, starting with a letter; anything else is refused (v1.12.3) |
 | `package_name` | str | Python only | snake_case: `'settlement_engine'`; anything else is refused (v1.12.3) |
