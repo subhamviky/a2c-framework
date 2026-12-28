@@ -28,7 +28,12 @@ Writing `.a2c/` records and declarations needs a maintainer's allowance, a label
 - The trial found that `aidlc-change` pull requests also write `.a2c/` records and so need the label. Only the messages changed.
 - **Limits:**
   - The gate cannot tell a genuine record from a hand-written one; the label is the maintainer's word.
-  - It checks the project folder only.
+  - It checks the project folder only. Since v1.20.0 it also checks pipeline files and the files of coding agents in the whole repository.
   - It runs tests only when asked.
   - Its conformance uses A2C's E2A pin.
   - Design document observations O-16 to O-18.
+
+## Update, v1.20.0
+
+- A label alone was no proof: whoever may edit a pull request can set one, and it stayed for later commits. On GitHub it now counts only when a maintainer who did not open the pull request set it after the last push. A repository with one maintainer can name that person in a repository variable.
+- A pull request can still bring a workflow that does not call the gate. A script in the repository cannot prevent this. `CODEOWNERS` and a ruleset can.
