@@ -149,12 +149,7 @@ def terraform_test(cloud: str, settings: List[Dict[str, Any]]) -> Dict[str, str]
                          f'"{s["name"]}")')
         asserts += (f'\n  assert {{\n    condition     = {condition}\n'
                     f'    error_message = "The setting {s["name"]} must reach the runtime."\n  }}\n')
-    block = f'variables {{{values}}}\n\n' if values else ''
-    if cloud == 'aws':                  # the AWS test has no variables block of its own
-        return {'settings_test_variables': '', 'settings_test_variables_block': block,
-                'settings_test_asserts': asserts}
-    return {'settings_test_variables': values, 'settings_test_variables_block': '',
-            'settings_test_asserts': asserts}
+    return {'settings_test_variables': values, 'settings_test_asserts': asserts}
 
 
 # ------------------------------------------------------------ the application

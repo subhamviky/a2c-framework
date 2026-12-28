@@ -592,6 +592,45 @@ A request declares what projects used to patch by hand after scaffolding. `aidlc
 
 **Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. A patch stays pending until the content of its file changes: until then every upgrade lists the file under `yours` and `still_pending` and writes the patch again. Afterwards it counts as handled, and `notes` says so once; the manifest keeps the open ones under `pending`. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version. **One place names the output folder (v1.15.0):** `--output`. A request whose own `output_path` is another folder is refused, and an upgrade ignores a saved one. **A build that did not finish** has no manifest, but G2C and A2C record each file they write in `<project>/.a2c/generated.json`, so the next build still finds the ones you changed. Line endings alone (CRLF on Windows) are no change.
 
+**The API on AWS needs a login (v1.20.0).** API Gateway checks a token on every route before the function starts, also on `/health`. A plan needs `jwt_issuer` (the https address of your token issuer, for example a Cognito user pool) and `jwt_audience` (a list with at least one entry), and is refused without them. In the deployment workflow they are the repository variables `JWT_ISSUER` and `JWT_AUDIENCE` (`["client-id"]`). The gateway checks who calls; what the caller may do is for the service to check, from the claims in the request. For a test against a local AWS stand-in such as moto, set `environment = "local"` and `local_tests_without_login = true`; with any other environment the plan is refused. `jwt_issuer` and `jwt_audience` need a value there too, any valid one.
+
+**Remote state (v1.20.0).** Terraform remembers in its state what it has created. The deployment workflow runs on a new machine each time, so `infra/main.tf` keeps the state in a storage of yours: S3 (with a lock file, Terraform 1.11 or later), Google Cloud Storage or Azure Blob Storage, which lock by themselves. A2C does not create that storage, and the deploy job stops and names what is missing. **None of this was tried in a real cloud account:** the tests check the files and the workflow's scripts, and Terraform plans against mock providers.
+
+| Cloud | Repository variables | Object in the storage |
+|:---|:---|:---|
+| AWS | `TF_STATE_BUCKET`, `TF_STATE_REGION` | `<project>/dev/terraform.tfstate` |
+| Google Cloud | `TF_STATE_BUCKET`, `GCP_PROJECT_ID` | `<project>/dev/default.tfstate` |
+| Azure | `TF_STATE_STORAGE_ACCOUNT`, `TF_STATE_CONTAINER`, `AZURE_SUBSCRIPTION_ID` | `<project>/dev/terraform.tfstate` |
+
+Create the storage once, by hand. **A state can contain secrets as plain text**, so keep it private, encrypted (all three clouds do that by default) and versioned, and let only the deployment identity and the few people who repair deployments read it:
+
+```bash
+# AWS. The deployment role needs s3:ListBucket on the bucket, s3:GetObject and s3:PutObject on the state object,
+# and s3:GetObject, s3:PutObject and s3:DeleteObject on the same name with .tflock at the end.
+aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" --create-bucket-configuration LocationConstraint="$REGION"   # us-east-1: without the last option
+aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+
+# Google Cloud. The deployment account needs roles/storage.objectUser on this bucket.
+gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update "gs://$BUCKET" --versioning
+
+# Azure. The deployment identity needs "Storage Blob Data Contributor" on this container.
+az storage account create --name "$ACCOUNT" --resource-group "$GROUP" --location "$REGION" --sku Standard_LRS --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2
+az storage account blob-service-properties update --account-name "$ACCOUNT" --resource-group "$GROUP" --enable-versioning true
+az storage container create --name tfstate --account-name "$ACCOUNT" --auth-mode login
+```
+
+If you have already applied `infra/` from your own machine, move that state before the first run of the workflow, or the workflow creates everything again. Run this in `infra/`, where `terraform.tfstate` is, with the values that the step "Deploy" of the workflow uses; keep the local file until `terraform plan` shows no change, then delete it:
+
+```bash
+terraform init -migrate-state -backend-config="bucket=$BUCKET" -backend-config="key=<project>/dev/terraform.tfstate" -backend-config="region=$REGION"   # AWS
+terraform init -migrate-state -backend-config="bucket=$BUCKET" -backend-config="prefix=<project>/dev"                                               # Google Cloud
+terraform init -migrate-state -backend-config="storage_account_name=$ACCOUNT" -backend-config="container_name=tfstate" -backend-config="key=<project>/dev/terraform.tfstate"   # Azure
+```
+
+`terraform init -backend=false`, `validate` and `test` need no storage. To apply against moto or for a short trial with a local state, put `terraform { backend "local" {} }`, on three lines, in a file `infra/backend_override.tf` and do not commit it. The step after a failed deployment is a placeholder: it says that nothing was rolled back, and fails.
+
 The design is in the A2C Framework Design Document, Sections 5.6, 5.7 and 8.8.
 
 ## 10. Evaluation Sets and the Release Gate (v1.2.1)
