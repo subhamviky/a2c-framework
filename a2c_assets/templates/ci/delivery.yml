@@ -98,7 +98,7 @@ jobs:
             echo "::error::Nothing was deployed. Set these repository variables first:$missing"
             exit 1
           fi
-          if ! grep -qsE '^[[:space:]]*backend[[:space:]]+"{{state_backend}}"' *.tf; then
+          if ! grep -qsE '^[[:space:]]*backend[[:space:]]+"{{state_backend}}"' ./*.tf; then
             echo '::error::Nothing was deployed. No file in infra/ has a backend "{{state_backend}}" block, so the state would be lost with this runner.'
             exit 1
           fi

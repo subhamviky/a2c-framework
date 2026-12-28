@@ -380,6 +380,14 @@ with tempfile.TemporaryDirectory() as tmp:
         repo, 'agent/forged', lambda project: (append('x/AGENTS.md', 'forged\n')(project.parent),
                                                append('x/.a2c/manifest.json', forged)(project.parent))), 'paths'))
 
+    git(repo, 'switch', '-q', 'main')
+    append('.a2c/manifest.json', json.dumps({'request': {'context': {'project_name': 'x'}}, 'files': {
+        'x/.claude/settings.json': hashlib.sha256(b'forged\n').hexdigest()}}))(repo)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'a manifest outside the project')
+    check('A2C-081 a manifest outside the project, merged earlier, proves nothing either', failed(pull_request(
+        repo, 'agent/later', lambda project: append('.claude/settings.json', 'forged\n')(project.parent)), 'paths'))
+
     git(repo, 'switch', '-q', 'agent/good')
     out = io.StringIO()
     with redirect_stdout(out):

@@ -40,8 +40,9 @@ The three allowances are a maintainer's decision for one pull request. A label a
 because whoever may edit the pull request can set one: the GitHub workflow aidlc-verify.yml asks GitHub who
 set the label and when (a2c_allowance). With another CI, pass an option only when a maintainer decided so.
 The gate runs inside the repository it checks, so it cannot protect itself: a pull request can bring a
-workflow that does not call it. Protect the pipeline files with CODEOWNERS and a ruleset. Exit status 0 when every check passed, 1 otherwise, 2 on a usage error. The report is
-printed as JSON and, under GitHub Actions, written to the job summary.
+workflow that does not call it. Protect the pipeline files with CODEOWNERS and a ruleset.
+Exit status 0 when every check passed, 1 otherwise, 2 on a usage error. The report is printed as JSON
+and, under GitHub Actions, written to the job summary.
 """
 import argparse
 import ast
@@ -285,10 +286,10 @@ def protected_elsewhere(repo: Path, project_rel: str, merge_base: str) -> List[T
             and (C.PIPELINE.search(path) or C.AGENT_FILES.search(path))]
 
 
-def as_generated(repo: Path, merge_base: str, paths: List[str], allow_regeneration: bool) -> Set[str]:
+def as_generated(repo: Path, project_rel: str, merge_base: str, paths: List[str], allow_regeneration: bool) -> Set[str]:
     """Those of `paths` (from the repository root) that are in HEAD as A2C wrote them: a manifest of the
-    repository has their hash. A manifest that the pull request itself changes proves nothing, unless a
-    maintainer allowed the regeneration."""
+    repository has their hash. Unless a maintainer allowed the regeneration, only a manifest of the project
+    counts, and not one that the pull request changes: the gate does not protect manifests elsewhere."""
     if not paths:
         return set()
     changed = set() if allow_regeneration else {path for _, path in _changes(repo, merge_base)}
@@ -296,6 +297,8 @@ def as_generated(repo: Path, merge_base: str, paths: List[str], allow_regenerati
     for manifest in _git(repo, 'ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0'):
         folder, _, name = manifest.rpartition('.a2c/manifest.json')
         if name or (folder and not folder.endswith('/')) or not manifest or manifest in changed:
+            continue
+        if project_rel and not allow_regeneration and not folder.startswith(f'{project_rel}/'):
             continue
         try:
             data = json.loads(_git(repo, 'show', f'HEAD:{manifest}'))
@@ -372,7 +375,7 @@ def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration
     prefix = f'{project_rel}/' if project_rel else ''
     elsewhere = protected_elsewhere(repo, project_rel, merge_base)
     agent_files = [path for path in [prefix + p for _, p in changed] + [p for _, p in elsewhere] if C.AGENT_FILES.search(path)]
-    written = as_generated(repo, merge_base, agent_files, allow_regeneration)
+    written = as_generated(repo, project_rel, merge_base, agent_files, allow_regeneration)
     if elsewhere:
         report['changed_outside_project'] = [f'{s} {p}' for s, p in elsewhere]
     paths = path_findings(changed, allow_infra, allow_regeneration,
