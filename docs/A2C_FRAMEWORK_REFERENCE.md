@@ -594,6 +594,14 @@ A request declares what projects used to patch by hand after scaffolding. `aidlc
 
 **The API on AWS needs a login (v1.20.0).** API Gateway checks a token on every route before the function starts, also on `/health`. A plan needs `jwt_issuer` (the https address of your token issuer, for example a Cognito user pool) and `jwt_audience` (a list with at least one entry), and is refused without them. In the deployment workflow they are the repository variables `JWT_ISSUER` and `JWT_AUDIENCE` (`["client-id"]`). The gateway checks who calls; what the caller may do is for the service to check, from the claims in the request. For a test against a local AWS stand-in such as moto, set `environment = "local"` and `local_tests_without_login = true`; with any other environment the plan is refused. `jwt_issuer` and `jwt_audience` need a value there too, any valid one.
 
+**The service on Azure is not public (v1.21.0).** The address of the Container App works only inside its Container Apps environment, so nobody on the internet reaches it. Before, everybody did, without a login. Put something that checks callers in front of it, inside the environment. Or, when the service itself checks every caller, open it with a file `infra/public.auto.tfvars`:
+
+```hcl
+public_without_login = true
+```
+
+The gate treats that file as infrastructure, so a maintainer has to allow it. On Google Cloud, Cloud Run asks every caller for an IAM login, and the template lets nobody in without one: give your callers the role `roles/run.invoker`. The tests check both on the files, and Terraform plans the Azure one against a mock provider; neither was tried in a real cloud account.
+
 **Remote state (v1.20.0).** Terraform remembers in its state what it has created. The deployment workflow runs on a new machine each time, so `infra/main.tf` keeps the state in a storage of yours: S3 (with a lock file, Terraform 1.11 or later), Google Cloud Storage or Azure Blob Storage, which lock by themselves. A2C does not create that storage, and the deploy job stops and names what is missing. **None of this was tried in a real cloud account:** the tests check the files and the workflow's scripts, and Terraform plans against mock providers.
 
 | Cloud | Repository variables | Object in the storage |

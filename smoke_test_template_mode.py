@@ -301,6 +301,17 @@ for cloud, backend, settings in (
     flow, infra = (root / '.github/workflows/a2c-ci.yml').read_text(), root / 'infra'
     check(f'A2C-080 {cloud}: a remote backend without values in the file', report['success'] and re.search(
         rf'(?m)^  backend "{backend}" {{', (infra / 'main.tf').read_text()) and '{{' not in flow.replace('${{', ''))
+    main = re.sub(r' +', ' ', (infra / 'main.tf').read_text())
+    if cloud == 'azure':
+        opened = variables(main).get('public_without_login', '')
+        check('A2C-091 azure: the service has no public address unless public_without_login is set', re.findall(
+            r'external_enabled = (.+)', main) == ['var.public_without_login'] and 'type = bool' in opened and 'default = false' in opened)
+        tests = (infra / 'tests/azure.tftest.hcl').read_text()
+        check('A2C-091 azure: terraform test covers both', all(
+            f'condition     = {no}azurerm_container_app.app.ingress[0].external_enabled' in tests for no in ('', '!')) and '{{' not in tests)
+    if cloud == 'gcp':
+        check('A2C-091 gcp: Cloud Run asks for a login, because nobody is made an anonymous caller', not re.search(
+            r'allUsers|allAuthenticatedUsers|invoker_iam_disabled|no-invoker-iam-check', main))
     everything = dict.fromkeys(settings, 'x')
     check(f'A2C-080 {cloud}: the deploy job goes on when everything is set', run_step(step(flow, CHECK), infra, **everything)[0] == 0)
     for name in settings:
