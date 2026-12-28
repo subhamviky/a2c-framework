@@ -39,7 +39,7 @@ STAGES = {        # name -> (expression, TODO comment)
     'capacity': ('CapacityStage(InflightLimiter(20))', ''),
     'token_budget': ('TokenBudgetStage()', ''),
     'firewall': ('FirewallStage(injection_patterns=[r"ignore (all )?(previous|prior) instructions"])',
-                 'TODO: your patterns'),
+                 'TODO: your patterns; trusted_fields for texts that may contain them'),
     'approval': ('ApprovalStage(required=lambda state, ctx: False)', 'TODO: when a human must approve'),
     'sandbox': ('SandboxStage()', ''),
     'redaction': ('RedactionStage()', 'TODO: your redaction rules (compile_redactions)'),

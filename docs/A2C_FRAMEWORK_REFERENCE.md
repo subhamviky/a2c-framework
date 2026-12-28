@@ -699,7 +699,7 @@ Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a re
 
 | Check | Fails when |
 |---|---|
-| paths | `.a2c/` or `.env.example` changed without `--allow-regeneration`; a declaration (`pyproject.toml`, `pom.xml`, `setup.py`, lock, requirements and constraints files, and the manifests of Node, Go and Gradle) changed without it; Terraform, CI (GitHub, GitLab, Jenkins, Azure Pipelines, CodeBuild, Cloud Build and others), Dockerfile, Containerfile or compose changed without `--allow-infra`; a rule or settings file of a coding agent (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.mcp.json`, `.codex/`, `.cursor/`, `.vscode/`, `.devcontainer/`, Copilot's files under `.github/` and others) changed without it, unless the file is exactly as A2C wrote it (its hash in the manifest); any other `.env*` file changed. CI files and agent files are checked in the whole repository, the others in the project folder (v1.20.0). The names are in `a2c_change.INFRA`, `PIPELINE`, `AGENT_FILES` and `DEPENDENCIES`, the same for `aidlc-change`. A list of names is never complete |
+| paths | `.a2c/` or `.env.example` changed without `--allow-regeneration`; a declaration (`pyproject.toml`, `pom.xml`, `setup.py`, lock, requirements and constraints files, and the manifests of Node, Go and Gradle) changed without it; Terraform, CI (GitHub, GitLab, Jenkins, Azure Pipelines, CodeBuild, Cloud Build and others), Dockerfile, Containerfile or compose changed without `--allow-infra`; a rule or settings file of a coding agent (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.mcp.json`, `.codex/`, `.cursor/`, `.vscode/`, `.devcontainer/`, Copilot's files under `.github/` and others) changed without it, unless the file is exactly as A2C wrote it (its hash in the manifest of the project, or in any manifest with the regeneration allowance); any other `.env*` file changed. CI files and agent files are checked in the whole repository, the others in the project folder (v1.20.0). The names are in `a2c_change.INFRA`, `PIPELINE`, `AGENT_FILES` and `DEPENDENCIES`, the same for `aidlc-change`. A list of names is never complete |
 | fewer_tests | the changed test and evaluation files together have fewer tests, fewer tests that run (a skip or `xfail` counts as not run), fewer checks, or fewer files, cases or expectations in `evals/` than before, without `--allow-fewer-tests` (v1.19.0). Tests are pytest functions in `test_*.py` and `*_test.py`, and JUnit tests in `src/test`. A Python test that ran before and is skipped now is also reported when new tests were added. A renamed or moved test counts the same. The gate counts and does not judge: a test replaced by an empty one, or an expectation with another value, is for the review |
 | compile | a changed Python file does not compile; in a Maven project, a changed Java file does not compile or Maven is missing |
 | conformance | `e2a.conformance` reports a finding the base did not have (compared without line numbers, so moved code is not new) |
@@ -736,6 +736,8 @@ Two variables of the repository change who counts (Settings > Secrets and variab
 |---|---|
 | `AIDLC_MAINTAINERS` | Logins, separated by commas. Only these count, and they still need the role |
 | `AIDLC_SOLE_MAINTAINER` | One login. This person, with the role admin, may also allow a pull request they opened. Every other rule stays |
+
+Set `AIDLC_MAINTAINERS` when an agent has a user account of its own with the role write: to GitHub that is a person too. GitHub may not pass variables to a pull request from a fork; then everybody with the role counts, but still not the person who opened it.
 
 **If you are the only maintainer:** without a setting, you cannot allow a pull request you opened yourself. The better way is to let agents open pull requests under another account, or through `aidlc-change.yml`, whose pull requests the workflow opens; then you are not the author and your label counts. Otherwise set `AIDLC_SOLE_MAINTAINER` to your login. Then your label only says that you looked. An agent that works with your own token looks like you to GitHub, so do not give one a token that can set labels.
 
@@ -818,7 +820,7 @@ The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim na
 
 Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
 in a P0 configuration. This option targets Python 3.12 and Poetry.
-The generated `adaptive` extra pins orchestration v0.5.3 and E2A v1.23.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
+The generated `adaptive` extra pins orchestration v0.5.4 and E2A v1.25.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
 Install with `poetry install -E adaptive`. The normal generated workflow uses
 E2A Steps and Route. The generator and adaptive scaffold use the same released core source for this version.
 

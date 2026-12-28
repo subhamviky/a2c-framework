@@ -330,8 +330,8 @@ class GeneratorCriticAgent:
                 missing.append(f'extends {want_base}'); d += self.MISSING_ELEMENT
         hooks = JAVA_INHERITED_HOOKS if request.get('runtime') == 'java' else INHERITED_HOOKS
         if request.get('e2a_contract') == '1.2' and request.get('runtime', 'python') == 'python':
-            # v1.2: _evaluate_output is needed only by an agent with a model step
-            hooks = ('_build_messages',) + (('_evaluate_output',) if 'return None' not in source else ())
+            # v1.2: only an agent with a model step needs these, and E2A v1.24.0 refuses to run one without them
+            hooks = ('_build_messages',) + (('_evaluate_output', '_fallback') if 'return None' not in source else ())
             try:
                 from e2a.conformance import check_sources
                 errors = [f for f in check_sources({f'{agent}.py': source}) if f.rule == 'R1']

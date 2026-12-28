@@ -132,7 +132,7 @@ def refused(fn, text):
 
 
 check('e2a-java has its own version number: the Java packages are released separately',
-      g2c_java12.E2A_JAVA_VERSION == '1.23.0')
+      g2c_java12.E2A_JAVA_VERSION == '1.24.0')
 check('a stage e2a-java does not have is refused, naming the ones it has', refused(
     lambda: g2c_java12.normalize({'agents': ['A'], 'governance': {'stages': ['redaction']}}), 'available for Java'))
 
@@ -156,6 +156,9 @@ with tempfile.TemporaryDirectory() as tmp:
                                        'governance/ServiceConfig.java', 'tools/SubmitPaymentTool.java')))
     check('no E2ABase.java: the project imports e2a-java (Case 2A for Java)',
           not list(root.rglob('E2ABase.java')) and 'com.subhamviky.e2a.agent.BaseAgent' in (main / 'agents/RouterAgent.java').read_text())
+    governance = (main / 'governance/ServiceGovernance.java').read_text()
+    check('the tool policy names every agent, also one without a tool: e2a-java 1.24.0 gives an unnamed agent none',
+          all(f'"{a}", Set.of(' in governance for a in ('RouterAgent', 'OrderAgent', 'StatusAgent')), governance)
     order = (main / 'agents/OrderAgent.java').read_text()
     check('a deterministic agent has no model step; writes go through io_modify',
           'return null;' in order and 'io.call("submit_payment"' in order and 'evaluateOutput' not in order)
