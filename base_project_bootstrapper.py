@@ -723,8 +723,12 @@ class BaseProjectBootstrapper(ABC):
         Generate LICENSE file content.
         Default: Apache-2.0.  Override to add other licences.
         Returns None for PROPRIETARY (no LICENSE file created).
+        An unknown licence is refused, never replaced by another one (A2C-099).
         """
-        license_type = request.get('license', 'Apache-2.0')
+        license_type = 'Apache-2.0' if request.get('license') is None else request['license']
+        if license_type not in ('Apache-2.0', 'MIT', 'PROPRIETARY'):
+            raise ValueError(f'license {license_type!r} is not supported: use Apache-2.0 (the default), MIT or '
+                             'PROPRIETARY (no LICENSE file), or override _generate_license')
         year = time.strftime('%Y')
         name = request.get('project_name', '')
         if license_type == 'MIT':
@@ -748,7 +752,6 @@ class BaseProjectBootstrapper(ABC):
             )
         elif license_type == 'PROPRIETARY':
             return None
-        # Default Apache-2.0
         return (
             f'Copyright {year} {name}\n\n'
             'Licensed under the Apache License, Version 2.0 (the "License");\n'

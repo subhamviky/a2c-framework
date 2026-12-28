@@ -32,7 +32,7 @@ import keyword
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from a2c_contracts import Contract, python as contract_python
+from a2c_contracts import Contract, import_modules, import_names, python as contract_python
 
 KINDS = ('model', 'deterministic')
 STAGES = {        # name -> (expression, TODO comment)
@@ -98,9 +98,23 @@ def _declared(agent: Dict[str, Any]) -> Dict[str, Any]:
     return (agent.get('output_schema') or {}).get('properties') or {}
 
 
-def _check_route(step: Dict[str, Any], earlier: List[Dict[str, Any]], as_key: Callable[[Any], Any]) -> None:
-    """A2C-033: can the route be taken? Not checked where only hand-written code or the request can set the field:
-    before any agent ran, or after a deterministic agent."""
+def _arriving(field: str, before: List[List[Dict[str, Any]]]) -> List[Any]:
+    """The schemas of the answers that the field can hold after these steps (each: the agents it chooses from).
+    Empty when it is not known, because a deterministic agent may have set or changed the field."""
+    out: List[Any] = []
+    for agents in before:
+        if any(a['kind'] != 'model' for a in agents):
+            out = []
+            continue
+        answers = [_declared(a)[field] for a in agents if field in _declared(a)]
+        out = answers if len(answers) == len(agents) else out + answers
+    return out
+
+
+def _check_route(step: Dict[str, Any], before: List[List[Dict[str, Any]]], as_key: Callable[[Any], Any]) -> None:
+    """A2C-033: can the route be taken? A2C-103: has every value a route? Not checked where only hand-written code or
+    the request can set the field: before any agent ran, or after a deterministic agent."""
+    earlier = [a for agents in before for a in agents]
     where, field, routes = f"workflow step {step['step']}", step['route_by'], list(step.get('agents') or {})
     if not isinstance(field, str) or not field or not routes:
         raise HarnessError(f'{where}: a route needs a field (route_by {field!r}) and agents, one per value')
@@ -118,6 +132,11 @@ def _check_route(step: Dict[str, Any], earlier: List[Dict[str, Any]], as_key: Ca
     wrong = [r for r in routes if r not in [as_key(v) for v in allowed]]
     if wrong:
         raise HarnessError(f'{where}: {field!r} is never {wrong}; the schema allows {allowed}')
+    arriving = [v for spec in _arriving(field, before) for v in (spec['enum'] if 'enum' in spec else [spec['const']])]
+    open_ = [v for i, v in enumerate(arriving) if as_key(v) not in routes and v not in arriving[:i]]
+    if open_:                                    # the workflow would fail there, after the model was paid for
+        raise HarnessError(f'{where}: no route for {field!r} = {open_}; name an agent for each value of the schema, or '
+                           'take the value out of the output_schema')
 
 
 def normalize(harness: Dict[str, Any], as_key: Callable[[Any], Any] = lambda value: value) -> Dict[str, Any]:
@@ -147,7 +166,7 @@ def normalize(harness: Dict[str, Any], as_key: Callable[[Any], Any] = lambda val
     if workflow:
         workflow = dict(workflow)
         class_name(workflow.setdefault('name', 'GeneratedWorkflow'), 'workflow name')
-        steps, step_names, earlier = [], set(), []
+        steps, step_names, before = [], set(), []
         for st in workflow.get('steps') or []:
             st = dict(st)
             if st.get('step') in step_names or not st.get('step'):
@@ -160,8 +179,8 @@ def normalize(harness: Dict[str, Any], as_key: Callable[[Any], Any] = lambda val
             if unknown:
                 raise HarnessError(f"workflow step {st['step']}: unknown agent(s) {unknown}")
             if 'route_by' in st:
-                _check_route(st, earlier, as_key)
-            earlier += [a for a in out if a['name'] in used]
+                _check_route(st, before, as_key)
+            before.append([a for a in out if a['name'] in used])
             steps.append(st)
         if not steps:
             raise HarnessError('workflow: at least one step')
@@ -264,6 +283,7 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
     head += (['import json'] if kind == 'model' else []) + ['import logging', '', 'from e2a import BaseAgent']
     if model:
         head += ['from pydantic import ValidationError', '', f'from .{snake(name)}_output import {model}']
+    head += ['', 'logger = logging.getLogger(__name__)']
     lines = head
     lines += ['', '', f'class {name}(BaseAgent):', f"    agent_name = '{name}'", '']
     if agent['reads']:
@@ -310,7 +330,7 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
         lines += [f"            io_modify.call('{t}', {{}}),  # TODO: the payload" for t in agent['writes']]
         lines += ['        ]', '']
     lines += ['    def _handle_error(self, error, state, ctx):',
-              f"        logging.error(f'[{name}] {{error}}')",
+              f"        logger.error(f'[{name}] {{error}}')",
               "        state.setdefault('errors', []).append(str(error))", '']
     return '\n'.join(lines)
 
@@ -318,7 +338,7 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
 # --------------------------------------------------------- workflow, governance, ...
 def workflow_source(spec: Dict[str, Any], agents: List[Dict[str, Any]]) -> str:
     wf = spec['workflow']
-    imports = '\n'.join(f"from ..agents.{snake(a['name'])} import {a['name']}" for a in agents)
+    imports = import_modules(f"from ..agents.{snake(a['name'])} import {a['name']}" for a in agents)
     used_route = any('route_by' in s for s in wf['steps'])
     steps = []
     for s in wf['steps']:
@@ -337,6 +357,8 @@ from e2a import BaseWorkflow, {"Route, " if used_route else ""}Step, Steps
 
 {imports}
 
+logger = logging.getLogger(__name__)
+
 
 class {wf['name']}(BaseWorkflow):
     def __init__(self, agents=None) -> None:
@@ -354,24 +376,26 @@ class {wf['name']}(BaseWorkflow):
         return True  # TODO: False for requests without a material effect
 
     def _handle_error(self, error, state, ctx):
-        logging.error(f"[{wf['name']}] {{error}}")
+        logger.error(f"[{wf['name']}] {{error}}")
         state["status"] = "FAILED"
         state.setdefault("errors", []).append(str(error))
 '''
 
 
 def governance_source(spec: Dict[str, Any]) -> str:
-    classes = sorted({c for s in spec['stages'] for c in STAGE_CLASSES[s]})
+    classes = {c for s in spec['stages'] for c in STAGE_CLASSES[s]}
     policy = {a['name']: a['reads'] + a['writes'] for a in spec['agents']}
     stages = '\n'.join(f'        {STAGES[s][0]},' + (f'  # {STAGES[s][1]}' if STAGES[s][1] else '')
                        for s in spec['stages'])
     return f'''"""Governance for the agents (generated by G2C for E2A v1.2): ordered stages run for every
 agent (screening before it reads, approval after), and each agent's tool allow-list."""
-from e2a import BaseGovernanceFramework{"".join(", " + c for c in classes)}
+from typing import ClassVar
+
+{import_names('e2a', classes | {'BaseGovernanceFramework'})}
 
 
 class ServiceGovernance(BaseGovernanceFramework):
-    tool_policy = {json.dumps(policy, indent=4).replace(chr(10), chr(10) + "    ")}
+    tool_policy: ClassVar[dict[str, list[str]]] = {json.dumps(policy, indent=4).replace(chr(10), chr(10) + "    ")}
 
     def __init__(self) -> None:
         self.stages = [
@@ -509,16 +533,18 @@ def test_a_failed_read_stops_the_agent():
     def config_of(a):
         if not (a['reads'] or a['writes']):
             return ''
-        return ('\n    config = {"tools": {' + ', '.join([f'"{t}": StandIn()' for t in a['reads']]
+        return ('\n    config: ClassVar[dict] = {"tools": {' + ', '.join([f'"{t}": StandIn()' for t in a['reads']]
                                                        + [f'"{t}": StandIn(True)' for t in a['writes']]) + '}}')
     contract_cases = '\n\n'.join(f'''class Test{a['name']}Contract(AgentContract):
-    valid_state = {{"tenant_id": "test-tenant", "query": "test"}}{config_of(a)}
+    valid_state: ClassVar[dict] = {{"tenant_id": "test-tenant", "query": "test"}}{config_of(a)}
 
     def make_agent(self):
         return {a['name']}()
 ''' for a in spec['agents'])
-    imports = '\n'.join(f"from {package}.agents.{snake(a['name'])} import {a['name']}" for a in spec['agents'])
+    imports = import_modules(f"from {package}.agents.{snake(a['name'])} import {a['name']}" for a in spec['agents'])
     out['tests/test_agents_contract.py'] = f'''"""Generated by G2C: the behaviour every E2A agent keeps (e2a.conformance.AgentContract)."""
+from typing import ClassVar
+
 from e2a.conformance import AgentContract
 
 {imports}

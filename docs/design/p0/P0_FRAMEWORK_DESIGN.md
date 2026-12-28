@@ -249,7 +249,7 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `release_gate` | bool | Set by `aidlc-build` for an E2A v1.2 Python service: the CI runs E2A's generic release gate (v1.2.1). |
 | `e2a_java` | str | The e2a-java version (v1.2.1, set by `aidlc-build` for a Java v1.2 request): the generated CI and Dockerfile install e2a-java from E2A's tag before the build. |
 | `output_path` | str | Parent directory of the project root (request › config › env › `./`). |
-| `license` | str | `Apache-2.0` (default), `MIT`, `PROPRIETARY` (no file). |
+| `license` | str | `Apache-2.0` (default), `MIT`, `PROPRIETARY` (no file). Another one is refused. |
 | `git_init`, `include_docker`, `include_makefile` | bool | Optional artifacts (default true). |
 | `scaffold_key`, `scaffold_plan`, `scaffolded_files`, `errors` | — | Written on the internal copy of the request. |
 
@@ -362,7 +362,7 @@ A combined file carries a required `scaffold` section (the `ScaffoldRequest`) an
 | `_resolve_config` | default | `(request, config, **kw) → ScaffoldRequest` | `resolve_scaffold_request()`: JSON or prompt, inline fields win. |
 | `_generate_dependency_config` | default | `(request, config, **kw) → str or None` | Secondary dependency file; default `None`. |
 | `_dependency_file_name` | default | `(request) → str` | Default `requirements.txt`. |
-| `_generate_license` | default | `(request, config, **kw) → str or None` | Apache-2.0 (default), MIT, or `None` for `PROPRIETARY`. |
+| `_generate_license` | default | `(request, config, **kw) → str or None` | Apache-2.0 (default), MIT, or `None` for `PROPRIETARY`; refuses an unknown licence. |
 | `_generate_makefile` | default | `(request, config, **kw) → str or None` | Targets `install, test, lint, build, run, docker-build, clean`. |
 | `_validate_output` | default | `(result, config, **kw) → bool` | Manifest and README paths are in `scaffolded_files`. `False` → claim settled final. |
 | `_handle_error` | default | `(error, request, result, config, **kw) → ScaffoldResult` | Log, append error, `success=False`. Override for alerting or cleanup. |
