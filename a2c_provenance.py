@@ -39,7 +39,7 @@ import subprocess
 from dataclasses import asdict, dataclass, field
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import IO, Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from e2a.release import SECRET_PATTERNS
 
@@ -121,6 +121,42 @@ class Git:
 
     def delete_branch(self, name: str) -> None:
         self.run('branch', '-q', '-D', name, check=False)
+
+    # A run that commits on a branch of a fixed name writes down where it started, in this checkout's own
+    # configuration. When the run is killed, the next one knows by it that the branch is not a person's (A2C-108)
+    def note_start(self, project: str, start_branch: str, base: str) -> None:
+        self.run('config', '--local', f'aidlc.{project}.unfinished', f'{base} {start_branch}')
+
+    def noted_start(self, project: str) -> Optional[Tuple[str, str]]:
+        """(branch, commit) an unfinished run started from, or None."""
+        base, _, branch = self.config(f'aidlc.{project}.unfinished').partition(' ')
+        return (branch, base) if branch else None
+
+    def forget_start(self, project: str) -> None:
+        self.run('config', '--local', '--unset-all', f'aidlc.{project}.unfinished', check=False)
+
+    def held_elsewhere(self, commit: str, branch: str) -> bool:
+        """Is `commit` still reachable without `branch`, which is not checked out?"""
+        refs = self.run('for-each-ref', '--contains', commit, '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags')
+        return bool(set(refs.split()) - {f'refs/heads/{branch}'}) or self.run('merge-base', commit, 'HEAD', check=False) == commit
+
+    def lock(self, name: str) -> Optional[IO]:
+        """A file in the git folder that this process holds until it closes it or ends, also when it is killed.
+        None when another process has it, or when the system cannot lock files."""
+        path = (self.path / self.run('rev-parse', '--git-common-dir') / name).resolve()
+        handle = open(path, 'a', encoding='utf-8')
+        try:
+            try:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except ImportError:                       # Windows
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            handle.close()
+            return None
+        return handle
 
     def add(self, paths: Iterable[str]) -> None:
         paths = [p for p in paths if p]
@@ -510,6 +546,7 @@ class Run:
     change: str
     kind: str
     policy: Dict[str, Any]
+    lock: Optional[IO] = None
 
     def rel(self, path: Path) -> str:
         return Path(path).resolve().relative_to(self.repo_root).as_posix()
@@ -517,9 +554,10 @@ class Run:
 
 def start_run(project_dir: Path, *, kind: str, change_parts: Iterable[str], branch: str,
               author: Optional[str] = None, env: Optional[Dict[str, str]] = None,
-              reuse_branch: bool = False) -> Run:
+              reuse_branch: bool = False, take_over: Optional[Callable[[Git], Set[str]]] = None) -> Run:
     """Check everything that would make the record untrue BEFORE anything is written: a developer,
-    a git repository, a clean tree (as a developer would stash first), a new branch."""
+    a git repository, a clean tree (as a developer would stash first), a new branch.
+    `take_over` clears away what an interrupted run left, and returns the files that may stay in the tree."""
     project_dir = Path(project_dir).resolve()
     probe = project_dir
     while not probe.is_dir() and probe != probe.parent:      # a new project: its nearest existing folder
@@ -531,7 +569,8 @@ def start_run(project_dir: Path, *, kind: str, change_parts: Iterable[str], bran
         raise ProvenanceError(f'{probe} is not in a git repository: a recorded run commits its work') from e
     git = Git(repo_root)
     developer = resolve_developer(git, author, env)
-    if not git.is_clean():
+    left = take_over(git) if take_over else set()
+    if not git.is_clean() and (not left or git.changed() - left):
         raise ProvenanceError('the working tree has uncommitted changes: commit or stash them first, so the '
                               'run starts from a known commit')
     base = git.head()
