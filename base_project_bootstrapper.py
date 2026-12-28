@@ -411,6 +411,7 @@ class BaseProjectBootstrapper(ABC):
                 )
             self.__check_names(request, config)
             check_values(request)
+            self._generate_license(request, config, **kwargs)       # refuses an unknown licence (A2C-099)
             max_ms = kwargs.get('max_latency_ms',
                                 config.get('max_latency_ms', os.getenv('BOOTSTRAP_MAX_LATENCY_MS', 10000)))
             try:

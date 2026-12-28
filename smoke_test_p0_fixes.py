@@ -309,7 +309,13 @@ for runtime, request in (('python', python), ('java', java)):
     result = bootstrap(request(license='BSD-3-Clause'), {'output_path': str(d)})
     check(f'A2C-099 {runtime}: an unknown licence is refused with the supported ones, and never becomes another one',
           not result['success'] and all(w in str(result['errors']) for w in ('BSD-3-Clause', 'Apache-2.0', 'MIT', 'PROPRIETARY'))
-          and not list(d.rglob('LICENSE')), result)
+          and not list(d.iterdir()), result)
+    result = bootstrap(request(), {'output_path': str(d)})
+    check(f'A2C-099 {runtime}: the corrected request then builds in the same place', result['success'], result)
+    d = out()
+    report = attempt(aidlc(f'aidlc-{runtime}', context__license='BSD-3-Clause'), d)
+    check(f'A2C-099 {runtime}: aidlc-build refuses it too, and leaves no folder',
+          not report['success'] and 'BSD-3-Clause' in str(report['errors']) and not list(d.iterdir()), report)
 d = out()
 result = GeneratorFactory.create({'generator_type': 'e2a_inherited'}).generate({
     'generator_type': 'e2a_inherited', 'runtime': 'python', 'agent_name': 'Refund', 'output_path': str(d), 'tenant_id': 't1',
