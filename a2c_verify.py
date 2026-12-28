@@ -36,9 +36,11 @@ repository as a pull request instead. This gate runs the same checks on that pul
 The gate checks commits. When the project has changes that are not committed, it stops with a message
 instead of an answer about something else (exit status 2).
 
-The three allowances are a maintainer's decision for one pull request: in CI they come from inputs
-the caller wires to something a coding agent cannot set (a label only maintainers may apply, for
-example). Exit status 0 when every check passed, 1 otherwise, 2 on a usage error. The report is
+The three allowances are a maintainer's decision for one pull request. A label alone does not prove it,
+because whoever may edit the pull request can set one: the GitHub workflow aidlc-verify.yml asks GitHub who
+set the label and when (a2c_allowance). With another CI, pass an option only when a maintainer decided so.
+The gate runs inside the repository it checks, so it cannot protect itself: a pull request can bring a
+workflow that does not call it. Protect the pipeline files with CODEOWNERS and a ruleset. Exit status 0 when every check passed, 1 otherwise, 2 on a usage error. The report is
 printed as JSON and, under GitHub Actions, written to the job summary.
 """
 import argparse
