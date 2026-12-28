@@ -7,7 +7,8 @@
 #     AIDLC_PROJECT: reconciliation-service
 #     A2C_REF: <tag>
 #
-# A maintainer's allowance for one merge request comes from its labels (restrict who may set them):
+# A maintainer's allowance for one merge request comes from its labels (restrict who may edit
+# merge requests: this job does not know who set a label, or whether commits came after it):
 # aidlc:allow-infra, aidlc:regeneration and aidlc:allow-fewer-tests. Make the pipeline required in the merge request
 # settings ("Pipelines must succeed"). AIDLC_TEST_COMMAND optionally runs the project's tests here.
 # For a Java project (pom.xml) the job also installs Maven, a JDK and e2a-java at the version the pom

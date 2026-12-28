@@ -13,7 +13,7 @@
                the request and regenerate (C-02), then change the logic. The developer confirms
   3. Edit      the model answers with structured edits, only inside the plan and only where a
                developer could edit by hand: never a framework-owned method, never .a2c/, never
-               pyproject/pom, Terraform/CI/Dockerfiles only with --allow-infra. An edit defines its own
+               pyproject/pom, Terraform/CI/Dockerfiles and agent rule files only with --allow-infra. An edit defines its own
                region and new names, nothing that exists already; other files are replaced as a whole
   4. Verify    compile, E2A conformance (no new findings), secret scan, the A2C critic's
                concurrency checks, the project's tests; failures go back to the model (3 tries)
@@ -63,13 +63,23 @@ SKIP_DIRS = {'.git', '.venv', 'venv', 'node_modules', 'target', '.terraform', '_
              '.pytest_cache', 'build', 'dist', '.aidlc'}
 BUILD_OUTPUT = SKIP_DIRS - {'.git', '.a2c', '.aidlc'}
 # Protected files, in one place for aidlc-change and aidlc-verify. A list of names is never complete: review stays.
-INFRA = re.compile(r'(?i)(^|/)(infra/|\.github/|\.gitlab/|\.circleci/|\.buildkite/|\.azuredevops/|\.?azure-pipelines/|'
+# Files a pipeline system reads. A folder may also be a link, which has no slash behind its name.
+_PIPELINE = (r'(?:\.github|\.gitlab|\.circleci|\.buildkite|\.azuredevops|\.?azure-pipelines)(?:/|$)|CODEOWNERS$|'
+             r'(?:[^/]*\.)?gitlab-ci[^/]*\.ya?ml$|Jenkinsfile(?:\.[^/]*)?$|\.?azure-pipelines[^/]*\.ya?ml$|'
+             r'buildspec[^/]*\.ya?ml$|cloudbuild[^/]*\.(?:ya?ml|json)$|bitbucket-pipelines\.ya?ml$|'
+             r'\.travis\.ya?ml$|\.drone\.ya?ml$')
+PIPELINE = re.compile(rf'(?i)(^|/)(?:{_PIPELINE})')
+INFRA = re.compile(rf'(?i)(^|/)(?:{_PIPELINE}|infra/|'
                    r'(?:[^/]+\.)?(?:Dockerfile|Containerfile)$|(?:Dockerfile|Containerfile)[^/]*$|'
                    r'(?:docker-|podman-)compose[^/]*$|compose(?:\.[^/]+)?\.ya?ml$|'
-                   r'[^/]+\.(?:tf|tofu)(?:\.json)?$|[^/]+\.tfvars(?:\.json)?$|\.terraform\.lock\.hcl$|terragrunt\.hcl$|'
-                   r'(?:[^/]*\.)?gitlab-ci[^/]*\.ya?ml$|Jenkinsfile(?:\.[^/]*)?$|\.?azure-pipelines[^/]*\.ya?ml$|'
-                   r'buildspec[^/]*\.ya?ml$|cloudbuild[^/]*\.(?:ya?ml|json)$|bitbucket-pipelines\.ya?ml$|'
-                   r'\.travis\.ya?ml$|\.drone\.ya?ml$)')
+                   r'[^/]+\.(?:tf|tofu)(?:\.json)?$|[^/]+\.tfvars(?:\.json)?$|\.terraform\.lock\.hcl$|terragrunt\.hcl$)')
+# What a coding agent or an editor reads on its own: rules it follows, and settings that can start programs (A2C-081)
+AGENT_FILES = re.compile(r'(?i)(^|/)(?:'
+                         r'(?:\.claude|\.claude-plugin|\.codex|\.agents|\.cursor|\.gemini|\.windsurf|\.clinerules|\.roo|'
+                         r'\.continue|\.kiro|\.junie|\.amazonq|\.opencode|\.vscode|\.devcontainer)(?:/|$)|'
+                         r'(?:AGENTS|CLAUDE|GEMINI)(?:\.(?:local|override))?\.md$|\.mcp\.json$|\.devcontainer\.json$|'
+                         r'opencode\.jsonc?$|\.aider[^/]*$|\.(?:cursorrules|cursorignore|windsurfrules|roomodes|roorules|goosehints)$|'
+                         r'\.github/(?:copilot-[^/]+$|(?:instructions|agents|prompts|chatmodes|skills|hooks)(?:/|$)))')
 FORBIDDEN = re.compile(r'(^|/)(\.a2c/|\.env[^/]*$|\.git/)')
 DEPENDENCIES = re.compile(r'(?i)(^|/)(pyproject\.toml|pom\.xml|setup\.(?:py|cfg)|poetry\.lock|uv\.lock|pdm\.lock|'
                           r'Pipfile(?:\.lock)?|(?:[^/]*[-_.])?(?:requirements|constraints)[^/]*\.(?:txt|in)|'
@@ -323,6 +333,8 @@ def _path_rule(rel: str, allow_infra: bool, project: Optional[Path] = None) -> O
         return f'{rel}: versions, dependencies and the changelog are the tool\'s or the request\'s, not an edit'
     if INFRA.search(rel) and not allow_infra:
         return f'{rel}: infrastructure, CI or container file; pass --allow-infra to change it'
+    if AGENT_FILES.search(rel) and not allow_infra:
+        return f'{rel}: rules or settings of a coding agent; pass --allow-infra to change it'
     link = _link(project, rel) if project is not None else None
     if link:
         return f'{rel}: goes through the link {link}; name the file by its real path'
@@ -797,11 +809,21 @@ def _test_command(project: Path, given: Optional[str]) -> Optional[List[str]]:
     return [sys.executable, '-m', 'pytest', '-q', '-x', '-p', 'no:cacheprovider']
 
 
+# What a GitHub job gives its steps, and no test needs (A2C-083). This is a second line: a process can also look
+# at its parent, so the workflow runs the tests in a job that has no such token
+JOB_CREDENTIALS = ('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL',
+                   'ACTIONS_RUNTIME_TOKEN', 'MODEL_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_GHA_CREDS_PATH',
+                   'CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE')
+
+
 def run_tests(project: Path, command: Optional[List[str]], timeout: int = 900,
               why_not: str = 'no tests found') -> Tuple[Optional[bool], str]:
     if command is None:
         return None, why_not
     env = dict(os.environ)
+    if env.get('GITHUB_ACTIONS') == 'true':
+        for name in (*JOB_CREDENTIALS, env.get('MODEL_API_KEY_ENV', '')):
+            env.pop(name, None)
     src = project / 'src'
     env['PYTHONPATH'] = os.pathsep.join([p for p in (str(src) if src.is_dir() else str(project),
                                                      env.get('PYTHONPATH', '')) if p])
@@ -1415,7 +1437,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--test-command', help='how to run the project\'s tests (default: pytest with src/ on the path)')
     p.add_argument('--no-tests', action='store_true', help='do not run the tests (the project CI still does)')
     p.add_argument('--max-attempts', type=int, default=MAX_ATTEMPTS)
-    p.add_argument('--allow-infra', action='store_true', help='allow Terraform, CI and container files in the plan')
+    p.add_argument('--allow-infra', action='store_true', help='allow Terraform, CI and container files, and the rule files of coding agents, in the plan')
     p.add_argument('--author', help='locally: "Name <email>"; the email must be your git identity')
     p.add_argument('--signoff', action='store_true', help='add your Signed-off-by (never added on its own)')
     p.add_argument('--yes', action='store_true', help='do not ask to confirm the plan (the workflow)')

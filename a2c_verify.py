@@ -15,7 +15,11 @@ repository as a pull request instead. This gate runs the same checks on that pul
                - declarations (pyproject.toml, pom.xml, lock and requirements files): only with
                  --allow-regeneration (they come from the request: change it and regenerate)
                - Terraform, CI, Dockerfiles, compose files (a2c_change.INFRA): only with --allow-infra
+               - rule and settings files of coding agents (a2c_change.AGENT_FILES: AGENTS.md, .claude/,
+                 .mcp.json ...): only with --allow-infra, or as A2C wrote them (the hash in the manifest)
                - CHANGELOG.md and everything else: allowed
+               In the rest of the repository, the pipeline files (a2c_change.PIPELINE) and the files of
+               coding agents follow the same rule (v1.20.0, A2C-081). Nothing else is checked there
   2. Fewer tests  the changed test and evaluation files together, before and after: fewer tests, fewer tests
                that run (a skip or xfail counts as not run), fewer checks in them, or fewer evaluation files,
                cases or expectations fail without --allow-fewer-tests. So does a Python test that ran before
@@ -32,9 +36,11 @@ repository as a pull request instead. This gate runs the same checks on that pul
 The gate checks commits. When the project has changes that are not committed, it stops with a message
 instead of an answer about something else (exit status 2).
 
-The three allowances are a maintainer's decision for one pull request: in CI they come from inputs
-the caller wires to something a coding agent cannot set (a label only maintainers may apply, for
-example). Exit status 0 when every check passed, 1 otherwise, 2 on a usage error. The report is
+The three allowances are a maintainer's decision for one pull request. A label alone does not prove it,
+because whoever may edit the pull request can set one: the GitHub workflow aidlc-verify.yml asks GitHub who
+set the label and when (a2c_allowance). With another CI, pass an option only when a maintainer decided so.
+The gate runs inside the repository it checks, so it cannot protect itself: a pull request can bring a
+workflow that does not call it. Protect the pipeline files with CODEOWNERS and a ruleset. Exit status 0 when every check passed, 1 otherwise, 2 on a usage error. The report is
 printed as JSON and, under GitHub Actions, written to the job summary.
 """
 import argparse
@@ -46,10 +52,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Set, Tuple
 
 import a2c_change as C
 import a2c_change_java as J
+from a2c_generated import _shas
 
 __all__ = ['path_findings', 'changed_files', 'fewer_findings', 'gate', 'main']
 
@@ -74,8 +81,10 @@ class VerifyError(RuntimeError):
     """The gate cannot run (not a git repository, unknown base, no project, changes not committed)."""
 
 
-def path_findings(changed: List[Tuple[str, str]], allow_infra: bool, allow_regeneration: bool) -> List[str]:
-    """Rule 1 over (status, path relative to the project) pairs; status is git's A/M/D/R letter."""
+def path_findings(changed: List[Tuple[str, str]], allow_infra: bool, allow_regeneration: bool,
+                  as_generated: Collection[str] = ()) -> List[str]:
+    """Rule 1 over (status, path relative to the project) pairs; status is git's A/M/D/R letter.
+    `as_generated` names the files that are exactly as A2C wrote them."""
     out = []
     for status, rel in changed:
         verb = {'D': 'deleted', 'A': 'added'}.get(status[:1], 'changed')
@@ -84,6 +93,9 @@ def path_findings(changed: List[Tuple[str, str]], allow_infra: bool, allow_regen
                 out.append(f'{rel} {verb}: A2C\'s records; only an A2C run (aidlc-build --upgrade, aidlc-change) writes them')
         elif SECRETS_FILES.search(rel):
             out.append(f'{rel} {verb}: environment files are never committed')
+        elif C.AGENT_FILES.search(rel):
+            if not allow_infra and rel not in as_generated:
+                out.append(f'{rel} {verb}: rules or settings of a coding agent; needs a maintainer\'s allowance')
         elif DECLARATIONS.search(rel):
             if not allow_regeneration:
                 out.append(f'{rel} {verb}: dependencies and versions come from the request; change the request and '
@@ -252,14 +264,59 @@ def _git(repo: Path, *args: str) -> str:
 def changed_files(repo: Path, project_rel: str, base: str) -> Tuple[str, List[Tuple[str, str]]]:
     """(merge base, [(status, path relative to the project)]) of HEAD against `base`."""
     merge_base = _git(repo, 'merge-base', base, 'HEAD').strip()
-    # -z: git quotes a name with a special character otherwise, and no rule or file matches the quoted text
-    out = _git(repo, 'diff', '--name-status', '--no-renames', '-z', merge_base, 'HEAD', '--', project_rel or '.')
     prefix = f'{project_rel}/' if project_rel else ''
-    changed = []
-    fields = out.split('\0')
-    for status, path in zip(fields[::2], fields[1::2]):
-        changed.append((status, path[len(prefix):] if path.startswith(prefix) else path))
-    return merge_base, changed
+    return merge_base, [(status, path[len(prefix):] if path.startswith(prefix) else path)
+                        for status, path in _changes(repo, merge_base, project_rel or '.')]
+
+
+def _changes(repo: Path, merge_base: str, under: str = '.') -> List[Tuple[str, str]]:
+    # -z: git quotes a name with a special character otherwise, and no rule or file matches the quoted text
+    fields = _git(repo, 'diff', '--name-status', '--no-renames', '-z', merge_base, 'HEAD', '--', under).split('\0')
+    return list(zip(fields[::2], fields[1::2]))
+
+
+def protected_elsewhere(repo: Path, project_rel: str, merge_base: str) -> List[Tuple[str, str]]:
+    """[(status, path from the repository root)] of the changed pipeline and agent files outside the project
+    (A2C-081). Only what the pull request changed: the files other services have do not matter."""
+    if not project_rel:
+        return []
+    return [(status, path) for status, path in _changes(repo, merge_base)
+            if path != project_rel and not path.startswith(f'{project_rel}/')
+            and (C.PIPELINE.search(path) or C.AGENT_FILES.search(path))]
+
+
+def as_generated(repo: Path, merge_base: str, paths: List[str], allow_regeneration: bool) -> Set[str]:
+    """Those of `paths` (from the repository root) that are in HEAD as A2C wrote them: a manifest of the
+    repository has their hash. A manifest that the pull request itself changes proves nothing, unless a
+    maintainer allowed the regeneration."""
+    if not paths:
+        return set()
+    changed = set() if allow_regeneration else {path for _, path in _changes(repo, merge_base)}
+    known: Dict[str, str] = {}
+    for manifest in _git(repo, 'ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0'):
+        folder, _, name = manifest.rpartition('.a2c/manifest.json')
+        if name or (folder and not folder.endswith('/')) or not manifest or manifest in changed:
+            continue
+        try:
+            data = json.loads(_git(repo, 'show', f'HEAD:{manifest}'))
+            project, files = data['request']['context']['project_name'], dict(data['files'])
+        except (ValueError, KeyError, TypeError):
+            continue
+        above = folder[:-1].rpartition('/')[0]
+        copilot = f'.github/instructions/{project}.instructions.md'          # a monorepo has it above the service
+        for rel, sha in files.items():
+            if rel.startswith(f'{project}/'):
+                known[folder + rel[len(project) + 1:]] = sha
+            elif rel == copilot and folder:
+                known[f'{above}/{rel}' if above else rel] = sha
+    present = {path for path in paths if path in known}
+    regular = {entry.partition('\t')[2] for entry in _git(repo, 'ls-tree', '-r', '-z', 'HEAD').split('\0')
+               if entry.startswith('100')} if present else set()               # a link is not the file
+    return {path for path in present & regular if known[path] in _shas(_bytes(repo, f'HEAD:{path}'))}
+
+
+def _bytes(repo: Path, name: str) -> bytes:
+    return subprocess.run(['git', '-C', str(repo), 'show', name], capture_output=True, check=True).stdout
 
 
 def _texts(repo: Path, project_rel: str, revision: str, paths: List[str]) -> Dict[str, str]:
@@ -312,7 +369,16 @@ def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration
                               'changed': [f'{s} {p}' for s, p in changed],
                               'allowances': {'infra': allow_infra, 'regeneration': allow_regeneration,
                                              'fewer_tests': allow_fewer_tests}}
-    paths = path_findings(changed, allow_infra, allow_regeneration)
+    prefix = f'{project_rel}/' if project_rel else ''
+    elsewhere = protected_elsewhere(repo, project_rel, merge_base)
+    agent_files = [path for path in [prefix + p for _, p in changed] + [p for _, p in elsewhere] if C.AGENT_FILES.search(path)]
+    written = as_generated(repo, merge_base, agent_files, allow_regeneration)
+    if elsewhere:
+        report['changed_outside_project'] = [f'{s} {p}' for s, p in elsewhere]
+    paths = path_findings(changed, allow_infra, allow_regeneration,
+                          {p[len(prefix):] for p in written if p.startswith(prefix)})
+    paths += [f'{p} (outside the project): a pipeline file, or rules or settings of a coding agent; needs a '
+              "maintainer's allowance" for _, p in elsewhere if not allow_infra and p not in written]
     present = [p for s, p in changed if not s.startswith('D')]
     unread = [p for p in present if not (project / p).is_file()]     # never skip what cannot be read
     paths += [f'{p}: not a readable file here, so it was not checked' for p in unread]
@@ -349,7 +415,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog='aidlc-verify', description=__doc__.split('\n')[0])
     parser.add_argument('--project', required=True, help='the service folder (the repository root for a single project)')
     parser.add_argument('--base', default='origin/main', help='the branch the pull request merges into')
-    parser.add_argument('--allow-infra', action='store_true', help="a maintainer's allowance for infrastructure files")
+    parser.add_argument('--allow-infra', action='store_true', help="a maintainer's allowance for infrastructure and CI files and for the rule files of "
+                             'coding agents')
     parser.add_argument('--allow-regeneration', action='store_true',
                         help="a maintainer's allowance for A2C's records and declarations: a pull request an A2C run "
                              '(aidlc-build --upgrade, aidlc-change) made')

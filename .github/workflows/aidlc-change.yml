@@ -7,6 +7,15 @@ name: aidlc-change (reusable)
 # (nobody signs off on the developer's behalf: the pull request approval is the attestation).
 # The model's answers and the run's log are kept as an artifact, linked by AIDLC-Run.
 #
+# Three jobs (since v1.20.0), so that code the model wrote never runs beside a token that can write:
+#   propose   the model writes the change and it is checked without running it. The only job with the
+#             model's credentials; its token only reads
+#   check     runs the project's tests with the change: no secret, no id-token, a token that only reads
+#   open      pushes and opens the pull request, and runs nothing of the change
+# Only the patch and its records travel between them, and `check` and `open` both compare their SHA-256
+# with the one from `propose` (a2c_handoff.py). The tests run after the model is done, so a failing test
+# does not go back to the model: no pull request is opened, and you start the run again.
+#
 #   on:
 #     workflow_dispatch:
 #       inputs:
@@ -18,23 +27,29 @@ name: aidlc-change (reusable)
 #       permissions:
 #         contents: write
 #         pull-requests: write
-#       uses: subhamviky/a2c-framework/.github/workflows/aidlc-change.yml@v1.5.0
+#         id-token: write         # GitHub asks for it even when no cloud federation is used
+#       uses: subhamviky/a2c-framework/.github/workflows/aidlc-change.yml@<tag>
 #       with:
 #         project: ${{ inputs.project }}
 #         prompt: ${{ inputs.prompt }}
 #         target: ${{ inputs.target }}
-#         a2c_ref: v1.5.0
-#         provider_profile: anthropic_bedrock
-#         provider_requirement: "e2a-managed-providers @ git+https://github.com/subhamviky/e2a-managed-providers.git@main"
-#       secrets: inherit          # the model provider's credentials, as the profile reads them
+#         a2c_ref: <tag>          # the same tag as in `uses`
+#         provider_profile: <profile>
+#         provider_requirement: "e2a-managed-providers @ git+https://github.com/subhamviky/e2a-managed-providers.git@<tag>"
+#         model_api_key_env: GEMINI_API_KEY          # the variable in which the profile looks for its key
+#       secrets:
+#         model_api_key: ${{ secrets.GEMINI_API_KEY }}
+#
+# The key is given only to the step that calls the model. `secrets: inherit` also works when the secret
+# is called MODEL_API_KEY, but it hands this workflow every secret of your repository: name the one.
 #
 # Without any model account (CI-only, emulated landscapes): llm: replay:<file> plays model answers
 # recorded and committed in the repository. Everything else runs for real: the developer as author,
 # the checks, the signed push, the pull request and the artifact.
 #
 # A profile that runs through the cloud account instead (google_vertex: Gemini on Vertex AI) needs
-# no provider key: pass the outputs of a Workload Identity Federation stack (for example
-# order-to-cash-agentic-ai/o2c-agent-service/infra/aidlc) and grant `id-token: write`:
+# no provider key: leave model_api_key out, and pass the outputs of a Workload Identity Federation stack (for example
+# order-to-cash-agentic-ai/o2c-agent-service/infra/aidlc):
 #         provider_profile: google_vertex
 #         provider_requirement: "e2a-managed-providers[google-vertex] @ git+https://github.com/subhamviky/e2a-managed-providers.git@main"
 #         gcp_workload_identity_provider: ${{ vars.AIDLC_GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -52,39 +67,67 @@ on:
       provider_profile: {description: "E2A provider profile that binds the model (or use llm)", required: false, type: string, default: ""}
       llm: {description: "instead of a profile: replay:<file> plays recorded model answers committed in the repository (no model account; CI-only runs)", required: false, type: string, default: ""}
       provider_requirement: {description: "pip requirement for the profile's package", required: false, type: string, default: ""}
-      allow_infra: {description: "allow Terraform, CI and container files", required: false, type: boolean, default: false}
+      allow_infra: {description: "allow Terraform, CI and container files, and rule files of coding agents", required: false, type: boolean, default: false}
+      model_api_key_env: {description: "the environment variable in which the profile looks for its API key, for example GEMINI_API_KEY; goes with the secret model_api_key", required: false, type: string, default: ""}
       signed: {description: "for repositories that require signed commits: GitHub authors and signs the commit, the developer becomes Co-authored-by (default: a plain push, the developer is the author)", required: false, type: boolean, default: false}
       gcp_workload_identity_provider: {description: "Google Cloud: the federation provider (no key); empty for other clouds", required: false, type: string, default: ""}
       gcp_service_account: {description: "Google Cloud: the service account the workflow impersonates", required: false, type: string, default: ""}
       gcp_project: {description: "Google Cloud: the project that runs the model", required: false, type: string, default: ""}
       gcp_location: {description: "Google Cloud: the Vertex AI location", required: false, type: string, default: "us-central1"}
+    secrets:
+      model_api_key: {description: "the API key of the model's provider; only the step that calls the model gets it", required: false}
+
+permissions: {}
 
 jobs:
-  change:
+  propose:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       id-token: write             # Workload Identity Federation (Google Cloud), when configured
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+      artifact: ${{ steps.name.outputs.artifact }}
     env:
       PROJECT: ${{ inputs.project }}
-      GOOGLE_CLOUD_PROJECT: ${{ inputs.gcp_project }}
-      GOOGLE_CLOUD_LOCATION: ${{ inputs.gcp_location }}
-      PROMPT: ${{ inputs.prompt }}
-      TARGET: ${{ inputs.target }}
-      KIND: ${{ inputs.kind }}
       A2C_REF: ${{ inputs.a2c_ref }}
-      E2A_PROVIDER_PROFILE: ${{ inputs.provider_profile }}
-      REQUIREMENT: ${{ inputs.provider_requirement }}
-      ALLOW_INFRA: ${{ inputs.allow_infra }}
-      LLM: ${{ inputs.llm }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0              # tags: the version moves from the last release
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Set up Java (a Maven project is compiled with the change)
+        if: hashFiles(format('{0}/pom.xml', inputs.project)) != ''
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"          # no cache: the job `check` could leave something in it
+      - name: Install e2a-java at the version the project names (aidlc-change reads what it owns)
+        if: hashFiles(format('{0}/pom.xml', inputs.project)) != ''
+        run: |
+          v=$(python -c "import re, sys; m = re.search(r'<artifactId>e2a-core</artifactId>\s*<version>([^<]+)', open(sys.argv[1]).read()); print(m.group(1) if m else '')" "$PROJECT/pom.xml")
+          if [ -n "$v" ]; then
+            git clone -q --depth 1 --branch "v$v" https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"
+            mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests
+          fi
+      - name: Install aidlc-change (and the profile's package)
+        env:
+          REQUIREMENT: ${{ inputs.provider_requirement }}
+        run: |
+          pip install "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
+          if [ -n "$REQUIREMENT" ]; then pip install "$REQUIREMENT"; fi
+
+      - name: Who started the run (the commit's author)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOGIN: ${{ github.triggering_actor }}
+        run: |
+          echo "AIDLC_DEVELOPER_LOGIN=$LOGIN" >> "$GITHUB_ENV"
+          echo "AIDLC_DEVELOPER_ID=$(gh api "users/$LOGIN" --jq .id)" >> "$GITHUB_ENV"
+
       - name: Google Cloud credentials through federation (no key; the model runs in your project)
         if: inputs.gcp_workload_identity_provider != ''
         uses: google-github-actions/auth@v2
@@ -95,86 +138,54 @@ jobs:
       - name: Keep the credentials file out of the change (it is written into the checkout)
         if: inputs.gcp_workload_identity_provider != ''
         run: echo 'gha-creds-*.json' >> .git/info/exclude
-      - name: Set up Java (a Maven project is compiled and tested with the change)
-        if: hashFiles(format('{0}/pom.xml', inputs.project)) != ''
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: maven
-      - name: Install e2a-java at the version the project names (aidlc-change reads what it owns)
-        if: hashFiles(format('{0}/pom.xml', inputs.project)) != ''
-        run: |
-          v=$(python -c "import re, sys; m = re.search(r'<artifactId>e2a-core</artifactId>\s*<version>([^<]+)', open(sys.argv[1]).read()); print(m.group(1) if m else '')" "$PROJECT/pom.xml")
-          if [ -n "$v" ]; then
-            git clone -q --depth 1 --branch "v$v" https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"
-            mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests
-          fi
-      - name: Install aidlc-change (and the profile's package)
-        run: |
-          pip install "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}" pytest
-          if [ -n "$REQUIREMENT" ]; then pip install "$REQUIREMENT"; fi
-          if [ -f "$PROJECT/pyproject.toml" ]; then pip install "./$PROJECT"; fi   # its dependencies, for its tests
 
-      - name: Who started the run (the commit's author)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LOGIN: ${{ github.triggering_actor }}
-        run: |
-          echo "AIDLC_DEVELOPER_LOGIN=$LOGIN" >> "$GITHUB_ENV"
-          echo "AIDLC_DEVELOPER_ID=$(gh api "users/$LOGIN" --jq .id)" >> "$GITHUB_ENV"
-
-      - name: Change the code (plan, edit, verify, commit)
+      - name: Change the code (plan, edit, check, commit here; no test runs)
         id: change
+        env:
+          PROMPT: ${{ inputs.prompt }}
+          TARGET: ${{ inputs.target }}
+          KIND: ${{ inputs.kind }}
+          LLM: ${{ inputs.llm }}
+          ALLOW_INFRA: ${{ inputs.allow_infra }}
+          E2A_PROVIDER_PROFILE: ${{ inputs.provider_profile }}
+          GOOGLE_CLOUD_PROJECT: ${{ inputs.gcp_project }}
+          GOOGLE_CLOUD_LOCATION: ${{ inputs.gcp_location }}
+          MODEL_API_KEY_ENV: ${{ inputs.model_api_key_env }}
+          MODEL_API_KEY: ${{ secrets.model_api_key }}      # this step only
         run: |
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          args=(--project "$PROJECT" --prompt "$PROMPT" --yes --record "$RUNNER_TEMP/aidlc-answers.json")
-          [ -n "$TARGET" ] && args+=(--target "$TARGET")
-          [ -n "$KIND" ] && args+=(--kind "$KIND")
-          [ "$ALLOW_INFRA" = "true" ] && args+=(--allow-infra)
-          [ -n "$LLM" ] && args+=(--llm "$LLM")
           if [ -z "$LLM" ] && [ -z "$E2A_PROVIDER_PROFILE" ]; then echo "::error::give provider_profile or llm"; exit 1; fi
+          if [ -n "$MODEL_API_KEY_ENV" ]; then
+            if [[ ! "$MODEL_API_KEY_ENV" =~ ^[A-Z][A-Z0-9_]*(KEY|TOKEN|SECRET)[A-Z0-9_]*$ ]]; then echo "::error::model_api_key_env must be the name of a variable for a key, such as GEMINI_API_KEY"; exit 1; fi
+            if [ -z "$MODEL_API_KEY" ]; then echo "::error::model_api_key_env is given, but the secret model_api_key is empty: pass it under secrets of the calling job"; exit 1; fi
+            export "$MODEL_API_KEY_ENV=$MODEL_API_KEY"
+          elif [ -n "$MODEL_API_KEY" ]; then
+            echo "::warning::the secret model_api_key is not used: name the variable for it in model_api_key_env"
+          fi
+          unset MODEL_API_KEY
+          args=(--project "$PROJECT" --prompt "$PROMPT" --yes --no-tests --record "$RUNNER_TEMP/aidlc-answers.json")
+          if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
+          if [ -n "$KIND" ]; then args+=(--kind "$KIND"); fi
+          if [ "$ALLOW_INFRA" = "true" ]; then args+=(--allow-infra); fi
+          if [ -n "$LLM" ]; then args+=(--llm "$LLM"); fi
           out="$RUNNER_TEMP/aidlc-change-result.json"
           aidlc-change "${args[@]}" > "$out" 2> "$RUNNER_TEMP/aidlc-run.log" || { cat "$out"; cat "$RUNNER_TEMP/aidlc-run.log" >&2; exit 1; }
           cat "$out"
-          branch=$(python -c "import json, sys; print(json.load(open(sys.argv[1])).get('branch', ''))" "$out")
-          if [ -z "$branch" ]; then echo "::error::aidlc-change did not name its branch"; exit 1; fi
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
-          echo "subject=$(git log -1 --format=%s)" >> "$GITHUB_OUTPUT"
 
-      - name: Push the branch
-        env:
-          BRANCH: ${{ steps.change.outputs.branch }}
-          BASE: ${{ steps.change.outputs.base }}
-          SIGNED: ${{ inputs.signed }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$SIGNED" = "true" ]; then
-            python -m a2c_signed_push --branch "$BRANCH" --base "$BASE"
-          else
-            git push origin "$BRANCH"
-          fi
-
-      - name: Open the pull request (review is the gate)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ steps.change.outputs.branch }}
-          SUBJECT: ${{ steps.change.outputs.subject }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          REQUESTER: ${{ github.triggering_actor }}
-        run: |
-          {
-            echo "Requested by @$REQUESTER with aidlc-change; run: $RUN_URL"
-            echo
-            echo '```json'; cat "$RUNNER_TEMP/aidlc-change-result.json"; echo '```'
-            echo
-            echo "Merge or rebase this pull request; a squash merge must keep the commit trailers."
-            echo "Where the repository has a second reviewer, the requester should not be the only approver."
-          } > "$RUNNER_TEMP/pr-body.md"
-          if ! gh pr create --head "$BRANCH" --base "${{ github.event.repository.default_branch }}" --title "$SUBJECT" --body-file "$RUNNER_TEMP/pr-body.md"; then
-            echo "::error::The branch $BRANCH is pushed, but the pull request could not be opened. If GitHub says Actions may not create pull requests: Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests. Or open it yourself: gh pr create --head $BRANCH --fill"
-            exit 1
-          fi
+      - name: Pack the patch and its records
+        id: pack
+        run: python -I -m a2c_handoff pack --project "$PROJECT" --folder "$RUNNER_TEMP/handoff" --result "$RUNNER_TEMP/aidlc-change-result.json"
+      - name: Name the artifact (a job that runs again later finds this one)
+        id: name
+        run: echo "artifact=aidlc-change-patch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Hand the patch to the next jobs
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            ${{ runner.temp }}/handoff/change.patch
+            ${{ runner.temp }}/handoff/commit.txt
+            ${{ runner.temp }}/handoff/result.json
+          if-no-files-found: error
 
       - name: Keep the model's answers and the run's log (audit)
         if: always()
@@ -188,3 +199,127 @@ jobs:
             aidlc-change.patch
             aidlc-change-report.json
           if-no-files-found: ignore
+
+  check:
+    # Runs code the model wrote. Give this job no secret, no id-token, no cache and no right to write.
+    needs: propose
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PROJECT: ${{ inputs.project }}
+      A2C_REF: ${{ inputs.a2c_ref }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Set up Java
+        if: hashFiles(format('{0}/pom.xml', inputs.project)) != ''
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install e2a-java at the version the project names
+        if: hashFiles(format('{0}/pom.xml', inputs.project)) != ''
+        run: |
+          v=$(python -c "import re, sys; m = re.search(r'<artifactId>e2a-core</artifactId>\s*<version>([^<]+)', open(sys.argv[1]).read()); print(m.group(1) if m else '')" "$PROJECT/pom.xml")
+          if [ -n "$v" ]; then
+            git clone -q --depth 1 --branch "v$v" https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"
+            mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests
+          fi
+      - name: Install A2C
+        run: pip install "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}" pytest
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ needs.propose.outputs.artifact }}
+          path: ${{ runner.temp }}/handoff
+      - name: Check out the change, when it is the proposed one
+        env:
+          DIGEST: ${{ needs.propose.outputs.digest }}
+          ALLOW_INFRA: ${{ inputs.allow_infra }}
+        run: |
+          args=(--project "$PROJECT" --folder "$RUNNER_TEMP/handoff" --digest "$DIGEST")
+          if [ "$ALLOW_INFRA" = "true" ]; then args+=(--allow-infra); fi
+          python -I -m a2c_handoff apply "${args[@]}"
+      - name: Install the project (its dependencies, for its tests)
+        run: if [ -f "$PROJECT/pyproject.toml" ]; then pip install "./$PROJECT"; fi
+      - name: Run the project's tests
+        run: python -I -m a2c_handoff test --project "$PROJECT"
+
+  open:
+    # The only job that may write. It runs nothing of the change: do not install the project here.
+    needs: [propose, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      PROJECT: ${{ inputs.project }}
+      A2C_REF: ${{ inputs.a2c_ref }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install A2C
+        run: pip install "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ needs.propose.outputs.artifact }}
+          path: ${{ runner.temp }}/handoff
+      - name: Make the commit, when it is the one that was checked
+        id: commit
+        env:
+          DIGEST: ${{ needs.propose.outputs.digest }}      # not from `check`: the tests could have written it
+          ALLOW_INFRA: ${{ inputs.allow_infra }}
+          GH_TOKEN: ${{ github.token }}
+          AIDLC_DEVELOPER_LOGIN: ${{ github.triggering_actor }}
+        run: |
+          AIDLC_DEVELOPER_ID=$(gh api "users/$AIDLC_DEVELOPER_LOGIN" --jq .id)
+          export AIDLC_DEVELOPER_ID
+          args=(--project "$PROJECT" --folder "$RUNNER_TEMP/handoff" --digest "$DIGEST")
+          if [ "$ALLOW_INFRA" = "true" ]; then args+=(--allow-infra); fi
+          python -I -m a2c_handoff commit "${args[@]}"
+
+      - name: Push the branch
+        env:
+          BRANCH: ${{ steps.commit.outputs.branch }}
+          BASE: ${{ steps.commit.outputs.base }}
+          SIGNED: ${{ inputs.signed }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$SIGNED" = "true" ]; then
+            python -I -m a2c_signed_push --branch "$BRANCH" --base "$BASE"
+          else
+            git push origin "$BRANCH"
+          fi
+
+      - name: Open the pull request (review is the gate)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.commit.outputs.branch }}
+          SUBJECT: ${{ steps.commit.outputs.subject }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REQUESTER: ${{ github.triggering_actor }}
+        run: |
+          {
+            echo "Requested by @$REQUESTER with aidlc-change; run: $RUN_URL"
+            echo
+            echo "The job \`check\` of this run ran the project's tests with this change, before this pull request was opened."
+            echo
+            echo '```json'; cat "$RUNNER_TEMP/handoff/result.json"; echo '```'
+            echo
+            echo "Merge or rebase this pull request; a squash merge must keep the commit trailers."
+            echo "Where the repository has a second reviewer, the requester should not be the only approver."
+          } > "$RUNNER_TEMP/pr-body.md"
+          if ! gh pr create --head "$BRANCH" --base "$DEFAULT_BRANCH" --title "$SUBJECT" --body-file "$RUNNER_TEMP/pr-body.md"; then
+            echo "::error::The branch $BRANCH is pushed, but the pull request could not be opened. If GitHub says Actions may not create pull requests: Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests. Or open it yourself: gh pr create --head $BRANCH --fill"
+            exit 1
+          fi
