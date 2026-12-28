@@ -3119,7 +3119,7 @@
           "kind": "flag",
           "type": "boolean",
           "required": false,
-          "help": "allow Terraform, CI and container files in the plan"
+          "help": "allow Terraform, CI and container files, and the rule files of coding agents, in the plan"
         },
         {
           "dest": "author",
@@ -3242,7 +3242,7 @@
           "kind": "flag",
           "type": "boolean",
           "required": false,
-          "help": "a maintainer's allowance for infrastructure files"
+          "help": "a maintainer's allowance for infrastructure and CI files and for the rule files of coding agents"
         },
         {
           "dest": "allow_regeneration",

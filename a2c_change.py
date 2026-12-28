@@ -809,11 +809,21 @@ def _test_command(project: Path, given: Optional[str]) -> Optional[List[str]]:
     return [sys.executable, '-m', 'pytest', '-q', '-x', '-p', 'no:cacheprovider']
 
 
+# What a GitHub job gives its steps, and no test needs (A2C-083). This is a second line: a process can also look
+# at its parent, so the workflow runs the tests in a job that has no such token
+JOB_CREDENTIALS = ('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL',
+                   'ACTIONS_RUNTIME_TOKEN', 'MODEL_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_GHA_CREDS_PATH',
+                   'CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE')
+
+
 def run_tests(project: Path, command: Optional[List[str]], timeout: int = 900,
               why_not: str = 'no tests found') -> Tuple[Optional[bool], str]:
     if command is None:
         return None, why_not
     env = dict(os.environ)
+    if env.get('GITHUB_ACTIONS') == 'true':
+        for name in (*JOB_CREDENTIALS, env.get('MODEL_API_KEY_ENV', '')):
+            env.pop(name, None)
     src = project / 'src'
     env['PYTHONPATH'] = os.pathsep.join([p for p in (str(src) if src.is_dir() else str(project),
                                                      env.get('PYTHONPATH', '')) if p])
