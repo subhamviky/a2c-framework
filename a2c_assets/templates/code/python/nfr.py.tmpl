@@ -7,7 +7,8 @@ retry with backoff, the idempotency claim helper and graceful shutdown.
 import random
 import signal
 import time
-from typing import Any, Callable, Dict, Optional, TypeVar
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from e2a.core import is_retryable
 from e2a_base import BaseIdempotencyStore, CircuitBreaker, ClaimStatus, RetryBudget
@@ -24,8 +25,9 @@ class DuplicateInFlightError(RuntimeError):
     """Another worker owns this idempotency key right now."""
 
 
-def call_with_resilience(action: Callable[[], T], breaker: CircuitBreaker,
-                         budget: Optional[RetryBudget] = None, retries: int = 3,
+# the newer form def name[T](...) needs Python 3.12, and a project may run on 3.11
+def call_with_resilience(action: Callable[[], T], breaker: CircuitBreaker,  # noqa: RUF100, UP047
+                         budget: RetryBudget | None = None, retries: int = 3,
                          base_delay: float = 0.05, *, idempotent: bool = False,
                          sleep: Callable[[float], None] = time.sleep) -> T:
     """Run `action` behind a circuit breaker.
@@ -56,7 +58,7 @@ def call_with_resilience(action: Callable[[], T], breaker: CircuitBreaker,
 
 
 def run_idempotent(store: BaseIdempotencyStore, request_id: str, tenant_id: str,
-                   action: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
+                   action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     """Execute `action` at most once per (tenant, request_id): an atomic claim,
     then complete on success or fail (retryable) on error. A replay returns
     the stored result instead of executing again."""

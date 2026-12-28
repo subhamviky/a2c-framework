@@ -10,9 +10,9 @@ import logging
 import time
 import uuid
 from collections import deque
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Deque, Dict, Iterator
 
 correlation_id: ContextVar[str] = ContextVar("correlation_id", default="")
 logger = logging.getLogger("{{project_slug}}")
@@ -49,8 +49,8 @@ class Metrics:
     """In-process counters and latency samples."""
 
     def __init__(self) -> None:
-        self.counters: Dict[str, int] = {}
-        self.latencies_ms: Dict[str, Deque[float]] = {}
+        self.counters: dict[str, int] = {}
+        self.latencies_ms: dict[str, deque[float]] = {}
 
     def increment(self, name: str, value: int = 1) -> None:
         self.counters[name] = self.counters.get(name, 0) + value
@@ -62,7 +62,7 @@ class Metrics:
         samples = sorted(self.latencies_ms.get(name, []))
         if not samples:
             return 0.0
-        return samples[min(len(samples) - 1, int(round(0.95 * (len(samples) - 1))))]
+        return samples[min(len(samples) - 1, round(0.95 * (len(samples) - 1)))]
 
 
 metrics = Metrics()

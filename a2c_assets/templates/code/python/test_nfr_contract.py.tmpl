@@ -18,8 +18,8 @@ _spec.loader.exec_module(nfr)
 
 class Flaky:
     """Fails `failures` times with `error`, then returns 'ok'."""
-    def __init__(self, failures, error=RuntimeError("down")):
-        self.calls, self.failures, self.error = 0, failures, error
+    def __init__(self, failures, error=None):
+        self.calls, self.failures, self.error = 0, failures, error or RuntimeError("down")
 
     def __call__(self):
         self.calls += 1
