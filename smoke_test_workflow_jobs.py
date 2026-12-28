@@ -220,6 +220,15 @@ for result in ('skipped', 'cancelled'):
     run.results['project-code'] = result
     check(f'A2C-092 verify also fails when project-code was {result}', not run.job('verify') and result in run.out['verify'])
 
+# the caller that the reference shows
+REFERENCE = (HERE / 'docs/A2C_FRAMEWORK_REFERENCE.md').read_text(encoding='utf-8')
+shown = yaml.safe_load(re.search(r'```yaml\n(name: aidlc-verify\n.*?)```', REFERENCE, re.S)[1])
+caller = shown['jobs']['aidlc-verify']
+check('the caller in the reference has the permissions, the events, one tag and only inputs that exist',
+      caller['permissions'] == run.workflow['permissions'] and {'labeled', 'unlabeled'} <= set(shown[True]['pull_request']['types'])
+      and caller['uses'].rpartition('@')[2] == caller['with']['a2c_ref']
+      and set(caller['with']) <= set(run.workflow[True]['workflow_call']['inputs']))
+
 # ------------------------------------------------------------------ A2C-107: Java
 POM = '<project><dependencies><dependency><artifactId>e2a-core</artifactId>\n<version>1.24.0</version></dependency></dependencies></project>\n'
 CODE = 'src/main/java/App.java'

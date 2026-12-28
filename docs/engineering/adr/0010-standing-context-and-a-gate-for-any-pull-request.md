@@ -37,3 +37,8 @@ Writing `.a2c/` records and declarations needs a maintainer's allowance, a label
 
 - A label alone was no proof: whoever may edit a pull request can set one, and it stayed for later commits. On GitHub it now counts only when a maintainer who did not open the pull request set it after the last push. A repository with one maintainer can name that person in a repository variable.
 - A pull request can still bring a workflow that does not call the gate. A script in the repository cannot prevent this. `CODEOWNERS` and a ruleset can.
+
+## Update, v1.21.0
+
+- The strict label rule stays the default. Agents open pull requests from an account of their own, so that the owner's label counts. `AIDLC_SOLE_MAINTAINER` is an exception, not for normal use.
+- Maven and the caller's install and test commands ran code of the pull request in the job of the gate, and could change its answer. On GitHub they run in a job of their own now. The check to require keeps its name, `verify`, and fails when that job does. The GitLab template still has one job.

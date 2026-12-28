@@ -690,6 +690,7 @@ aidlc-build --upgrade <project> --commit
 - **Records**: `.a2c/changes/<change-id>.json` (prompt, plan and test output redacted for secrets; the prompt also as its hash only), the next release's version, a `CHANGELOG.md` entry under *Unreleased*, `origins` in the manifest (a changed file is never replaced by `--upgrade`), and one audit event on the `a2c.audit` logger.
 - **Workflows**: `aidlc-scaffold.yml` and `aidlc-change.yml` push with `git push` (the developer is the author, the bot the committer; unsigned) and keep the run's log and the model's answers as an artifact. `signed: true` (repositories that require signed commits): `a2c_signed_push` has GitHub's bot author and sign the commit, with the developer as `Co-authored-by`. A push that failed after it made the branch can simply run again; a branch with other commits is refused.
 - **`aidlc-change.yml` has three jobs (v1.20.0)**, so code the model wrote never runs beside a token that can write. `propose` has the model's credentials and a token that only reads; it checks the change without running it (a Java change is compiled). `check` runs the project's tests with no secret, no `id-token` and a token that only reads. `open` pushes and opens the pull request, and runs nothing of the change. The patch, the commit's data and the result travel between them, and `check` and `open` compare their SHA-256 with the one of `propose` (`a2c_handoff`). The change record says that the tests did not run in `propose`; the pull request links the run where they did. The job `check` can still use the network.
+- **`aidlc-scaffold.yml` has two jobs (v1.21.0)**, for the same reason. `generate` runs `aidlc-build` with a token that only reads. `push` makes the same commit again from an artifact, compares its SHA-256 with the one of `generate`, and pushes it; it runs nothing of the service. It accepts only new files: the folder of the project, and the project's own workflows and Copilot instructions at the repository root. The inputs are as before; use the same tag in `uses` and `a2c_ref`. This was not tried in a real run on GitHub.
 - **The key of the model's provider** is the one secret `model_api_key`, and `model_api_key_env` names the variable in which the profile looks for it, for example `GEMINI_API_KEY`. Only the step that calls the model gets it. A profile that needs no key (Google Cloud federation) or `llm: replay:<file>` needs neither. This was not tried with a real provider account.
 
 **Project policy** (`.a2c/policy.json`, written by people):
@@ -710,7 +711,7 @@ Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a re
 |---|---|
 | paths | `.a2c/` or `.env.example` changed without `--allow-regeneration`; a declaration (`pyproject.toml`, `pom.xml`, `setup.py`, lock, requirements and constraints files, and the manifests of Node, Go and Gradle) changed without it; Terraform, CI (GitHub, GitLab, Jenkins, Azure Pipelines, CodeBuild, Cloud Build and others), Dockerfile, Containerfile or compose changed without `--allow-infra`; a rule or settings file of a coding agent (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.mcp.json`, `.codex/`, `.cursor/`, `.vscode/`, `.devcontainer/`, Copilot's files under `.github/` and others) changed without it, unless the file is exactly as A2C wrote it (its hash in the manifest of the project, or in any manifest with the regeneration allowance); any other `.env*` file changed. CI files and agent files are checked in the whole repository, the others in the project folder (v1.20.0). The names are in `a2c_change.INFRA`, `PIPELINE`, `AGENT_FILES` and `DEPENDENCIES`, the same for `aidlc-change`. A list of names is never complete |
 | fewer_tests | the changed test and evaluation files together have fewer tests, fewer tests that run (a skip or `xfail` counts as not run), fewer checks, or fewer files, cases or expectations in `evals/` than before, without `--allow-fewer-tests` (v1.19.0). Tests are pytest functions in `test_*.py` and `*_test.py`, and JUnit tests in `src/test`. A Python test that ran before and is skipped now is also reported when new tests were added. A renamed or moved test counts the same. The gate counts and does not judge: a test replaced by an empty one, or an expectation with another value, is for the review |
-| compile | a changed Python file does not compile; in a Maven project, a changed Java file does not compile or Maven is missing |
+| compile | a changed Python file does not compile; in a Maven project, a changed Java file does not compile or Maven is missing. With `--no-project-code` Java is not compiled, and the report says so (v1.21.0) |
 | conformance | `e2a.conformance` reports a finding the base did not have (compared without line numbers, so moved code is not new) |
 | secret_scan | E2A's `SECRET_PATTERNS` match a changed file |
 | critic_concurrency | the A2C critic's rules match a changed Python file |
@@ -726,9 +727,12 @@ An `aidlc-build --upgrade` or `aidlc-change` pull request writes `.a2c/` records
 - this person has the role write, maintain or admin, and did not open the pull request;
 - it was set after the last push, and the base branch was not changed since. After another commit, a maintainer removes the label and sets it again.
 
-What cannot be read gives no allowance, and the run says why. The time of the last push comes from GitHub's record of the branch, not from the dates in the commits. The calling job needs two things:
+What cannot be read gives no allowance, and the run says why. The time of the last push comes from GitHub's record of the branch, not from the dates in the commits.
+
+**The workflow in your repository.** This is a complete caller, for example `.github/workflows/aidlc-verify.yml`:
 
 ```yaml
+name: aidlc-verify
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -737,7 +741,26 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@v1.21.0
+    with:
+      project: reconciliation-service
+      a2c_ref: v1.21.0
+      allow_infra: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-infra') }}
+      allow_regeneration: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:regeneration') }}
+      allow_fewer_tests: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-fewer-tests') }}
 ```
+
+A caller that moves here from v1.19.0 or earlier needs three things:
+
+- `pull-requests: read` beside `contents: read`. Without it, GitHub does not start the workflow.
+- the events `labeled` and `unlabeled`. Without them, a label starts no new run.
+- the same tag in `uses` and in `a2c_ref`. The workflow calls programs and options of its own version, so an older `a2c_ref` fails.
+
+Require one check, `aidlc-verify / verify`: the name of your job, then the name of the job in the reusable workflow.
+
+**Agents open pull requests from another account.** The person who opened a pull request cannot allow it. So give your agents an account of their own, or a GitHub App: then they are the author, and your label counts. This strict rule is the default and fits normal use. Do not set `AIDLC_SOLE_MAINTAINER` for normal use; it gives the rule up for one person.
+
+**Code of the pull request runs in a job of its own (v1.21.0).** Maven, `install_command` and `test_command` run code of the pull request, and that code could change the gate beside it. So the workflow has two jobs. `project-code` compiles a Java project with a changed Java file, after it installed Java 21 and e2a-java at the version the `pom.xml` names, and runs your two commands. It has no secret, and a token that only reads. `verify` is the gate: it only reads files (`aidlc-verify --no-project-code`), takes from the other job only whether it succeeded, and fails when it did not. The commands and the inputs are as before, with two differences: the tests also run when the gate finds something, and the report of the gate no longer has their result, which is in the log of `project-code`. Code of the pull request can still make its own tests pass; "fewer tests" and the review are for that. The GitLab template still has one job. What GitHub does with the two jobs was not tried in a real run; the steps of both are tested offline.
 
 Two variables of the repository change who counts (Settings > Secrets and variables > Actions > Variables; a pull request cannot change them):
 
@@ -748,7 +771,7 @@ Two variables of the repository change who counts (Settings > Secrets and variab
 
 Set `AIDLC_MAINTAINERS` when an agent has a user account of its own with the role write: to GitHub that is a person too. GitHub may not pass variables to a pull request from a fork; then everybody with the role counts, but still not the person who opened it.
 
-**If you are the only maintainer:** without a setting, you cannot allow a pull request you opened yourself. The better way is to let agents open pull requests under another account, or through `aidlc-change.yml`, whose pull requests the workflow opens; then you are not the author and your label counts. Otherwise set `AIDLC_SOLE_MAINTAINER` to your login. Then your label only says that you looked. An agent that works with your own token looks like you to GitHub, so do not give one a token that can set labels.
+**If you are the only maintainer:** without a setting, you cannot allow a pull request you opened yourself. The better way is to let agents open pull requests under another account, or through `aidlc-change.yml`, whose pull requests the workflow opens; then you are not the author and your label counts. `AIDLC_SOLE_MAINTAINER` with your login is the exception for a repository where that is not possible. Then your label only says that you looked. An agent that works with your own token looks like you to GitHub, so do not give one a token that can set labels.
 
 On GitLab, `ci-templates/aidlc-verify.gitlab-ci.yml` still reads the labels only: it does not know who set them. There, restrict who may edit merge requests.
 
@@ -767,7 +790,7 @@ On GitLab, `ci-templates/aidlc-verify.gitlab-ci.yml` still reads the labels only
    **/.cursor/         @your-login
    ```
 
-2. a ruleset (or branch protection) for the main branch that requires a pull request, a review from code owners, a new review after a push, and the check `aidlc-verify`. In an organization, a ruleset can also require a workflow from another repository, if your plan has it. Nobody can approve an own pull request: if you are alone, put yourself on the bypass list, and the rule still holds for agents and bots with another account.
+2. a ruleset (or branch protection) for the main branch that requires a pull request, a review from code owners, a new review after a push, and the check `aidlc-verify / verify`. In an organization, a ruleset can also require a workflow from another repository, if your plan has it. Nobody can approve an own pull request: if you are alone, put yourself on the bypass list, and the rule still holds for agents and bots with another account.
 
 The names of agent files are a list, and a list is never complete. `CLAUDE.md` can import other files, and the gate does not follow them.
 

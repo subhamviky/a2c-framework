@@ -465,7 +465,8 @@ aidlc-change --project orders --prompt "Refuse orders above the customer's credi
   event per run goes to the `a2c.audit` logger.
 - **Workflows**: `aidlc-scaffold.yml` and `aidlc-change.yml` commit as the developer (the bot is the
   committer) and keep the run's log and the model's answers. `aidlc-change.yml` has three jobs: the model
-  proposes, the tests run without a secret or a token that can write, then the pull request is opened. `signed: true`, for repositories that
+  proposes, the tests run without a secret or a token that can write, then the pull request is opened.
+  `aidlc-scaffold.yml` has two: it generates without a token that can write, then pushes. `signed: true`, for repositories that
   require signed commits: GitHub's bot authors and signs, the developer is `Co-authored-by`.
 - Python projects since v1.5.0; Java projects (Maven, e2a-java) since v1.5.1: the methods e2a-java
   declares `final` are never touched, and Maven compiles and tests every attempt.
@@ -481,7 +482,7 @@ A team can use a managed coding agent (Claude Code, OpenAI Codex, the GitHub Cop
 aidlc-verify --project reconciliation-service --base origin/main      # exit 0 passed, 1 failed, 2 usage or not committed
 ```
 
-In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make the job a required check. The three allowances (infrastructure, regeneration, fewer tests) come from labels. On GitHub a label counts only when a maintainer who did not open the pull request set it after the last push. The gate cannot protect the workflow that calls it: use `CODEOWNERS` and a ruleset. Both, and the setting for a repository with one maintainer, are in the [reference, section 12](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100). A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.
+In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make `aidlc-verify / verify` a required check; code of the pull request (Maven, your install and test commands) runs in another job, `project-code`. The three allowances (infrastructure, regeneration, fewer tests) come from labels. On GitHub a label counts only when a maintainer who did not open the pull request set it after the last push. The gate cannot protect the workflow that calls it: use `CODEOWNERS` and a ruleset. So let agents open pull requests from an account of their own. A complete caller workflow and these rules are in the [reference, section 12](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100). A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.
 
 **What this proves, and what it does not.** `smoke_test_verify.py` builds a service and runs the gate on a passing change and on each kind of failing change, offline. The files tell a coding agent the rules; they enforce nothing. The gate enforces what it checks and nothing more: a change that passes it can still be wrong, which is why review and the project's own tests stay.
 
