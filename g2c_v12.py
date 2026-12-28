@@ -170,6 +170,12 @@ def normalize(harness: Dict[str, Any], as_key: Callable[[Any], Any] = lambda val
     unknown = [s for s in stages if s not in STAGES]
     if unknown:
         raise HarnessError(f"governance: unknown stage(s) {unknown}; known: {sorted(STAGES)}")
+    # E2A v1.26.0 refuses such an agent (MODEL_AFTER_APPROVAL): it asks the model again after the decision
+    both = [a['name'] for a in out if a['kind'] == 'model' and a['writes']] if 'approval' in stages else []
+    if both:
+        raise HarnessError(f'agent(s) {both}: with an approval stage, a model agent must not write, because the approver '
+                           'did not see the answer that it writes. Let the model agent propose, and add a '
+                           'deterministic agent that writes')
     profile = harness.get('provider_profile') or DEFAULT_PROFILE
     if not re.match(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$', str(profile)):
         raise HarnessError(f'provider_profile {profile!r}: a profile name (letters, digits, _ . -)')

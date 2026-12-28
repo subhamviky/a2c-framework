@@ -139,6 +139,9 @@ check('a stage e2a-java does not have is refused, naming the ones it has', refus
 check('a schema may not declare a field that controls the run (A2C-047)', refused(
     lambda: g2c_java12.normalize({'agents': [{'name': 'A', 'output_schema': {'properties': {'approval_granted': {}}}}]}),
     'may not declare'))
+check('a model agent may not write in a harness with an approval', refused(
+    lambda: g2c_java12.normalize({'agents': [{'name': 'A', 'writes': ['pay']}], 'governance': {'stages': ['approval']}}),
+    'must not write'))
 unmarked = g2c_java12.normalize({'agents': [{'name': 'Pay', 'kind': 'deterministic', 'writes': ['pay']}],
                                  'workflow': {'steps': [{'step': 'pay', 'agent': 'Pay'}]}})
 check('a step with a writing agent is material, also when the declaration forgot it',

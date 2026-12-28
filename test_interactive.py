@@ -88,15 +88,15 @@ def test_adaptive_turn_and_follow_up_with_offline_transport(setup, specialist):
                       and facts[0]["capability_id"] == "engineering.read_source",
                       prices=Prices(0))
         question = "What does this repository do?" if version == 0 else "What did it verify?"
-        result = session.investigate(owner, "session", version, str(version), question, **kwargs)
-        assert result.verified and result.text == answer and result.version == version + 1
+        result = session.investigate(owner, "session", 2 * version, str(version), question, **kwargs)
+        assert result.verified and result.text == answer and result.version == 2 * version + 2
         assert len(replay.requests) == 2
         if version:
             assert ("What does this repository do?" in str(replay.requests)) == (version == 1)
         if version == 2:
             assert "revised service verifies ledger receipts" in str(replay.requests)
         with pytest.raises(ConversationConflict):
-            session.investigate(owner, "session", version, str(version), question, **kwargs)
+            session.investigate(owner, "session", 2 * version, str(version), question, **kwargs)
 
 
 def test_local_cli_requires_explicit_model_policy(setup, monkeypatch, capsys):
@@ -111,6 +111,37 @@ def test_local_cli_requires_explicit_model_policy(setup, monkeypatch, capsys):
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert lines[1]["text"] == "[source withheld without a redactor]"
     assert "explicit trusted policy factory" in lines[2]["error"]
+
+
+def test_local_cli_goes_on_after_a_turn_that_raised(setup, monkeypatch, capsys):
+    pytest.importorskip("e2a_orchestration")
+    pytest.importorskip("langchain")
+    import json
+    from io import StringIO
+    from types import ModuleType
+    import sys
+    from a2c_interactive import main
+    from e2a_orchestration.adaptive.agents import AdaptiveEvidenceAgent
+
+    outcomes = iter([ValueError("bad policy"), {"evaluation": "ACCEPTED", "response": {"text": "verified"}}])
+
+    def investigate(self, question, history=()):
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(AdaptiveEvidenceAgent, "investigate", investigate)
+    from e2a_orchestration.adaptive.middleware import Prices
+    policy = ModuleType("failing_policy")
+    policy.build = lambda: {"redact": str, "config": {"llm_service": object()}, "evaluate": lambda *_: True,
+                            "prices": Prices(0)}
+    monkeypatch.setitem(sys.modules, policy.__name__, policy)
+    monkeypatch.setattr("sys.stdin", StringIO("first\nsecond\n/quit\n"))
+    assert main([str(setup[0]), "--allow", "README.md", "--policy-factory", "failing_policy:build"]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert lines[1] == {"error": "bad policy"}
+    assert lines[2] == {"text": "verified", "version": 4, "verified": True}
 
 
 @pytest.mark.parametrize("tool, query", [("shell", "git status"), ("read_source", "private.txt"),
@@ -129,7 +160,7 @@ def test_model_cannot_expand_repository_permissions(setup, tool, query):
                                  config={"llm_service": service, "adaptive_tokens": 20000},
                                  evaluate=lambda *_: pytest.fail("Unauthorized evidence reached evaluation"),
                                  prices=Prices(0))
-    assert not result.verified and result.version == 0
+    assert not result.verified and result.version == 2
     assert (root / "private.txt").read_text() == "not granted"
 
 
