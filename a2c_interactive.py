@@ -443,6 +443,8 @@ def main(argv=None):
             elif not policy:
                 output = {"error": "Investigation requires an explicit trusted policy factory"}
             else:
+                # a turn that ended with an error has moved the version
+                version = session.store.load(owner, conversation_id).version
                 application_policy = {key: policy[key] for key in ("config", "evaluate", "prices")}
                 answer = session.investigate(owner, conversation_id, version, uuid4().hex,
                                              request, **application_policy)

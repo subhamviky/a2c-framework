@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.20.1 · E2A v1.27.0
+
+- **A2C and new Python services install E2A v1.27.0.** Adaptive scaffolds and `a2c-framework[interactive]` use orchestration v0.6.0; the interactive session is tested with managed providers v0.6.1. New Java services stay on e2a-java 1.24.0. In a new Python service, an agent that needs an approval, calls a model and has `_act()` is refused before the model call (`MODEL_AFTER_APPROVAL`): one step proposes, and a later step without a model posts.
+- **G2C refuses a model agent with `writes` when the governance has an `approval` stage. Behaviour change, Python and Java.** The model is asked again after the decision, so it could write something that nobody approved. Declare two agents: a model agent that proposes, and a `deterministic` agent that writes. Java services have no check for this at run time.
+- **`aidlc-session` goes on after a turn that ended with an error.** A turn is now reserved in the conversation, so its version goes up by 2 for each question, also when the answer could not be verified. A program that calls `EngineeringSession.investigate()` must pass the `version` of the last answer. After an exception it must load the conversation again for its version.
+
+**For an existing project:** nothing changes until you raise its E2A version. Then read "To upgrade" of v1.26.0 and v1.27.0 in the [E2A changelog](https://github.com/subhamviky/e2a-framework/blob/v1.27.0/CHANGELOG.md).
+
 ## v1.20.0 · Allowances only a maintainer can give, a login on AWS, and E2A v1.25.0
 
 **If you call `aidlc-verify.yml` or `aidlc-change.yml`, or deploy with the generated infrastructure, read "For an existing project" first.** Nothing here was tried in a real cloud account or with a real provider key.

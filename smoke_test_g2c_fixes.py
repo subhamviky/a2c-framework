@@ -553,7 +553,8 @@ def a2c_050_names():
             request = agent(out / 'a', generator_type='a2c_inherited', agent_name=value, runtime=runtime)
             check(f'A2C-050: an A2C assistant for {runtime} cannot be called {value!r}', refusal(request) != '' and files(out) == {})
     # names with a hyphen or a dot are mapped to a class name; two names must not become one class
-    r = generate(declared(folder(), agents=[{'name': 'RouterAgent', 'reads': ['get-price', 'orders.get'], 'writes': ['pay.now']}],
+    r = generate(declared(folder(), agents=[{'name': 'RouterAgent', 'kind': 'deterministic',
+                                             'reads': ['get-price', 'orders.get'], 'writes': ['pay.now']}],
                           workflow=None))
     run = pytest(r['project_root'])
     check('A2C-050: tools with a hyphen or a dot still work, and the generated tests pass', run.returncode == 0, run.stdout[-600:])

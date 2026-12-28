@@ -40,6 +40,11 @@ check('G-1 a workflow step naming an unknown agent is refused', refused(lambda: 
     {'agents': ['A'], 'workflow': {'steps': [{'step': 's', 'agent': 'B'}]}}), 'unknown agent'))
 check('G-1 an unknown governance stage is refused',
       refused(lambda: g2c_v12.normalize({'agents': ['A'], 'governance': {'stages': ['magic']}}), 'unknown stage'))
+writes = {'agents': [{'name': 'A', 'writes': ['post']}], 'governance': {'stages': ['approval']}}
+check('a model agent may not write in a harness with an approval', refused(lambda: g2c_v12.normalize(writes),
+                                                                           'must not write'))
+g2c_v12.normalize(writes | {'governance': {'stages': ['capacity']}})
+g2c_v12.normalize(writes | {'agents': [{'name': 'A', 'kind': 'deterministic', 'writes': ['post']}]})
 check('G-2 an output schema needs a model step', refused(lambda: g2c_v12.normalize(
     {'agents': [{'name': 'A', 'kind': 'deterministic', 'output_schema': {'type': 'object'}}]}), "needs kind 'model'"))
 
