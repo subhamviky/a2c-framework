@@ -7,7 +7,7 @@ from pathlib import Path
 
 from a2c_cli import build
 from a2c_concurrency import InMemoryClaimStore
-from a2c_upgrade import upgrade
+from a2c_upgrade import generated_files, upgrade
 from e2a_inherited_class_generator import E2AInheritedClassGenerator
 from generator_factory import GeneratorFactory
 
@@ -167,6 +167,27 @@ try:
           '# mine' in tf.read_text(encoding='utf-8') and after['files'].keys() == manifest['files'].keys())
 finally:
     os.chdir(cwd)
+
+# A2C-106: a second build does not take the files a person added for its own
+for name, layout in (('agents-python', 'single'), ('agents-java', 'monorepo'), ('declarations-aws', 'monorepo')):
+    out, request = folder(), example(name)
+    request['context']['repository_layout'] = layout
+    request['_request_dir'] = str(HERE / 'examples' / 'requests')              # its contract is a file there
+    root = Path(build(copy.deepcopy(request), out)['project_root'])
+    stored = root / '.a2c' / 'manifest.json'
+    first = json.loads(stored.read_text(encoding='utf-8'))['files']
+    check(f'A2C-106 {name}: the first manifest lists every file of the build', len(first) > 20
+          and first == generated_files(out, root.name))
+    mine = [root / 'NOTES.md', root / 'src' / 'mine.txt', root / 'infra' / 'mine.tf']
+    for path in mine:
+        path.write_text('mine\n', encoding='utf-8')
+    check(f'A2C-106 {name}: a second build records the same files, and not the ones a person added',
+          build(copy.deepcopy(request), out)['success'] and json.loads(stored.read_text(encoding='utf-8'))['files'] == first)
+    mine[0].write_text('mine, and changed\n', encoding='utf-8')
+    check(f'A2C-106 {name}: so a change to such a file stops no later build', build(copy.deepcopy(request), out)['success'])
+    report = upgrade(root, lambda upgraded, to: build({**upgraded, '_request_dir': request['_request_dir']}, to))
+    check(f'A2C-106 {name}: and an upgrade does not report it', not any('mine' in rel or 'NOTES' in rel for rel in (
+        report['no_longer_generated'] + report['yours'])) and all(path.is_file() for path in mine))
 
 # monorepo: the workflows live outside the project folder
 out, request = folder(), example('agents-python')
