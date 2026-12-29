@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: subhamviky/e2a-framework
-          ref: v1.25.0
+          ref: v1.28.0      # e2a-java 1.25.0
           path: e2a-java
       - uses: actions/setup-python@v6
         with:

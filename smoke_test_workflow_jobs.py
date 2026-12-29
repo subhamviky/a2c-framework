@@ -16,6 +16,7 @@ import yaml
 import a2c_handoff as H
 import a2c_verify as V
 from a2c_provenance import Developer
+from base_project_bootstrapper import E2A_JAVA_TAGS
 
 passed = 0
 HERE = Path(__file__).resolve().parent
@@ -241,6 +242,13 @@ result, log = run.all(), LOG.read_text()
 check('A2C-107 a changed Java file: e2a-java is installed at the version of the pom, then the project is compiled', result == 'success'
       and '--branch v1.24.0 https://github.com/subhamviky/e2a-framework.git' in log
       and log.index('e2a/java/pom.xml install -DskipTests') < log.index('mvn -B -q -DskipTests test-compile in svc'), log + str(run.out))
+commit(java, {'svc/pom.xml': POM.replace('1.24.0', '1.25.0'), f'svc/{CODE}': 'class App { int y; }\n'}, 'newer')
+Run(VERIFY, java, 'newer', project='svc').all()
+check('A2C-107 e2a-java 1.25.0 comes from the tag that holds it', '--branch v1.28.0 ' in LOG.read_text())
+check('... with one rule in every workflow, the GitLab template and the generated projects', all(
+    (HERE / rel).read_text().count(f'"$v" = {version} ]; then v={tag}; fi') == (HERE / rel).read_text().count('--branch "v$v"') > 0
+    for version, tag in E2A_JAVA_TAGS.items()
+    for rel in ('.github/workflows/aidlc-verify.yml', '.github/workflows/aidlc-change.yml', 'ci-templates/aidlc-verify.gitlab-ci.yml')))
 check('A2C-107 a job with Java 21 is set up for it', any('setup-java' in s.get('uses', '') and s['with']['java-version'] == '21'
                                                        and s['if'] == "steps.java.outputs.project == 'true'" for s in run.jobs['project-code']['steps']))
 check('A2C-092 verify starts no Maven, and its report says so', log.count('test-compile') == 1

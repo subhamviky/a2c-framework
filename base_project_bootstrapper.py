@@ -46,6 +46,10 @@ _FORMS = {
 }
 _LINE_OR_CONTROL = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029]')
 
+# The tag of e2a-framework that holds a version of e2a-java, where the two numbers differ. The workflows aidlc-verify.yml
+# and aidlc-change.yml and the GitLab template have the same rule
+E2A_JAVA_TAGS = {'1.25.0': '1.28.0'}
+
 # v1.13.0: which request built this folder, and whether that run finished (A2C-001, A2C-002)
 SCAFFOLD_MARKER = Path('.a2c') / 'scaffold.json'
 # v1.18.0 (A2C-006): how an order arrived. The same order through another door is the same order
@@ -1740,6 +1744,7 @@ mvn test
         jv   = request.get('java_source_version', '21')
         port = int(request.get('port', 8080))
         e2a = request.get('e2a_java')      # D-01: e2a-java, built from E2A's tag (no package registry)
+        e2a = E2A_JAVA_TAGS.get(e2a, e2a)
         build = (f'''RUN apk add --no-cache maven git \\
  && git clone -q --depth 1 --branch v{e2a} https://github.com/subhamviky/e2a-framework.git /e2a \\
  && mvn -B -q -f /e2a/java/pom.xml install -DskipTests
@@ -1809,7 +1814,7 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
                 f'          java-version: "{jv}"\n          cache: maven\n'
                 + (f'      - name: Install e2a-java {request["e2a_java"]} (built from E2A\'s tag; no package registry)\n'
                    f'        run: |\n'
-                   f'          git clone -q --depth 1 --branch v{request["e2a_java"]} '
+                   f'          git clone -q --depth 1 --branch v{E2A_JAVA_TAGS.get(request["e2a_java"], request["e2a_java"])} '
                    f'https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"\n'
                    f'          mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests\n'
                    if request.get('e2a_java') else '')

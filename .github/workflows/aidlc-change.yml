@@ -110,6 +110,7 @@ jobs:
         run: |
           v=$(python -c "import re, sys; m = re.search(r'<artifactId>e2a-core</artifactId>\s*<version>([^<]+)', open(sys.argv[1]).read()); print(m.group(1) if m else '')" "$PROJECT/pom.xml")
           if [ -n "$v" ]; then
+            if [ "$v" = 1.25.0 ]; then v=1.28.0; fi      # E2A's tag v1.25.0 holds e2a-java 1.24.0
             git clone -q --depth 1 --branch "v$v" https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"
             mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests
           fi
@@ -228,6 +229,7 @@ jobs:
         run: |
           v=$(python -c "import re, sys; m = re.search(r'<artifactId>e2a-core</artifactId>\s*<version>([^<]+)', open(sys.argv[1]).read()); print(m.group(1) if m else '')" "$PROJECT/pom.xml")
           if [ -n "$v" ]; then
+            if [ "$v" = 1.25.0 ]; then v=1.28.0; fi      # E2A's tag v1.25.0 holds e2a-java 1.24.0
             git clone -q --depth 1 --branch "v$v" https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"
             mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests
           fi

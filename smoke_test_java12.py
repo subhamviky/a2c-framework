@@ -5,6 +5,7 @@ the local Maven repository (CI installs it from E2A's tag first); otherwise that
 and says so."""
 import copy
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import g2c_java12
 from a2c_cli import build
+from base_project_bootstrapper import E2A_JAVA_TAGS
 
 passed = 0
 HERE = Path(__file__).resolve().parent
@@ -142,6 +144,13 @@ check('a schema may not declare a field that controls the run (A2C-047)', refuse
 check('a model agent may not write in a harness with an approval', refused(
     lambda: g2c_java12.normalize({'agents': [{'name': 'A', 'writes': ['pay']}], 'governance': {'stages': ['approval']}}),
     'must not write'))
+# the tag v1.25.0 of E2A holds e2a-java 1.24.0, so e2a-java 1.25.0 comes from v1.28.0
+TAG = E2A_JAVA_TAGS.get(g2c_java12.E2A_JAVA_VERSION, g2c_java12.E2A_JAVA_VERSION)
+if os.getenv('E2A_REFERENCE_PATH'):
+    java_pom = (Path(os.environ['E2A_REFERENCE_PATH']).parent / 'java/pom.xml')
+    if java_pom.is_file() and f'\nversion = "{TAG}"' in (java_pom.parents[1] / 'pyproject.toml').read_text():
+        check('that tag of E2A holds the e2a-java version of a new project',
+              f'<version>{g2c_java12.E2A_JAVA_VERSION}</version>' in java_pom.read_text())
 unmarked = g2c_java12.normalize({'agents': [{'name': 'Pay', 'kind': 'deterministic', 'writes': ['pay']}],
                                  'workflow': {'steps': [{'step': 'pay', 'agent': 'Pay'}]}})
 check('a step with a writing agent is material, also when the declaration forgot it',
@@ -176,8 +185,9 @@ with tempfile.TemporaryDirectory() as tmp:
           and '<artifactId>e2a-test</artifactId>' in pom and f'<version>{g2c_java12.E2A_JAVA_VERSION}</version>' in pom)
     ci = (root / '.github/workflows/ci.yml').read_text()
     check('the CI installs e2a-java from E2A\'s tag before mvn verify',
-          ci.index(f'--branch v{g2c_java12.E2A_JAVA_VERSION}') < ci.index('mvn -B verify'))
-    check('the Dockerfile installs e2a-java before the build', 'e2a-framework.git /e2a' in (root / 'Dockerfile').read_text())
+          ci.index(f'--branch v{TAG} ') < ci.index('mvn -B verify'))
+    check('the Dockerfile installs e2a-java before the build', f'--branch v{TAG} https://github.com/subhamviky/e2a-framework.git /e2a'
+          in (root / 'Dockerfile').read_text())
     (root / 'src/test/java/com/example/orders/agents/ModelAnswerTest.java').write_text(ANSWER_TEST)
     if len(sys.argv) > 1:                       # keep a copy: python smoke_test_java12.py FOLDER
         shutil.copytree(root, sys.argv[1], dirs_exist_ok=True)
