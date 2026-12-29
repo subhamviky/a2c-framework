@@ -24,7 +24,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List
 
 from a2c_assets import read_template
 from a2c_base import APPROVED_CLOUDS, MANDATORY_NFRS
@@ -33,10 +33,10 @@ import g2c_v12
 
 E2A_REF = 'v1.28.0'         # the E2A version a generated Python project installs: A2C's own pin
 from a2c_contracts import check as check_contracts, contracts_from
-from a2c_generated import changed_since_build, record_outputs, recorded_files, refusal
+from a2c_generated import changed_since_build, record_outputs, refusal
 from a2c_layout import GENERATED, LAYOUTS, foreign_root_files, move_workflows
-from a2c_upgrade import MANIFEST, VOLATILE, UpgradeError, built_files, clean_request, upgrade, write_manifest
-from a2c_provenance import CHANGES, Git, ProvenanceError, abandon_run, file_hash, finish_run, start_run
+from a2c_upgrade import MANIFEST, UpgradeError, built_files, clean_request, upgrade, write_manifest
+from a2c_provenance import ProvenanceError, abandon_run, file_hash, finish_run, start_run
 from a2c_settings import normalize as normalize_settings, terraform as settings_terraform
 from a2c_template_llm import SETTINGS_PLACEHOLDERS, build_template_llm, code_artifact_paths
 from ai_dlc_pipeline import AIDLCPipelineOrchestrator, AIDLCStaticPipeline
@@ -417,18 +417,13 @@ def main(argv=None) -> int:
             return 1
     try:
         report = build(request, Path(args.output), args.run_tests)
+    except ValueError as error:                       # a declaration that cannot be generated
         if run:
-            report['provenance'] = _finish_create(run, request, Path(args.output), report, args.signoff)
-    except BaseException as error:
-        if run:                                       # A2C-108: an error or Ctrl-C leaves no empty branch
-            _stop_create(run, error)
-        if not isinstance(error, (ValueError, ProvenanceError)):
-            raise
-        print(json.dumps({'success': False, 'errors': [str(error)]}, indent=2))      # e.g. a declaration that cannot be
-        return 1                                                                     # generated, or a hook's refusal
-    finally:
-        if run and run.lock:
-            run.lock.close()
+            abandon_run(run, model='template', outcome='refused', reason=str(error), stream=_stderr)
+        print(json.dumps({'success': False, 'errors': [str(error)]}, indent=2))
+        return 1
+    if run:
+        report['provenance'] = _finish_create(run, request, Path(args.output), report, args.signoff)
     print(json.dumps({k: report[k] for k in ('success', 'phase_reached', 'project_root', 'critic_score',
                                              'nfrs_not_checked', 'findings', 'errors', 'retryable', 'next_step', 'llm_usage', 'root_workflows',
                                              'provenance')
@@ -445,71 +440,13 @@ def _start_create(request, output: Path, author):
     project = request.get('context', {}).get('project_name')
     if not project:
         raise ProvenanceError('the request has no context.project_name')
-    target, branch, locks = Path(output).resolve() / project, f'aidlc/{project}', []
-
-    def take_over(git: Git) -> Set[str]:
-        locks.append(git.lock(f'aidlc-build-{project}.lock'))
-        return _take_over(git, target, branch, alone=locks[0] is not None)
-
-    try:
-        run = start_run(target, kind='create', branch=branch, author=author, take_over=take_over,
-                        change_parts=[project, json.dumps(clean_request(request), sort_keys=True, default=str)])
-        run.git.note_start(project, run.start_branch, run.base_commit)
-        run.git.switch_new(run.branch)
-    except BaseException:
-        if locks and locks[0]:
-            locks[0].close()
-        raise
-    run.lock = locks[0]
-    return run
-
-
-def _take_over(git: Git, target: Path, branch: str, alone: bool) -> Set[str]:
-    """A2C-108: what an interrupted `aidlc-build --commit` of this project left behind. Its empty branch is removed,
-    and the files it wrote may stay: this run goes on with them. Returns those files. Nothing that may be a
-    person's is touched: a branch with a commit stays, and files that no build recorded stop this run."""
-    project, folder = target.name, target.relative_to(git.path).as_posix()
-    noted = git.noted_start(project)
-    if target.exists() and (not noted or git.run('ls-tree', 'HEAD', '--', folder)):
-        raise ProvenanceError(f'{target} already exists: use --upgrade for an existing project')
-    if not noted:
-        return set()
-    if not alone:
-        raise ProvenanceError(f'another aidlc-build --commit for {project} is still at work in this repository')
-    start, base = noted
-    stays = git.branch_exists(branch)
-    if stays and git.run('rev-parse', f'refs/heads/{branch}') != base:
-        raise ProvenanceError(f'branch {branch} already exists, and it has commits: merge it, or rename or delete it')
-    changed, left = git.changed(), set()
+    target = Path(output).resolve() / project
     if target.exists():
-        parent = target.parent.relative_to(git.path)
-        own = set(recorded_files(target.parent, project)) - set(changed_since_build(target.parent, project))
-        own |= {f'{project}/{rel}' for rel in (*VOLATILE, *(f'.a2c/{n}.json' for n in ('scaffold', 'generated', 'manifest')))}
-        left = changed & {(parent / rel).as_posix() for rel in own}
-        others = sorted(path for path in changed - left if path.startswith(f'{folder}/'))
-        if others:
-            raise ProvenanceError(f'an earlier aidlc-build --commit for {project} was interrupted, and these files in its '
-                                  f'folder may be yours: {", ".join(others[:10])}{", ..." if len(others) > 10 else ""}. Keep '
-                                  f'a copy of what you need, delete the folder {folder} and run the command again')
-    if changed - left or not stays:
-        return left                                   # start_run refuses other work that is not committed
-    if git.current_branch() == branch:
-        git.switch_back(start if git.branch_exists(start) else 'HEAD', base)
-    if not git.held_elsewhere(base, branch):
-        raise ProvenanceError(f'branch {branch} already exists, and no other branch holds its commit {base[:12]}')
-    git.delete_branch(branch)
-    return left
-
-
-def _stop_create(run, error: BaseException) -> None:
-    """Back to the starting branch. The files stay, not committed: the next run goes on with them."""
-    if run.git.current_branch() == run.branch and run.git.head() == run.base_commit:
-        run.git.run('reset', '-q')                    # the tree was clean, so only this run staged something
-        (run.project_dir / CHANGES / f'{run.change}.json').unlink(missing_ok=True)      # of a commit that is not there
-    abandon_run(run, model='template', outcome='refused' if isinstance(error, ValueError) else 'stopped',
-                reason=str(error) if isinstance(error, ValueError) else f'{type(error).__name__}: {error}', stream=_stderr)
-    if not run.project_dir.exists():
-        run.git.forget_start(run.project_dir.name)
+        raise ProvenanceError(f'{target} already exists: use --upgrade for an existing project')
+    run = start_run(target, kind='create', branch=f'aidlc/{project}', author=author,
+                    change_parts=[project, json.dumps(clean_request(request), sort_keys=True, default=str)])
+    run.git.switch_new(run.branch)
+    return run
 
 
 def _finish_create(run, request, output: Path, report, signoff: bool):
@@ -519,9 +456,9 @@ def _finish_create(run, request, output: Path, report, signoff: bool):
                     reason='; '.join(map(str, report.get('errors') or report.get('findings') or [])), stream=_stderr)
         return {'committed': False, 'reason': 'the build did not pass; nothing was committed'}
     files = [run.rel(Path(output).resolve() / rel) for rel in built_files(Path(output), project)]
-    extra = [run.rel(run.project_dir)] + [run.rel(Path(output).resolve() / p) for p in report.get('root_workflows') or []]
+    extra = [run.rel(run.project_dir)] + [run.rel(Path(p)) for p in report.get('root_workflows') or []]
     prompt = (request.get('prompt') or {}).get('user_prompt', '')
-    made = finish_run(
+    return finish_run(
         run, subject=f'feat({project}): scaffold {project} with AI-DLC',
         body=f'Generated by aidlc-build (P0, G2C and A2C) from the request for {project}; '
              f"phase reached {report.get('phase_reached')}, critic score {report.get('critic_score')}.",
@@ -530,8 +467,6 @@ def _finish_create(run, request, output: Path, report, signoff: bool):
         verification={'phase_reached': report.get('phase_reached'), 'critic_score': report.get('critic_score'),
                       'pipeline_stages': report.get('pipeline_stages'), 'findings': report.get('findings')},
         signoff=signoff, stream=_stderr)
-    run.git.forget_start(project)
-    return made
 
 
 def _upgrade(args) -> int:

@@ -291,6 +291,21 @@ for name, spec, words in (
         ('a pattern of a date', {'type': 'string', 'format': 'date', 'pattern': '^2'}, ('X.field', 'pattern', 'date'))):
     check(f'A2C-098 {name}: refused by name', refused(lambda: checked(('x.json', obj({'field': spec}, **PARTS))), *words))
 
+# an enum with a null or with values of several types, beside rules that count for one type only; a type beside a target without one
+MIXED = {'opt': ({'enum': ['ab', None], 'minLength': 2}, ['ab', None], ['a']), 'mix': ({'enum': ['Aa', 'b', 1], 'minLength': 2}, ['Aa', 1], ['b']),
+         'number': ({'enum': [1, 2, 'x'], 'minimum': 2}, [2, 'x'], [1]), 'uuid': ({'enum': [UUID, 'no'], 'format': 'uuid'}, [UUID], ['no']),
+         'null': ({'$ref': '#/$defs/any', 'type': ['string', 'null'], 'minLength': 1}, [None, 'a'], ['b', 1])}
+for name, (spec, good, bad) in MIXED.items():
+    model = load(('mixed.json', obj({'f': spec}, required=['f'], **{'$defs': {'any': {'enum': ['a', None, 1]}}})))[0]
+    check(f'A2C-098 {name}: {good} are accepted and {bad} refused', all(accepts(model, {'f': v}) for v in good)
+          and not any(accepts(model, {'f': v}) for v in bad))
+check('A2C-098 an enum of texts beside a $ref to a list is refused', refused(lambda: checked(('x.json', obj(
+    {'field': {'$ref': '#/$defs/list', 'enum': ['a']}}, **PARTS))), 'X.field', 'no value'))
+long_name = 'VeryLongNamedDomainSpecialistAgent'
+check('A2C-097 one import with long names is broken as ruff wants it', contracts.import_modules(
+    [f'from zebra_very_long_package_name_for_the_service.agents.very_long_named_domain_specialist_agent import {long_name}', 'from b import C'])
+    == f'from b import C\nfrom zebra_very_long_package_name_for_the_service.agents.very_long_named_domain_specialist_agent import (\n    {long_name},\n)')
+
 # ---------------------------------------------------------------- A2C-055: names of fields
 FIELDS = {'date': {'type': 'string', 'format': 'date', 'description': 'The day.'}, 'from': {'type': 'string'},
           'class': {'enum': ['in-progress', 'done']}, 'event-id': {'type': 'string', 'pattern': '^e'},

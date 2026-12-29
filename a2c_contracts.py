@@ -73,8 +73,9 @@ def import_names(module: str, names, width: int = 100) -> str:
 
 
 def import_modules(lines) -> str:
-    """One block of `from module import name` lines, sorted by module."""
-    return '\n'.join(sorted(lines, key=lambda line: _import_order(line.split()[1])[1]))
+    """One block of `from module import name` lines, sorted by module; a line that is too long is broken."""
+    ordered = sorted(lines, key=lambda line: _import_order(line.split()[1])[1])
+    return '\n'.join(import_names(line.split()[1], [line.split()[3]]) if len(line.split()) == 4 else line for line in ordered)
 
 
 def root_name(path: str, schema: Dict[str, Any]) -> str:
@@ -221,19 +222,20 @@ def _checked(spec: Dict[str, Any], where: str) -> Dict[str, Any]:
     return spec
 
 
-_TYPE_OF = {'string': str, 'integer': int, 'number': (int, float), 'boolean': bool, 'null': type(None)}
+_TYPE_OF = {'string': str, 'integer': int, 'number': (int, float), 'boolean': bool, 'null': type(None), 'array': list, 'object': dict}
+_UUID = r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 
 
 def _allowed(value: Any, spec: Dict[str, Any]) -> bool:
     """Do the type and the rules of the schema allow this value of its enum or const?"""
     types = spec['type'] if isinstance(spec.get('type'), list) else [spec['type']] if spec.get('type') else []
     whole = isinstance(value, float) and value.is_integer()               # 2.0 is an integer in JSON Schema
-    if types and not any(isinstance(int(value) if whole else value, _TYPE_OF.get(t, object))
+    if types and not any(isinstance(int(value) if whole else value, _TYPE_OF[t])
                          and (t == 'boolean' or not isinstance(value, bool)) for t in types):
         return False
     if isinstance(value, str):
         return (spec.get('minLength', 0) <= len(value) <= spec.get('maxLength', len(value))
-                and ('pattern' not in spec or bool(re.search(spec['pattern'], value))))
+                and bool(re.search(spec.get('pattern', _UUID if spec.get('format') == 'uuid' else ''), value)))
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return spec.get('minimum', value) <= value <= spec.get('maximum', value)
     return True
@@ -288,7 +290,7 @@ def _both_types(found: Dict[str, Any], spec: Dict[str, Any], where: str) -> Any:
     """The types that both allow; an integer is a number too."""
     here = spec['type'] if isinstance(spec['type'], list) else [spec['type']]
     if found.get('type') is None:
-        there = here if _base(found) is None else [_base(found)]
+        there = here                            # the target names no type, so it takes null too; an enum is compared later
     else:
         there = found['type'] if isinstance(found['type'], list) else [found['type']]
     both = [t for t in there if t in here or t == 'integer' and 'number' in here] + (
@@ -407,18 +409,17 @@ _DECIMAL_TEXT = '''def _decimal_text(**rules: {Any}) -> {BeforeValidator}:
 
 
 def _py_constraints(spec: Dict[str, Any]) -> List[str]:
-    if '_model' in spec:
+    if '_model' in spec or 'const' in spec or 'enum' in spec:        # _possible took out what the rules forbid
         return []
     out, base, fmt = [], _base(spec), spec.get('format')
-    if 'const' not in spec and 'enum' not in spec:
-        no_text = f'the type {base}' if base != 'string' else f'the format {fmt}' if fmt in ('date', 'date-time') else ''
-        lost = [k for k in TEXT_RULES if k in spec and no_text] + [
-            k for k in ('minimum', 'maximum') if k in spec and base not in ('integer', 'number') and fmt != 'decimal']
-        if lost:                                # pydantic would fail on every value, or read it as another rule
-            raise ContractError(f'{", ".join(lost)} cannot be checked for {no_text or "a text"}; remove it, or correct the type')
+    no_text = f'the type {base}' if base != 'string' else f'the format {fmt}' if fmt in ('date', 'date-time') else ''
+    lost = [k for k in TEXT_RULES if k in spec and no_text] + [
+        k for k in ('minimum', 'maximum') if k in spec and base not in ('integer', 'number') and fmt != 'decimal']
+    if lost:                                    # pydantic would fail on every value, or read it as another rule
+        raise ContractError(f'{", ".join(lost)} cannot be checked for {no_text or "a text"}; remove it, or correct the type')
     pattern = spec.get('pattern')
     if spec.get('format') == 'uuid' and not pattern:
-        pattern = r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+        pattern = _UUID
     decimal = spec.get('format') == 'decimal'       # its rules for the text are in the type (_py_type)
     if pattern and not decimal:
         out.append(f'pattern={pattern!r}')

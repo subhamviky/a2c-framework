@@ -9,7 +9,6 @@
 - **Security: code of a pull request no longer runs beside the gate (A2C-092). Behaviour change.** `aidlc-verify.yml` has the new job `project-code` for Maven, `install_command` and `test_command`, without a secret and with a token that only reads. The job `verify` keeps its name and is still the only check to require. It only reads files, and fails unless `project-code` succeeded. The inputs do not change. `aidlc-verify` has the new option `--no-project-code`; without it the command works as before. The GitLab template still has one job.
 - **Security: `aidlc-scaffold.yml` generates without a token that can write (A2C-093).** The job `generate` builds the service. The job `push` makes the same commit again, checks it and pushes it. The inputs do not change.
 - **The gate installs Java 21 and e2a-java for a Java project (A2C-107)**, at the version that its `pom.xml` names.
-- **`aidlc-build --commit` recovers from an interruption (A2C-108).** After an error or Ctrl-C it goes back to the starting branch; the files stay, not committed. After a kill, the next run recognises its own unfinished branch, replaces it and goes on. It never removes a branch with a commit or a file of yours.
 - **A second build leaves your own new files out of the manifest (A2C-106).** Before, it recorded them as generated, and a later change to one stopped the next build.
 - **A runtime version may name an image variant (A2C-094).** `3.12-slim` gave `python:3.12-slim-slim`.
 - **An unknown licence is refused before anything is written (A2C-099). Behaviour change.** It became Apache-2.0. Supported are `Apache-2.0` (the default), `MIT` and `PROPRIETARY`.
@@ -25,15 +24,15 @@
 
 ### Changed
 - **A2C and new Python services install E2A v1.28.0, and new Java services e2a-java 1.28.0, the number of the E2A tag. Behaviour change.** Adaptive scaffolds and `a2c-framework[interactive]` use orchestration v0.6.1; the interactive session is tested with managed providers v0.7.0. In a new Java service the `firewall` stage reads every text field, as in Python; name exceptions in the fourth argument of `FirewallStage`.
-- **`aidlc-build` keeps its own secret scan** and switches off the one of E2A v1.28.0, which also reads `.venv` in the project.
-- **Documents:** the strict label rule stays the default. [Section 12 of the reference](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100) has a complete caller of `aidlc-verify.yml`. The design documents describe this version.
+- **`aidlc-build` keeps its own secret scan** and switches off the one of E2A v1.28.0, which would read the project a second time.
+- **Documents:** the strict label rule stays the default. [Section 12 of the reference](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100) has a complete caller of `aidlc-verify.yml`. The Markdown of the design documents describes this version; their PDFs still show v1.20.x.
 
 ### For an existing project
 1. **If you call `aidlc-verify.yml` or `aidlc-scaffold.yml`:** set `uses` and `a2c_ref` to the same new tag. From v1.19.0 or earlier, `aidlc-verify.yml` also needs `pull-requests: read` and the events `labeled` and `unlabeled`. Let agents open pull requests from an account of their own, so that your label counts; `AIDLC_SOLE_MAINTAINER` is an exception, not for normal use.
 2. **On Azure:** after `aidlc-build --upgrade`, the next deployment closes the address. If the service must stay public and checks every caller itself, write `public_without_login = true` into `infra/public.auto.tfvars` first. If you changed `infra/main.tf`, it stays yours, and public: take the change from `a2c-upgrade.patch`.
 3. **`aidlc-build --upgrade`** refuses a stored request with an unknown licence, a value without a route, or contract rules that cannot be written. Correct the request and pass it with `--request`. For a Python project, run `poetry lock` afterwards.
 4. **After the upgrade, contract models check more.** Look at the rules on list items, beside `$ref` and beside `enum` in your schemas, and at the messages you already have. If your code took `date`, `Decimal` or similar from a contracts module, import it from Python itself.
-5. **If you ordered from G2C with a scaffold file** and it used the default project name, the same order still replays that project from a persistent claim store.
+5. **If you ordered from G2C with a scaffold file** and it used the default project name, the same order still replays that project from a persistent claim store. A stored order with both an explicit name and a scaffold file answers `conflict` when it arrives another way.
 6. **For E2A,** read "To upgrade" of v1.26.0 to v1.28.0 in its [changelog](https://github.com/subhamviky/e2a-framework/blob/v1.28.0/CHANGELOG.md).
 
 ## v1.20.1 · E2A v1.27.0
