@@ -304,6 +304,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         'idempotency_store': InMemoryIdempotencyStore(),
         'artifact_store': InMemoryTransactionalStore(),
         'static_pipeline': pipeline,
+        'secret_scan_paths': [],                   # ProjectStaticPipeline scans the project; E2A's own scan (v1.28.0) reads .venv too
         'tenant_id': request.get('tenant_id', 'local'),
         'abstract_class_output_path': str(Path(output).resolve() / '.aidlc' / 'g2c-cache'),
         'a2c_artifact_paths': code_artifact_paths(runtime, ctx['project_name'],

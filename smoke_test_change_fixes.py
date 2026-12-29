@@ -695,6 +695,13 @@ for folder in ('out', 'target', 'node_modules/deep'):
     report = a2c_cli.build(json.loads(json.dumps(request)), Path(tempfile.mkdtemp(dir=TMP)) / folder)
     check(f'--output {folder}: the key is found', not report['success']
           and any('aws access key' in f for f in report['findings']), json.dumps(report.get('findings')))
+request['a2c_sdlc']['settings'] = []
+again = Path(tempfile.mkdtemp(dir=TMP))
+for turn in ('first', 'second'):
+    report = a2c_cli.build(json.loads(json.dumps(request)), again)
+    check(f'a key in an installed package does not stop a build: the {turn} one', report['success'], json.dumps(report.get('errors')))
+    (again / 'orders-service/.venv/lib').mkdir(parents=True, exist_ok=True)
+    (again / 'orders-service/.venv/lib/example.py').write_text(f'KEY = "{KEY}"\n')
 empty = Path(tempfile.mkdtemp(dir=TMP))
 pipeline = a2c_cli.ProjectStaticPipeline(empty, 'python', 'gcp')
 check('a scan that read no file does not pass', not pipeline._run_static_security_scans({})

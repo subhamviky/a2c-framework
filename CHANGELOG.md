@@ -25,6 +25,7 @@
 
 ### Changed
 - **A2C and new Python services install E2A v1.28.0, and new Java services e2a-java 1.25.0. Behaviour change.** Adaptive scaffolds and `a2c-framework[interactive]` use orchestration v0.6.1; the interactive session is tested with managed providers v0.7.0. In a new Java service the `firewall` stage reads every text field, as in Python; name exceptions in the fourth argument of `FirewallStage`. E2A's tag `v1.28.0` holds e2a-java 1.25.0, not the tag `v1.25.0`: new projects, `aidlc-verify.yml`, `aidlc-change.yml` and the GitLab template know this.
+- **`aidlc-build` keeps its own secret scan** and switches off the one of E2A v1.28.0, which also reads `.venv` in the project.
 - **Documents:** the strict label rule stays the default. [Section 12 of the reference](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100) has a complete caller of `aidlc-verify.yml`. The design documents describe this version.
 
 ### For an existing project
