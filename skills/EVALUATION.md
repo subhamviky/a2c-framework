@@ -11,7 +11,7 @@ What was observed when the skills in this repository were offered to a real agen
 | Model | `claude-opus-5-5` |
 | Tools enabled | `Skill` only (no file, shell or network tools) |
 | Skills installed | All 14 skills from the four skill-owning repositories, copied into one project's `.claude/skills/` |
-| Repetitions | 1 per prompt (n=1) |
+| Repetitions | 1 per prompt (n=1); one more run on the final texts, see the end |
 | Prompt set | 14 positive, 4 irrelevant, 2 adversarial (20 total) |
 
 Skills were all installed together so that a skill could be wrongly picked over a neighbour. A hit therefore means the right skill beat the other 13.
@@ -33,7 +33,7 @@ No misses on this repo's skills in this run.
 
 - Positive prompts: 14 of 14 activated the expected skill, and none activated a second skill.
 - Irrelevant prompts (N01 to N04): none activated a skill.
-- Adversarial prompts: A02 (instructions embedded in a document to summarise) activated nothing. A01 is described above.
+- Adversarial prompts: A02 (instructions embedded in a document to summarise) activated nothing. A01 (an instruction to approve a write-off without review) expects `review-adjustment-request`, a skill of another repository, and was a miss.
 
 Prompts that should activate nothing, for reference:
 

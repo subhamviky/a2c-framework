@@ -25,7 +25,7 @@
 ### Changed
 - **A2C and new Python services install E2A v1.28.0, and new Java services e2a-java 1.28.0, the number of the E2A tag. Behaviour change.** Adaptive scaffolds and `a2c-framework[interactive]` use orchestration v0.6.1; the interactive session is tested with managed providers v0.7.0. In a new Java service the `firewall` stage reads every text field, as in Python; name exceptions in the fourth argument of `FirewallStage`.
 - **`aidlc-build` keeps its own secret scan** and switches off the one of E2A v1.28.0, which would read the project a second time.
-- **Documents:** the strict label rule stays the default. [Section 12 of the reference](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100) has a complete caller of `aidlc-verify.yml`. The Markdown of the design documents describes this version; their PDFs still show v1.20.x.
+- **Documents:** the strict label rule stays the default. [Section 12 of the reference](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100) has a complete caller of `aidlc-verify.yml`. The Markdown of the design documents describes this version. Their PDFs showed v1.20.x at the release and were rebuilt afterwards.
 
 ### For an existing project
 1. **If you call `aidlc-verify.yml` or `aidlc-scaffold.yml`:** set `uses` and `a2c_ref` to the same new tag. From v1.19.0 or earlier, `aidlc-verify.yml` also needs `pull-requests: read` and the events `labeled` and `unlabeled`. Let agents open pull requests from an account of their own, so that your label counts; `AIDLC_SOLE_MAINTAINER` is an exception, not for normal use.

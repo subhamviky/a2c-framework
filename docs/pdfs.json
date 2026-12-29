@@ -1,0 +1,50 @@
+{
+  "repository": "subhamviky/a2c-framework",
+  "author": "Subham Gupta",
+  "pdfs": [
+    {
+      "pdf": "docs/design/a2c/A2C_Framework_Design_Document.pdf",
+      "sources": [
+        "docs/design/a2c/A2C_FRAMEWORK_DESIGN.md"
+      ]
+    },
+    {
+      "pdf": "docs/design/g2c/G2C_Framework_Design_Document.pdf",
+      "sources": [
+        "docs/design/g2c/G2C_FRAMEWORK_DESIGN.md"
+      ]
+    },
+    {
+      "pdf": "docs/design/p0/P0_Framework_Design_Document.pdf",
+      "sources": [
+        "docs/design/p0/P0_FRAMEWORK_DESIGN.md"
+      ]
+    },
+    {
+      "pdf": "docs/engineering/A2C_Framework_Engineering_Records.pdf",
+      "title": "A2C Framework Engineering Records",
+      "sources": [
+        "docs/engineering/README.md",
+        "docs/engineering/adr/README.md",
+        "docs/engineering/adr/0001-generate-at-generation-time-request-file.md",
+        "docs/engineering/adr/0002-a2c-generates-for-e2a-takes-e2a-classes-from.md",
+        "docs/engineering/adr/0003-generation-for-e2a-v1-1-is-removed-v1-3-0.md",
+        "docs/engineering/adr/0004-evaluation-sets-release-gate-are-generated.md",
+        "docs/engineering/adr/0005-developer-trail-for-every-run-aidlc-change.md",
+        "docs/engineering/adr/0006-generated-services-bind-their-model-from.md",
+        "docs/engineering/adr/0007-critic-checks-generated-output-including.md",
+        "docs/engineering/adr/0008-generated-delivery-workflows-resolve-their-own.md",
+        "docs/engineering/adr/0009-nfr-presence-check-is-structural-behaviour.md",
+        "docs/engineering/adr/0010-standing-context-and-a-gate-for-any-pull-request.md",
+        "docs/engineering/security/data-handling.md",
+        "docs/engineering/security/threat-model.md",
+        "docs/engineering/operations/release-process.md",
+        "docs/engineering/operations/support-and-vulnerabilities.md",
+        "docs/engineering/testing/test-strategy.md",
+        "docs/engineering/product/solution-overview.md",
+        "docs/engineering/product/requirements-and-user-stories.md",
+        "docs/engineering/product/onboarding.md"
+      ]
+    }
+  ]
+}

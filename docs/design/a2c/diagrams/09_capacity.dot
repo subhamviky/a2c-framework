@@ -4,7 +4,7 @@ digraph G {
   edge [color="#2E4A6B", fontname="DejaVu Sans", fontsize=9.5];
   r1 [label="DevRequest A"]; r2 [label="DevRequest A (duplicate)"];
   claim [label="BaseWorkflow claim\na2c:<generation_key> (tenant)", fillcolor="#E6F4F5", color="#0F7C8C"];
-  wf [label="SDLCWorkflow\nbounded branch fan-out"];
+  wf [label="SDLCWorkflow\none agent after another,\nno parallel branches"];
   gw [label="BaseLLMAgentService\ntenant/pod permit · RPM/TPM ·\nper-call timeout · deadline", fillcolor="#DCE8F5"];
   tool [label="LocalArtifactWriter / tools\nconditional write on\nversion read", fillcolor="#DCE8F5"];
   rep [label="stored result / in progress", fillcolor="#FFF8E1", color="#D4A017"];

@@ -1,5 +1,5 @@
 digraph G {
-  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=13, labelloc=t, label=<<b>abstract_class_source — three modes</b>>, fontcolor="#1F3864", nodesep=0.4, ranksep=0.45, pad=0.2];
+  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=13, labelloc=t, label=<<b>abstract_class_source — three modes (e2a_inherited is always package)</b>>, fontcolor="#1F3864", nodesep=0.4, ranksep=0.45, pad=0.2];
   node [shape=box, style="rounded,filled", fillcolor="#F4F8FC", color="#1F3864", fontname="DejaVu Sans", fontsize=10.5, fontcolor="#1F3864", margin="0.14,0.06"];
   edge [color="#2E4A6B", fontname="DejaVu Sans", fontsize=9.5];
   q [label="abstract_class_source", shape=diamond, fillcolor="#FFFFFF"];

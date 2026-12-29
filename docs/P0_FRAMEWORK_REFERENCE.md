@@ -492,7 +492,7 @@ request = {
 bootstrapper = ProjectBootstrapperFactory.create(request)
 result = bootstrapper.bootstrap(request)
 print(result['project_root'])             # /abs/path/SettlementEngine
-print(len(result['scaffolded_files']))    # e.g. 18
+print(len(result['scaffolded_files']))    # 22
 print(result['success'])                  # True
 ```
 
@@ -511,8 +511,12 @@ result = bootstrapper.bootstrap(request)
 ```python
 from base_project_bootstrapper import BootstrapAndGenerateWorkflow
 
+from a2c_template_llm import build_template_llm
+
 config = {
     'output_path': './generated/',
+    'tenant_id': 'acme',                      # required by SDLCWorkflow
+    'llm_service': build_template_llm(),    # or your BaseLLMAgentService
     'a2c': {
         'enabled': True,
         'project_type': 'FastAPI Microservice',
@@ -530,7 +534,7 @@ request = {
 workflow = BootstrapAndGenerateWorkflow(config=config)
 result = workflow.execute(request, config)
 print(result['scaffold_result']['scaffolded_files'])
-print(result['generation_result']['dev_request'])
+print(result['generation_result']['status'], sorted(result['generation_result']['artifacts']))
 ```
 
 **Pattern 4 — Disable idempotency (re-scaffold existing project)**
