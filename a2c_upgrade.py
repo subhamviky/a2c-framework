@@ -39,7 +39,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from a2c_generated import same_content
+from a2c_generated import recorded_files, same_content
 from a2c_layout import GENERATED
 from base_project_bootstrapper import SCAFFOLD_MARKER
 
@@ -134,12 +134,19 @@ def clean_request(request: Dict[str, Any]) -> Dict[str, Any]:
     return r
 
 
+def built_files(output: Path, project: str) -> Dict[str, str]:
+    """`generated_files` without the files a person added: a build into an existing project finds those too, and
+    they are not its own (A2C-106). A file counts when a generator recorded it or an earlier manifest lists it."""
+    files, known = generated_files(output, project), recorded_files(output, project)
+    return {rel: sha for rel, sha in files.items() if rel in known} if known else files
+
+
 def write_manifest(output: Path, project: str, request: Dict[str, Any]) -> Path:
     path = Path(output) / project / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dump_manifest({'generator': 'a2c-framework', 'version': a2c_version(),
                                    'request': clean_request(request),
-                                   'files': generated_files(output, project)}), encoding='utf-8')
+                                   'files': built_files(output, project)}), encoding='utf-8')
     return path
 
 

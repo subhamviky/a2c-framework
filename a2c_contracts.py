@@ -12,6 +12,8 @@ anything else by name, so a model never silently drops a rule:
     minimum, maximum, items, local $ref / $defs, default, examples, and the
     "present only when" idiom: if {properties: {p: {const: v}}} then {required: [x]}
     else {not: {required: [x]}}.
+A rule counts on a value in a list, beside a $ref and beside an enum, as it does on a field (A2C-098). Rules
+beside a $ref to an object, and two different patterns, are refused: write that field out.
 
 v1.18.0: a pattern or a length of a decimal text is checked on the text, so a JSON number is
 refused there; a field whose name the language does not allow (from, class, event-id) gets a safe
@@ -52,6 +54,28 @@ def camel(text: str) -> str:
 def constant(text: str) -> str:
     c = re.sub(r'[^A-Za-z0-9]+', '_', str(text)).strip('_').upper()
     return c if c and not c[0].isdigit() else f'V_{c}'
+
+
+def _import_order(name: str) -> Tuple[int, List[Any]]:
+    """The order of ruff and isort: constants, classes, other names; a number in a name counts as a number."""
+    kind = 0 if len(name) > 1 and name.isupper() else 1 if name[:1].isupper() else 2
+    return kind, [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', name.lower())]
+
+
+def import_names(module: str, names, width: int = 100) -> str:
+    """`from module import ...` as the linter of a generated project wants it (A2C-097): sorted, one name per
+    line when the line is too long."""
+    ordered = sorted(names, key=_import_order)
+    line = f'from {module} import {", ".join(ordered)}'
+    if len(line) <= width:
+        return line
+    return f'from {module} import (\n' + ''.join(f'    {n},\n' for n in ordered) + ')'
+
+
+def import_modules(lines) -> str:
+    """One block of `from module import name` lines, sorted by module; a line that is too long is broken."""
+    ordered = sorted(lines, key=lambda line: _import_order(line.split()[1])[1])
+    return '\n'.join(import_names(line.split()[1], [line.split()[3]]) if len(line.split()) == 4 else line for line in ordered)
 
 
 def root_name(path: str, schema: Dict[str, Any]) -> str:
@@ -164,7 +188,8 @@ class Contract:
                 raise ContractError(f'{where}: unknown $ref {ref}')
             if ref in refs:
                 raise ContractError(f'{where}: $ref {ref} leads back to itself')
-            return self._resolve(target, place.group(2), parent, (*refs, ref), ref)
+            found = self._resolve(target, place.group(2), parent, (*refs, ref), ref)
+            return _checked(_beside_ref(found, spec, where), where)
         types, _ = _types(spec)
         if types == ['object']:
             if key is None or key not in self._refs:
@@ -178,15 +203,101 @@ class Contract:
         if types == ['array'] and isinstance(spec.get('items'), dict):
             return dict(spec, items=self._resolve(spec['items'], prop + '_item', parent, refs,
                                                   key and f'{key}/items'))
-        if 'const' not in spec and 'enum' not in spec:
-            if types == ['array']:
-                raise ContractError(f'{where}: an array needs "items" with a type')
-            base = _base(spec)
-            if base is None:
-                raise ContractError(f'{where}: no type can be decided; give "type" one type, or one type and "null"')
-            if base != 'string' and 'pattern' in spec:
-                raise ContractError(f'{where}: a pattern applies to text, and a {base} has none; use "type": "string"')
+        return _checked(spec, where)
+
+
+def _checked(spec: Dict[str, Any], where: str) -> Dict[str, Any]:
+    """The schema of one value, when a type and all its rules can be written."""
+    if '_model' in spec:
         return spec
+    if 'const' in spec or 'enum' in spec:
+        return _possible(spec, where)
+    base = _base(spec)
+    if base == 'array' and not isinstance(spec.get('items'), dict):
+        raise ContractError(f'{where}: an array needs "items" with a type')
+    if base is None:
+        raise ContractError(f'{where}: no type can be decided; give "type" one type, or one type and "null"')
+    if base != 'string' and 'pattern' in spec:
+        raise ContractError(f'{where}: a pattern applies to text, and a {base} has none; use "type": "string"')
+    return spec
+
+
+_TYPE_OF = {'string': str, 'integer': int, 'number': (int, float), 'boolean': bool, 'null': type(None), 'array': list, 'object': dict}
+_UUID = r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+
+
+def _allowed(value: Any, spec: Dict[str, Any]) -> bool:
+    """Do the type and the rules of the schema allow this value of its enum or const?"""
+    types = spec['type'] if isinstance(spec.get('type'), list) else [spec['type']] if spec.get('type') else []
+    whole = isinstance(value, float) and value.is_integer()               # 2.0 is an integer in JSON Schema
+    if types and not any(isinstance(int(value) if whole else value, _TYPE_OF[t])
+                         and (t == 'boolean' or not isinstance(value, bool)) for t in types):
+        return False
+    if isinstance(value, str):
+        return (spec.get('minLength', 0) <= len(value) <= spec.get('maxLength', len(value))
+                and bool(re.search(spec.get('pattern', _UUID if spec.get('format') == 'uuid' else ''), value)))
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return spec.get('minimum', value) <= value <= spec.get('maximum', value)
+    return True
+
+
+def _possible(spec: Dict[str, Any], where: str) -> Dict[str, Any]:
+    """An enum without the values that another rule beside it forbids: a Literal knows no other rule (A2C-098)."""
+    values = spec['enum'] if 'enum' in spec else [spec['const']]
+    kept = [v for v in values if _allowed(v, spec) and ('const' not in spec or _same(v, spec['const']))]
+    if not kept:
+        raise ContractError(f'{where}: the other rules allow no value of {values}')
+    return dict(spec, enum=kept) if 'enum' in spec and len(kept) < len(values) else spec
+
+
+def _same(a: Any, b: Any) -> bool:
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)       # 1 and true are not the same
+
+
+def _beside_ref(found: Dict[str, Any], spec: Dict[str, Any], where: str) -> Dict[str, Any]:
+    """A2C-098: a rule beside a $ref counts as well as the rules of its target. Two rules of one kind become the
+    stricter one; what one model cannot say is refused."""
+    out, ref = dict(found), spec['$ref']
+    for key, value in spec.items():
+        if key in ('$ref', '$defs', 'definitions') or key.startswith('x-') or (key, value) == ('additionalProperties', True):
+            continue
+        if key in ANNOTATIONS:
+            out[key] = value                    # the description of this field, not of the shared part
+        elif key == 'type':
+            out['type'] = _both_types(found, spec, where)
+        elif key in out and _same(out[key], value) or key == 'required' and set(value) <= set(out.get(key, [])):
+            continue
+        elif '_model' in out:
+            raise ContractError(f'{where}: "{key}" beside $ref would need a class of its own, because {ref} is an object '
+                                'that others share; write the object out here, or put the rule into the shared part')
+        elif key not in out:
+            out[key] = value
+        elif key in ('minimum', 'minLength'):
+            out[key] = max(out[key], value)
+        elif key in ('maximum', 'maxLength'):
+            out[key] = min(out[key], value)
+        elif key == 'enum' and any(_same(a, b) for a in out[key] for b in value):
+            out[key] = [a for a in out[key] if any(_same(a, b) for b in value)]
+        else:
+            raise ContractError(f'{where}: "{key}" stands beside $ref and, with another value, in {ref}; one model '
+                                'cannot say both. Write the rules of this field out, without $ref')
+    if 'const' in out and 'enum' in out and not any(_same(out['const'], v) for v in out['enum']):
+        raise ContractError(f'{where}: the rules beside $ref and those of {ref} allow no value')
+    return out
+
+
+def _both_types(found: Dict[str, Any], spec: Dict[str, Any], where: str) -> Any:
+    """The types that both allow; an integer is a number too."""
+    here = spec['type'] if isinstance(spec['type'], list) else [spec['type']]
+    if found.get('type') is None:
+        there = here                            # the target names no type, so it takes null too; an enum is compared later
+    else:
+        there = found['type'] if isinstance(found['type'], list) else [found['type']]
+    both = [t for t in there if t in here or t == 'integer' and 'number' in here] + (
+        ['integer'] if 'integer' in here and 'number' in there and 'integer' not in there else [])
+    if not [t for t in both if t != 'null']:
+        raise ContractError(f'{where}: the type {spec["type"]!r} beside $ref does not go with {spec["$ref"]}')
+    return both if len(both) > 1 else both[0]
 
 
 def _types(spec) -> Tuple[List[str], bool]:
@@ -211,6 +322,11 @@ _PYDANTIC = {'model_config', 'model_extra', 'model_fields_set', 'model_dump', 'm
              'model_validate_json', 'model_validate_strings'}
 
 
+_MODULES = {'builtins': {'list'}, 'datetime': {'date', 'datetime'}, 'decimal': {'Decimal'},
+            'typing': {'Annotated', 'Any', 'Literal'}}
+_FROM_PYDANTIC = {'BaseModel', 'BeforeValidator', 'ConfigDict', 'Field', 'TypeAdapter', 'model_validator'}
+
+
 class _Names(dict):
     """The imported names of one module: `date` is `_date` where a field or a class is called date."""
 
@@ -223,8 +339,10 @@ class _Names(dict):
         return self[name]
 
     def source(self, module: str, names) -> str:
-        return f'from {module} import ' + ', '.join(
-            n if self[n] == n else f'{n} as {self[n]}' for n in names)
+        plain = sorted((n for n in names if self[n] == n), key=_import_order)
+        groups = ([plain] if plain else []) + [[n] for n in names if self[n] != n]     # one line per renamed name
+        return '\n'.join(import_names(module, [n if self[n] == n else f'{n} as {self[n]}' for n in group])
+                         for group in sorted(groups, key=lambda g: _import_order(g[0])))
 
 
 def _attributes(model: Model, classes: set) -> Dict[str, str]:
@@ -247,7 +365,8 @@ def _attributes(model: Model, classes: set) -> Dict[str, str]:
     return out
 
 
-def _py_type(spec: Dict[str, Any], imports: set, names: _Names, defined: set) -> str:
+def _py_type(spec: Dict[str, Any], imports: set, names: _Names, defined: set, item: bool = False) -> str:
+    """item: a value in a list has no Field of its own, so its rules stand in its type (A2C-098)."""
     def use(name):
         imports.add(name)
         return names[name]
@@ -255,23 +374,31 @@ def _py_type(spec: Dict[str, Any], imports: set, names: _Names, defined: set) ->
     if '_model' in spec:
         py = spec['_model'] if spec['_model'] in defined else repr(spec['_model'])     # a class below: quoted
     elif 'const' in spec:
-        return f'{use("Literal")}[{spec["const"]!r}]'
+        py, nullable = f'{use("Literal")}[{spec["const"]!r}]', False
     elif 'enum' in spec:
         return f'{use("Literal")}[' + ', '.join(repr(v) for v in spec['enum']) + ']'
     else:
         base, fmt = _base(spec), spec.get('format')
         if base == 'array':
-            py = f'{use("List")}[{_py_type(spec["items"], imports, names, defined)}]'
+            py = f'{use("list")}[{_py_type(spec["items"], imports, names, defined, True)}]'
         elif base == 'string':
             py = {'date-time': 'datetime', 'date': 'date', 'decimal': 'Decimal'}.get(fmt)
-            py = names[py] if py else 'str'
+            py = use(py) if py else 'str'
         else:
-            py = {'integer': 'int', 'boolean': 'bool'}.get(base) or (names['Decimal'] if fmt == 'decimal' else 'float')
+            py = {'integer': 'int', 'boolean': 'bool'}.get(base) or (use('Decimal') if fmt == 'decimal' else 'float')
         rules = [f'{arg}={spec[key]!r}' for key, arg in TEXT_RULES.items() if key in spec]
         if fmt == 'decimal' and base == 'string' and rules:         # A2C-013: the rule is about the text
-            imports.add('_decimal_text')
+            imports |= {'_decimal_text', 'Any', 'BeforeValidator', 'Decimal', 'Field', 'TypeAdapter'}
             py = f'{use("Annotated")}[{py}, _decimal_text({", ".join(rules)})]'
-    return f'{use("Optional")}[{py}]' if nullable else py
+    rules = _py_constraints(spec) if item else []
+    if rules:
+        py = f'{use("Annotated")}[{py}, {use("Field")}({", ".join(rules)})]'
+    return _optional(py) if nullable else py
+
+
+def _optional(py: str) -> str:
+    """`X | None`; the name of a class below is quoted, and then the quotes go around all of it."""
+    return repr(f'{py[1:-1]} | None') if py[0] in '\'"' else py if py.endswith(' | None') else f'{py} | None'
 
 
 _DECIMAL_TEXT = '''def _decimal_text(**rules: {Any}) -> {BeforeValidator}:
@@ -282,10 +409,17 @@ _DECIMAL_TEXT = '''def _decimal_text(**rules: {Any}) -> {BeforeValidator}:
 
 
 def _py_constraints(spec: Dict[str, Any]) -> List[str]:
-    out = []
+    if '_model' in spec or 'const' in spec or 'enum' in spec:        # _possible took out what the rules forbid
+        return []
+    out, base, fmt = [], _base(spec), spec.get('format')
+    no_text = f'the type {base}' if base != 'string' else f'the format {fmt}' if fmt in ('date', 'date-time') else ''
+    lost = [k for k in TEXT_RULES if k in spec and no_text] + [
+        k for k in ('minimum', 'maximum') if k in spec and base not in ('integer', 'number') and fmt != 'decimal']
+    if lost:                                    # pydantic would fail on every value, or read it as another rule
+        raise ContractError(f'{", ".join(lost)} cannot be checked for {no_text or "a text"}; remove it, or correct the type')
     pattern = spec.get('pattern')
     if spec.get('format') == 'uuid' and not pattern:
-        pattern = r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+        pattern = _UUID
     decimal = spec.get('format') == 'decimal'       # its rules for the text are in the type (_py_type)
     if pattern and not decimal:
         out.append(f'pattern={pattern!r}')
@@ -310,6 +444,10 @@ def python(contract: Contract) -> str:
     attributes = {m.name: _attributes(m, classes) for m in contract.models}
     names = _Names(classes | {a for attrs in attributes.values() for a in attrs.values()})
     imports, body, defined = set(), [], set()
+
+    def use(name):
+        imports.add(name)
+        return names[name]
     config = ['serialize_by_alias=True'] if _aliased(contract) else []       # the message keeps its own names
     waiting = list(reversed(contract.models))            # nested models first
     while waiting:
@@ -318,45 +456,42 @@ def python(contract: Contract) -> str:
         waiting.remove(model)
         attrs = attributes[model.name]
         doc = model.schema.get('description') or model.schema.get('title') or f'{model.name} (generated).'
-        lines = [f'class {model.name}({names["BaseModel"]}):', f'    """{doc}"""']
+        lines = [f'class {model.name}({use("BaseModel")}):', f'    """{doc}"""']
         settings = (['extra="forbid"'] if model.closed else []) + config
         if settings:
-            lines.append(f'    model_config = {names["ConfigDict"]}({", ".join(settings)})')
+            lines.append(f'    model_config = {use("ConfigDict")}({", ".join(settings)})')
         for f in model.fields:
-            typ = _py_type(f.spec, imports, names, defined)
-            if not f.required and not typ.startswith(f'{names["Optional"]}['):
-                imports.add('Optional')
-                typ = f'{names["Optional"]}[{typ}]'
+            try:
+                typ, rules = _py_type(f.spec, imports, names, defined), _py_constraints(f.spec)
+            except ContractError as error:
+                raise ContractError(f'{model.name}.{f.name}: {error}') from error
+            if not f.required:
+                typ = _optional(typ)
             attr = attrs[f.name]
             # absent -> None; a required nullable field must be present but may be null
-            args = (['default=None'] if not f.required else []) + _py_constraints(f.spec)
+            args = (['default=None'] if not f.required else []) + rules
             if attr != f.name:
                 args.append(f'alias={f.name!r}')
             if f.spec.get('description'):
                 args.append(f'description={f.spec["description"]!r}')
-            lines.append(f'    {attr}: {typ} = {names["Field"]}({", ".join(args)})' if args else f'    {attr}: {typ}')
+            lines.append(f'    {attr}: {typ} = {use("Field")}({", ".join(args)})' if args else f'    {attr}: {typ}')
         if model.present_when:
             prop, value, field = model.present_when
-            lines += ['', f'    @{names["model_validator"]}(mode="after")',
-                      '    def _present_when(self):',
+            lines += ['', f'    @{use("model_validator")}(mode="after")',
+                      f'    def _present_when(self) -> "{model.name}":',
                       f'        if (self.{attrs[prop]} == {value!r}) != (self.{attrs[field]} is not None):',
                       f'            raise ValueError("{field} is present exactly when {prop} is {value}")',
                       '        return self']
         body.append('\n'.join(lines))
         defined.add(model.name)
-    pydantic = ['BaseModel', 'ConfigDict', 'Field', 'model_validator']
     if '_decimal_text' in imports:
         body.insert(0, _DECIMAL_TEXT.format_map(names).rstrip('\n'))
-        imports |= {'Any'}
-        pydantic = ['BaseModel', 'BeforeValidator', 'ConfigDict', 'Field', 'TypeAdapter', 'model_validator']
-    typing = sorted(imports & {'Annotated', 'Any', 'List', 'Literal', 'Optional'})
+    if names['list'] == 'list':                 # a builtin, imported only when a field is called list
+        imports.discard('list')
     head = [f'"""Models of {Path(contract.path).name} (generated by A2C from the contract; edit the schema,',
-            'not this file)."""',
-            names.source('datetime', ['date', 'datetime']) + '  # noqa: F401',
-            names.source('decimal', ['Decimal']) + '  # noqa: F401']
-    if typing:
-        head.append(names.source('typing', typing))
-    head += ['', names.source('pydantic', pydantic) + '  # noqa: F401']
+            'not this file)."""']
+    head += [names.source(module, sorted(imports & known)) for module, known in _MODULES.items() if imports & known]
+    head += ['', names.source('pydantic', sorted(imports & _FROM_PYDANTIC))]
     return '\n'.join(head) + '\n\n\n' + '\n\n\n'.join(body) + '\n'
 
 
@@ -364,18 +499,18 @@ def python_test(package: str, contracts: List[Contract]) -> str:
     parts = ['"""Generated by A2C: every contract example round-trips through its model."""',
              'import pytest', '']
     cases = []
+    parts.append(import_modules([import_names(f'{package}.contracts.{module_name(c.path)}', [c.root]) for c in contracts]))
     for c in contracts:
-        module = module_name(c.path)
-        parts.append(f'from {package}.contracts.{module} import {c.root}')
         for i, example in enumerate(c.schema.get('examples', [])):
             cases.append((c.root, i, example))
     by_alias = 'by_alias=True' if any(map(_aliased, contracts)) else ''
     # a Python literal (None, True), not JSON (null, true)
-    parts += ['', '', 'CASES = ' + pprint.pformat([[r, i, e] for r, i, e in cases], width=100), '', '',
+    parts += ['', 'MODELS = {' + ', '.join(f'"{c.root}": {c.root}' for c in contracts) + '}',
+              'CASES = ' + pprint.pformat([[r, i, e] for r, i, e in cases], width=100), '', '',
               '@pytest.mark.parametrize("model, index, example", CASES)',
               'def test_examples_round_trip(model, index, example):',
-              '    parsed = globals()[model].model_validate(example)',
-              f'    assert globals()[model].model_validate_json(parsed.model_dump_json({by_alias})) == parsed', '']
+              '    parsed = MODELS[model].model_validate(example)',
+              f'    assert MODELS[model].model_validate_json(parsed.model_dump_json({by_alias})) == parsed', '']
     if not cases:
         parts += ['', 'def test_contracts_import():', f'    assert {contracts[0].root}', '']
     return '\n'.join(parts)

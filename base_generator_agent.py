@@ -61,6 +61,9 @@ RUNTIME_PATTERNS = {
                'type_hints': '', 'extension': '.go'},
 }
 
+# How an order arrived, not what it orders (A2C-100)
+_ARRIVAL = ('source', 'config_path', 'resolved_from')
+
 _HERE = Path(__file__).resolve().parent
 
 
@@ -135,21 +138,24 @@ class BaseGeneratorAgent(ABC):
         self._apply_policy(request, config, **kwargs)
         tenant_id = request.get("tenant_id") or config.get("tenant_id")
 
-        key = self.__generate_key(request, self._project_name(request))
+        order = self._order(request)
+        key = self.__generate_key(request, self._project_name(order))
         deadline = Deadline.from_request(request, config)
         guard = ClaimGuard(
             config.get("idempotency_store") if self.idempotency else None,
             f"g2c:{key}", tenant_id,      # claim namespace: never collides with P0/A2C/AI-DLC keys
-            fingerprint_of(request, exclude=request.get('fingerprint_exclude') or ()),
+            fingerprint_of(order, exclude=request.get('fingerprint_exclude') or ()),
             config, lease_seconds=float(config.get("claim_lease_seconds", 300)))
         writing_started = False
         result = {"success": False, "generator_key": key, "trace_id": trace_id, "errors": []}
         try:
             # Step 4 — idempotency claim
             claim = guard.acquire()
+            if status_of(claim) == "CONFLICT":
+                claim = self.__as_stored_before(guard, request, order, config) or claim
             if not guard.owned:
                 return self._not_owner(claim, key, trace_id)
-            earlier = self.__settled_under_old_key(guard, request, config, trace_id)
+            earlier = self.__settled_under_old_key(guard, request, order, config, trace_id)
             if earlier is not None:
                 return earlier
             if guard.store is None and self.idempotency:
@@ -204,7 +210,7 @@ class BaseGeneratorAgent(ABC):
                 guard.fail(retryable=False)
                 broken = report.get('findings')
                 return self._handle_error(
-                    RuntimeError((f"{len(broken)} gateway rule(s) broken (critic score {score:.2f})" if broken else
+                    RuntimeError((f"{len(broken)} gateway rule(s) broken or base class missing (critic score {score:.2f})" if broken else
                                   f"critic score {score:.2f} below {threshold}") + " after "
                                  f"{self.MAX_REGENERATIONS} regenerations; missing: "
                                  f"{report.get('missing', [])}"),
@@ -332,6 +338,11 @@ class BaseGeneratorAgent(ABC):
     def _ignored_by_template(self, request):
         """Hook (A2C-017): the request fields that a template cannot follow. The result names them."""
         return []
+
+    def _order(self, request) -> dict:
+        """What is ordered, without how the order arrived (A2C-100): the same order through another door is the
+        same order. The inherited generators also read a scaffold that comes from a file."""
+        return {k: v for k, v in request.items() if k not in _ARRIVAL}
 
     def _project_name(self, request) -> str:
         """Hook (A2C-016): the project the output belongs to; it is part of the generator_key.
@@ -467,22 +478,55 @@ class BaseGeneratorAgent(ABC):
 
     # kept for callers of the previous name
     def _generator_key(self, request) -> str:
-        return self.__generate_key(request, self._project_name(request))
+        return self.__generate_key(request, self._project_name(self._order(request)))
 
-    def __settled_under_old_key(self, guard, request, config, trace_id):
+    @staticmethod
+    def __old_fingerprints(request, order) -> list:
+        """A2C-100: until v1.20 the fingerprint held how the order and its scaffold arrived. These are the
+        fingerprints under which this very order may be stored."""
+        doors = ({}, {'source': 'inline'}, {'source': 'inline', 'resolved_from': 'json'})
+        scaffold, now = order.get('scaffold'), request.get('scaffold')
+        forms = [scaffold, now] if not isinstance(scaffold, dict) else [scaffold, dict(scaffold, source='inline'), now]
+        exclude = request.get('fingerprint_exclude') or ()
+        prints = [fingerprint_of({**order, **({'scaffold': form} if 'scaffold' in order else {}), **door}, exclude=exclude)
+                  for form in forms for door in doors]
+        return [p for p in dict.fromkeys(prints) if p != fingerprint_of(order, exclude=exclude)]
+
+    def __as_stored_before(self, guard, request, order, config, key=None):
+        """The answer of a claim that an earlier version stored for this order, or None. Never owned here."""
+        for fingerprint in self.__old_fingerprints(request, order):
+            old = ClaimGuard(guard.store, key or guard.key, guard.tenant_id, fingerprint, config,
+                             lease_seconds=guard.lease_seconds)
+            claim = old.acquire()
+            if old.owned:               # it was freed meanwhile: leave it so, and let the caller order again
+                old.fail(retryable=True)
+                return None
+            if status_of(claim) != "CONFLICT":
+                return claim
+        return None
+
+    def __settled_under_old_key(self, guard, request, order, config, trace_id):
         """A2C-016: until v1.17 the key did not hold the project. A claim under that key which this very
         request settled (or left open) still counts, so an old order is replayed and not run again. A
         claim of another request says nothing here: it may belong to another project of the tenant."""
-        if guard.store is None or not self._project_name(request):
+        project = self._project_name(order)
+        if guard.store is None or not project:
             return None
-        key = self.__generate_key(request)
-        old = ClaimGuard(guard.store, f"g2c:{key}", guard.tenant_id, guard.fingerprint, config,
-                         lease_seconds=guard.lease_seconds)
-        claim = old.acquire()
-        if old.owned:                   # there was none: leave the key free
-            old.fail(retryable=True)
-            return None
-        if status_of(claim) == "CONFLICT":
+        # until v1.20 the key of an order with a scaffold file held the default project name (A2C-104)
+        for key in dict.fromkeys((self.__generate_key(request, self._project_name(request)), self.__generate_key(request))):
+            if f"g2c:{key}" == guard.key:
+                continue
+            old = ClaimGuard(guard.store, f"g2c:{key}", guard.tenant_id, guard.fingerprint, config,
+                             lease_seconds=guard.lease_seconds)
+            claim = old.acquire()
+            if old.owned:               # there was none: leave the key free
+                old.fail(retryable=True)
+                continue
+            if status_of(claim) == "CONFLICT":
+                claim = self.__as_stored_before(guard, request, order, config, f"g2c:{key}")
+            if claim is not None:
+                break
+        else:
             return None
         outcome = self._not_owner(claim, key, trace_id)
         if outcome.get("success"):
@@ -499,8 +543,8 @@ class BaseGeneratorAgent(ABC):
 
     @staticmethod
     def __passes(score, threshold, request) -> bool:
-        """The quality gate: a high enough score, and no broken gateway rule (v1.14.1), because one
-        of those costs only 0.25 and would pass the default threshold of 0.75."""
+        """The quality gate: a high enough score, no broken gateway rule (v1.14.1) and the base class
+        (A2C-102), because one of those costs at most 0.25 and would pass the default threshold of 0.75."""
         return score >= threshold and not (request.get('critic_report') or {}).get('findings')
 
     @staticmethod

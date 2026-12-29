@@ -233,11 +233,18 @@ for field, value in (('runtime_version', LINE), ('include_paths', [LINE])):
           code == 1 and field in said.getvalue() and tree(d) == before, said.getvalue())
     stored.write_text(original, encoding='utf-8')
 
-for version in ('3.12', '3.12-slim', '3.13', '3.12.4', '3.13-rc'):
+for version, image, number in (('3.12', '3.12-slim', '3.12'), ('3.13', '3.13-slim', '3.13'), ('3.12.4', '3.12.4-slim', '3.12.4'),
+                               ('3.13-rc', '3.13-rc-slim', '3.13-rc'), ('3.12-slim', '3.12-slim', '3.12'),
+                               ('3.12-slim-bookworm', '3.12-slim-bookworm', '3.12'), ('3.13-rc-slim', '3.13-rc-slim', '3.13-rc'),
+                               ('3.12-bookworm', '3.12-bookworm', '3.12')):
     d = out()
     answer = bootstrap(python(runtime_version=version), {'output_path': str(d)})
-    check(f'A2C-090 Python {version} still works', answer['success']
-          and f'FROM python:{version}-slim AS builder' in tree(d)['svc/Dockerfile'], answer['errors'])
+    files = tree(d)
+    check(f'A2C-090 A2C-094 Python {version}: the image is python:{image}', answer['success'] and re.findall(
+        r'(?m)^FROM (python:\S+) AS', files['svc/Dockerfile']) == [f'python:{image}'] * 2, answer['errors'])
+    check(f'A2C-094 Python {version}: outside the Dockerfile stands the number alone',
+          f'python = ">={number}"' in files['svc/pyproject.toml'] and f'python-version: "{number}"' in files['svc/.github/workflows/ci.yml']
+          and f'python:1-{number}"' in files['svc/.devcontainer/devcontainer.json'] and f'Python-{number}-blue' in files['svc/README.md'])
 for version in ('21', '17', 21, '21.0.4', '21-ea'):
     d = out()
     answer = bootstrap(java(java_source_version=version, runtime_version='21', spring_boot_version='3.4.0-SNAPSHOT',
@@ -297,6 +304,23 @@ for runtime, request in (('python', python), ('java', java)):
         text, readme = files.get('LICENSE'), files['README.md'].split('## License')[1].strip()
         check(f'A2C-011 {runtime}, {licence}: LICENSE and README agree', readme == line and (
             text is None if start is None else text.startswith(start) and text.endswith(end)), (readme, text))
+for runtime, request in (('python', python), ('java', java)):
+    d = out()
+    result = bootstrap(request(license='BSD-3-Clause'), {'output_path': str(d)})
+    check(f'A2C-099 {runtime}: an unknown licence is refused with the supported ones, and never becomes another one',
+          not result['success'] and all(w in str(result['errors']) for w in ('BSD-3-Clause', 'Apache-2.0', 'MIT', 'PROPRIETARY'))
+          and not list(d.iterdir()), result)
+    result = bootstrap(request(), {'output_path': str(d)})
+    check(f'A2C-099 {runtime}: the corrected request then builds in the same place', result['success'], result)
+    d = out()
+    report = attempt(aidlc(f'aidlc-{runtime}', context__license='BSD-3-Clause'), d)
+    check(f'A2C-099 {runtime}: aidlc-build refuses it too, and leaves no folder',
+          not report['success'] and 'BSD-3-Clause' in str(report['errors']) and not list(d.iterdir()), report)
+d = out()
+result = GeneratorFactory.create({'generator_type': 'e2a_inherited'}).generate({
+    'generator_type': 'e2a_inherited', 'runtime': 'python', 'agent_name': 'Refund', 'output_path': str(d), 'tenant_id': 't1',
+    'scaffold': {'project_name': 'svc', 'package_name': 'svc', 'license': 'GPL'}}, {})
+check('A2C-099 G2C refuses it before anything is written', not result['success'] and 'GPL' in str(result['errors']) and tree(d) == {}, result)
 d = out()
 bootstrap(python(), {'output_path': str(d)})
 check('A2C-011 without a licence it is still Apache-2.0', 'Apache License 2.0' in (d / 'svc/README.md').read_text())

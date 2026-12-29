@@ -27,7 +27,7 @@ TMP = tempfile.mkdtemp()
 # A model reply that passes the structural critic for every generator type used
 # below: the E2A skeleton plus an inherited 'Refund' class.
 VALID = T.e2a_abstract('python') + '\n\n' + T.inherited(
-    'e2a_inherited', 'python', 'Refund', '').replace('import logging\n', 'import logging')
+    'e2a_inherited', 'python', 'Refund', '')
 
 class FakeLLMService:
     """Stands in for E2A's BaseLLMAgentService: async process_inference that

@@ -3,7 +3,14 @@ name: aidlc-verify (reusable)
 # Reusable workflow: the AI-DLC gate on a pull request, whoever wrote it (a person, aidlc-change,
 # or a managed coding agent such as Claude Code, OpenAI Codex, the GitHub Copilot coding agent or
 # Gemini CLI). It runs aidlc-verify: path rules, no fewer tests, compile, E2A conformance against the base,
-# secret scan and the A2C critic. Make the job a required status check on the protected branch.
+# secret scan and the A2C critic. Make the job `verify` a required status check on the protected branch
+# (GitHub shows it as "aidlc-verify / verify": the name of your job, then this one).
+#
+# Two jobs (since v1.21.0), because Maven, install_command and test_command run code of the pull request, and that
+# code could change the gate beside it:
+#   project-code  compiles a changed Java project and runs your two commands: no secret, a token that only reads
+#   verify        the gate. It only reads the files of the pull request, and it fails unless project-code succeeded
+# So `verify` is the only check to require.
 #
 #   on:
 #     pull_request:
@@ -30,9 +37,9 @@ name: aidlc-verify (reusable)
 # A pull request can bring its own version of the workflow that calls this gate, and then this gate may
 # not run at all. No script can prevent that: protect .github/ with CODEOWNERS and a ruleset.
 #
-# A2C is installed in its own virtual environment, so its E2A pin never meets the project's.
-# The project's tests stay in the project's own CI (test_command runs them here if you prefer,
-# in the job's default Python, with whatever install_command sets up).
+# Use the same tag in `uses` and `a2c_ref`. The project's tests stay in the project's own CI. test_command runs them
+# in the job project-code if you prefer, in the folder of the project, in the job's default Python, with whatever
+# install_command (in the root of the repository) sets up.
 on:
   workflow_call:
     inputs:
@@ -42,22 +49,84 @@ on:
       allow_infra: {description: "true when the pull request has the label aidlc:allow-infra: Terraform, CI and container files, rule files of coding agents. Counts only when a maintainer set the label after the last push", required: false, type: boolean, default: false}
       allow_regeneration: {description: "the same for aidlc:regeneration: A2C's records and declarations, in a pull request an A2C run made (aidlc-build --upgrade, aidlc-change)", required: false, type: boolean, default: false}
       allow_fewer_tests: {description: "the same for aidlc:allow-fewer-tests: fewer tests, checks or evaluation cases than before", required: false, type: boolean, default: false}
-      install_command: {description: "optional: install the project for test_command", required: false, type: string, default: ""}
-      test_command: {description: "optional: run the project's tests in the gate too", required: false, type: string, default: ""}
+      install_command: {description: "optional: install the project for test_command, in the job project-code", required: false, type: string, default: ""}
+      test_command: {description: "optional: run the project's tests too, in the job project-code", required: false, type: string, default: ""}
 
 permissions:
   contents: read
   pull-requests: read
 
 jobs:
+  project-code:
+    # Runs code of the pull request. Give this job no secret, no cache and no right to write, and let `verify` use
+    # nothing of it but whether it succeeded.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PROJECT: ${{ inputs.project }}
+      BASE: ${{ inputs.base || github.base_ref || github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0              # the merge base with the target branch
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Is it a Java project, and is a Java file changed?
+        id: java
+        run: |
+          if [ ! -d "$PROJECT" ]; then echo "::error::$PROJECT: no such project folder"; exit 1; fi
+          if [ -f "$PROJECT/pom.xml" ] && [ ! -f "$PROJECT/pyproject.toml" ]; then
+            echo "project=true" >> "$GITHUB_OUTPUT"
+            base=$(git merge-base "origin/$BASE" HEAD)
+            changed=$(git -C "$PROJECT" diff --name-only "$base" HEAD -- '*.java')
+            if [ -n "$changed" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - name: Set up Java
+        if: steps.java.outputs.project == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install e2a-java at the version the project names
+        if: steps.java.outputs.project == 'true'
+        run: |
+          v=$(python -I -c "import re, sys; m = re.search(r'<artifactId>e2a-core</artifactId>\s*<version>([^<]+)', open(sys.argv[1]).read()); print(m.group(1) if m else '')" "$PROJECT/pom.xml")
+          if [ -n "$v" ]; then
+            git clone -q --depth 1 --branch "v$v" https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"
+            mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests
+          fi
+      - name: Compile the Java project
+        if: steps.java.outputs.changed == 'true'
+        run: cd "$PROJECT" && mvn -B -q -DskipTests test-compile
+      - name: Install the project (only for test_command)
+        if: inputs.install_command != ''
+        env:
+          INSTALL_COMMAND: ${{ inputs.install_command }}
+        run: bash -c "$INSTALL_COMMAND"
+      - name: Run the project's tests
+        if: inputs.test_command != ''
+        timeout-minutes: 15
+        env:
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: |
+          cd "$PROJECT"
+          if [ -d src ]; then src="$PWD/src"; else src="$PWD"; fi
+          export PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}"
+          bash -c "$TEST_COMMAND"
+
   verify:
+    # The gate. Nothing of the pull request may run in this job: no Maven, no pip install of the project, no command
+    # of the caller. always(): GitHub counts a job that is skipped as passed, so this one must run and fail.
+    needs: project-code
+    if: always()
     runs-on: ubuntu-latest
     env:
       PROJECT: ${{ inputs.project }}
       A2C_REF: ${{ inputs.a2c_ref }}
       BASE: ${{ inputs.base || github.base_ref || github.event.repository.default_branch }}
-      INSTALL_COMMAND: ${{ inputs.install_command }}
-      TEST_COMMAND: ${{ inputs.test_command }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -67,7 +136,7 @@ jobs:
           python-version: "3.12"
       - name: Install aidlc-verify in its own environment
         run: |
-          python -m venv "$RUNNER_TEMP/a2c"
+          python -I -m venv "$RUNNER_TEMP/a2c"       # -I: a venv.py of the pull request is not this one
           "$RUNNER_TEMP/a2c/bin/pip" install -q "a2c-framework @ git+https://github.com/subhamviky/a2c-framework.git@${A2C_REF}"
       - name: Who set the labels, and when (a label alone is no allowance)
         id: allowances
@@ -87,9 +156,6 @@ jobs:
           if [ "$ASK_REGENERATION" = "true" ]; then args+=(--want regeneration); fi
           if [ "$ASK_FEWER_TESTS" = "true" ]; then args+=(--want fewer-tests); fi
           "$RUNNER_TEMP/a2c/bin/python" -I -m a2c_allowance "${args[@]}"    # -I: no module of the pull request
-      - name: Install the project (only for test_command)
-        if: inputs.install_command != ''
-        run: bash -c "$INSTALL_COMMAND"
       - name: Verify the pull request
         env:
           ALLOW_INFRA: ${{ steps.allowances.outputs.infra }}
@@ -97,12 +163,20 @@ jobs:
           ALLOW_FEWER_TESTS: ${{ steps.allowances.outputs.fewer-tests }}
         run: |
           git fetch -q origin "$BASE"
-          args=(--project "$PROJECT" --base "origin/$BASE" --report "$RUNNER_TEMP/aidlc-verify.json")
+          args=(--no-project-code --project "$PROJECT" --base "origin/$BASE" --report "$RUNNER_TEMP/aidlc-verify.json")
           [ "$ALLOW_INFRA" = "true" ] && args+=(--allow-infra)
           [ "$ALLOW_REGENERATION" = "true" ] && args+=(--allow-regeneration)
           [ "$ALLOW_FEWER_TESTS" = "true" ] && args+=(--allow-fewer-tests)
-          [ -n "$TEST_COMMAND" ] && args+=(--test-command "$TEST_COMMAND")
           "$RUNNER_TEMP/a2c/bin/aidlc-verify" "${args[@]}"
+      - name: The Java files compile, and the commands of the caller passed
+        if: always()
+        env:
+          RESULT: ${{ needs.project-code.result }}
+        run: |
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::The job project-code ended with '$RESULT': see there why the project does not compile, or which command failed"
+            exit 1
+          fi
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4

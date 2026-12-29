@@ -31,11 +31,11 @@ from a2c_base import APPROVED_CLOUDS, MANDATORY_NFRS
 import g2c_java12
 import g2c_v12
 
-E2A_REF = 'v1.27.0'         # the E2A version a generated Python project installs: A2C's own pin
+E2A_REF = 'v1.28.0'         # the E2A version a generated Python project installs: A2C's own pin
 from a2c_contracts import check as check_contracts, contracts_from
 from a2c_generated import changed_since_build, record_outputs, refusal
 from a2c_layout import GENERATED, LAYOUTS, foreign_root_files, move_workflows
-from a2c_upgrade import MANIFEST, UpgradeError, clean_request, generated_files, upgrade, write_manifest
+from a2c_upgrade import MANIFEST, UpgradeError, built_files, clean_request, upgrade, write_manifest
 from a2c_provenance import ProvenanceError, abandon_run, file_hash, finish_run, start_run
 from a2c_settings import normalize as normalize_settings, terraform as settings_terraform
 from a2c_template_llm import SETTINGS_PLACEHOLDERS, build_template_llm, code_artifact_paths
@@ -93,6 +93,7 @@ class ProjectStaticPipeline(AIDLCStaticPipeline):
             for key in SETTINGS_PLACEHOLDERS:
                 text = text.replace('{{' + key + '}}', values.get(key, ''))
             test.write_text(text, encoding='utf-8')
+            record_outputs(self.project_root, [test.relative_to(self.project_root).as_posix()])
 
     def _files(self):
         for path in self.project_root.rglob('*'):
@@ -303,6 +304,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         'idempotency_store': InMemoryIdempotencyStore(),
         'artifact_store': InMemoryTransactionalStore(),
         'static_pipeline': pipeline,
+        'secret_scan_paths': [],                   # ProjectStaticPipeline scans the project; E2A's own scan (v1.28.0) reads .venv too
         'tenant_id': request.get('tenant_id', 'local'),
         'abstract_class_output_path': str(Path(output).resolve() / '.aidlc' / 'g2c-cache'),
         'a2c_artifact_paths': code_artifact_paths(runtime, ctx['project_name'],
@@ -353,6 +355,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         from a2c_upgrade import a2c_version
         report['standing_context'] = write_standing_context(root, original, a2c_version(),
                                                             monorepo=monorepo)
+        record_outputs(root, report['standing_context'])
         if monorepo:
             instructions = move_instructions(Path(output), request['context']['project_name'])
             report['standing_context'] += instructions
@@ -452,7 +455,7 @@ def _finish_create(run, request, output: Path, report, signoff: bool):
         abandon_run(run, model='template', outcome='failed verification',
                     reason='; '.join(map(str, report.get('errors') or report.get('findings') or [])), stream=_stderr)
         return {'committed': False, 'reason': 'the build did not pass; nothing was committed'}
-    files = [run.rel(Path(output).resolve() / rel) for rel in generated_files(Path(output), project)]
+    files = [run.rel(Path(output).resolve() / rel) for rel in built_files(Path(output), project)]
     extra = [run.rel(run.project_dir)] + [run.rel(Path(p)) for p in report.get('root_workflows') or []]
     prompt = (request.get('prompt') or {}).get('user_prompt', '')
     return finish_run(

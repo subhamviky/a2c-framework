@@ -7,7 +7,8 @@
 | Generate, build, probe | a service is generated, its image built and run, and probed (Python), plus a Java service built against e2a-java |
 | Conformance | generated services pass E2A's strict conformance |
 | Output validity | generated YAML and Node code parse (`tsc`, YAML tests added after findings) |
+| Workflows (v1.20.0, v1.21.0) | the shell steps of `aidlc-verify.yml`, `aidlc-change.yml` and `aidlc-scaffold.yml` run offline from the workflow files, each job in its own clone; what GitHub itself does with permissions and artifacts needs a real run |
 | Gate on pull requests (v1.10.0) | `smoke_test_verify.py` builds a service and runs `aidlc-verify` on a passing change and on each kind of failing change, offline; a field trial ran it in GitHub CI on payment-reconciliation-engine (ADR 0010) |
 | Real runs | consuming projects (settlement, reconciliation, O2C, the assistant) were scaffolded with it; the first live run of each feature fed the CHANGELOG |
 
-Gaps: generated infrastructure is validated by Terraform's own checks in the generated project, not by A2C's tests; critics are heuristics; **A2C does not yet generate executable NFR contract tests** (idempotent replay and concurrency, retry only on idempotent operations, health fails closed, graceful drain, typed fast failure): the NFR presence check proves that a construct appears, not that it is correct (ADR 0009).
+Gaps: generated infrastructure is checked in CI with `terraform fmt` and `terraform test` on mocked providers for the three clouds, never in a real cloud account; critics are heuristics. Python services get executable NFR contract tests (v1.7.0: retry only idempotent work, bounded retries, a breaker, the idempotency claim); health failing closed, graceful drain, concurrent-claim races and typed fast failure are still written by hand, and Java has no generated suite. The NFR presence check alone proves that a construct appears, not that it is correct (ADR 0009).

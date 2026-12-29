@@ -27,8 +27,8 @@ syntax-checked with `tsc` (syntax errors only: the imports are not resolved) and
 `gofmt -e`, when the tool is on PATH; a syntax error scores 0.0. Disable with
 critic_config['syntax_check'] = False. An optional model review is combined by
 BaseGeneratorAgent (lower wins) when a critic model is named. The checks are
-structural, not a proof of correctness. A concurrency finding fails the gate by
-itself (v1.14.1, BaseGeneratorAgent), whatever the score; comments and docstrings
+structural, not a proof of correctness. A concurrency finding and, in an inherited class,
+a missing base class (A2C-102) fail the gate by themselves (v1.14.1, BaseGeneratorAgent), whatever the score; comments and docstrings
 do not count as findings. Deductions: 0.25 per concurrency finding, 0.10 per missing E2A class, 0.15 per missing required element.
 """
 import ast
@@ -224,7 +224,7 @@ class GeneratorCriticAgent:
             if not re.search(r'MANDATORY_NFRS|mandatory_nfrs', source):
                 missing.append('mandatory NFR injection'); deduction += self.MISSING_ELEMENT
         elif ctype in ('e2a_inherited', 'a2c_inherited'):
-            deduction += self._inherited(tree, source, request, ctype, missing, passed)
+            deduction += self._inherited(tree, source, request, ctype, missing, passed, findings)
 
         return self._report(max(0.0, round(1.0 - deduction, 4)), ctype, missing, passed, findings)
 
@@ -299,7 +299,32 @@ class GeneratorCriticAgent:
         pat = r'\b(?:class|interface|struct)\s+(\w+)|\btype\s+(\w+)\s+(?:interface|struct)'
         return {a or b for a, b in re.findall(pat, source)}
 
-    def _inherited(self, tree, source, request, ctype, missing, passed):
+    @staticmethod
+    def _extends(tree, cls, want):
+        """Does the class extend `want`: under its name or an alias, through a class of this file, or, without
+        `want`, through any imported class?"""
+        names = {a.asname or a.name: a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for a in node.names}
+        modules = {a.asname or a.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for a in node.names}
+        own = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+        waiting, seen = [cls], set()
+        while waiting:
+            for base in waiting.pop().bases:
+                base = base.value if isinstance(base, ast.Subscript) else base      # BaseAgent[State]
+                root = base
+                while isinstance(root, ast.Attribute):
+                    root = root.value
+                name = getattr(base, 'id', getattr(base, 'attr', ''))
+                if want and names.get(name, name) == want:
+                    return True
+                if not want and name not in own and isinstance(root, ast.Name) and (
+                        name == 'BaseAgent' or root.id in names or root.id in modules):
+                    return True
+                if name in own and name not in seen:
+                    seen.add(name)
+                    waiting.append(own[name])
+        return False
+
+    def _inherited(self, tree, source, request, ctype, missing, passed, findings):
         agent = request.get('agent_name') or ''
         want_base = 'SDLCAssistantAgent' if ctype == 'a2c_inherited' else None
         d = 0.0
@@ -309,7 +334,7 @@ class GeneratorCriticAgent:
             if cls is None:
                 missing.append(f'class {agent}')
                 return 0.5
-            bases = [b for b in (getattr(b, 'id', getattr(b, 'attr', '')) for b in cls.bases) if b != 'object']
+            bases = [want_base or 'a base'] if self._extends(tree, cls, want_base) else []
             methods = {n.name for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         else:
             m = re.search(r'\bclass\s+%s\b([^{\n]*)' % re.escape(agent), source)
@@ -319,15 +344,16 @@ class GeneratorCriticAgent:
                 return 0.5
             bases = re.findall(r'(?:extends|:|\()\s*(\w+)', m.group(1)) if m else [g.group(1)]
             methods = set(re.findall(r'\b(_?\w+)\s*\(', source))
+        # A2C-102: without its base the class has no entry point and no rule of E2A, so a finding, not only a deduction
         if bases:
             passed.append('extends a base')
         else:
-            missing.append('base class'); d += self.MISSING_ELEMENT
+            findings.append('base class'); d += self.MISSING_ELEMENT
         if want_base:
             if want_base in bases:
                 passed.append(f'extends {want_base}')
             else:
-                missing.append(f'extends {want_base}'); d += self.MISSING_ELEMENT
+                findings.append(f'extends {want_base}'); d += self.MISSING_ELEMENT
         hooks = JAVA_INHERITED_HOOKS if request.get('runtime') == 'java' else INHERITED_HOOKS
         if request.get('e2a_contract') == '1.2' and request.get('runtime', 'python') == 'python':
             # v1.2: only an agent with a model step needs these, and E2A v1.24.0 refuses to run one without them
@@ -345,7 +371,7 @@ class GeneratorCriticAgent:
             if 'com.subhamviky.e2a.agent.BaseAgent' in source:
                 passed.append('extends e2a-java BaseAgent')
             else:
-                missing.append('extends com.subhamviky.e2a.agent.BaseAgent'); d += self.MISSING_ELEMENT
+                findings.append('extends com.subhamviky.e2a.agent.BaseAgent'); d += self.MISSING_ELEMENT
         for hook in hooks:
             if hook in methods:
                 passed.append(hook)

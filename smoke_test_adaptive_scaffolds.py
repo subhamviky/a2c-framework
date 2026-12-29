@@ -24,18 +24,20 @@ def test_adaptive_scaffolds():
             assert (root / "src/sample/main.py").exists()
             manifest = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["poetry"]
             if adaptive:
-                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.27.0"
-                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.6.0"
+                assert manifest["dependencies"]["e2a-framework"]["tag"] == "v1.28.0"
+                assert manifest["dependencies"]["e2a-orchestration"]["tag"] == "v0.6.1"
                 assert manifest["extras"]["adaptive"] == ["e2a-orchestration"]
                 # A2C's own extra installs what a scaffold gets, and CI installs the matching providers
                 own = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]
-                assert ".git@v0.6.0 " in own["optional-dependencies"]["interactive"][0]
-                assert own["dependencies"][0].endswith(".git@v1.27.0")
+                assert ".git@v0.6.1 " in own["optional-dependencies"]["interactive"][0]
+                assert own["dependencies"][0].endswith(".git@v1.28.0")
             else:
                 assert "e2a-orchestration" not in manifest["dependencies"]
             (root / "src/sample/main.py").write_text("# consumer-owned\n", encoding="utf-8")
             if adaptive:
                 assert "LogicalRead" in module.read_text()
+                # A2C-097: ruff wants two blank lines between the imports and a function
+                assert "import conversations, route\n\n\ndef " in (root / "tests/test_adaptive_scaffold.py").read_text()
                 module.write_text("# application logical bindings\n", encoding="utf-8")
             replay = PythonPoetryBootstrapper().bootstrap(request)
             assert replay["success"] and replay["replayed"]

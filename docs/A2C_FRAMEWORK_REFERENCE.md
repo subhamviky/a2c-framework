@@ -27,7 +27,7 @@ A2C extends E2A in one precise direction: E2A defines how to build governed agen
 | Dimension | E2A Framework | A2C Framework |
 |:---|:---|:---|
 | Purpose | Build governed agentic AI applications | Use governed agents to generate enterprise software |
-| Primary abstraction | `BaseAgent`, `BaseRAGPipeline`, `BaseToolService` | `SDLCAssistantAgent`, `CriticAgent`, `CodeGenTool`, `IaCGenTool`, `CICDGenTool` |
+| Primary abstraction | `BaseAgent`, `BaseRAGPipeline`, `BaseToolService` | `SDLCAssistantAgent`, `CodeCriticAgent`, `CodeGenTool`, `IaCGenTool`, `CICDGenTool` |
 | Public entry point | `agent.run(state, config)` | `sdlc_agent.run(dev_request, config)` — same pattern |
 | Output | Agent responses, tool results, RAG answers | Python/Java microservice code, Terraform IaC, GitHub Actions workflows, NFR implementations |
 | NFR enforcement | Inherited by all agent subclasses from `BaseAgent` | Injected into all generated code artifacts via `_apply_policy()` |
@@ -39,7 +39,7 @@ A2C extends E2A in one precise direction: E2A defines how to build governed agen
 | **No business-service module** (A-4) | `CodeGenAgent` writes the observability and NFR modules; the business mode is no longer run. The service's agents, workflow and tools come from G2C (`harness.agents`), its routers from P0. A2C runs 6 agent steps (topology order: 5). | Sections 3.7, 5 |
 | **Declarations instead of patches** (C-02) | `a2c_sdlc.settings` (Terraform variables, runtime environment, secret references, a Terraform test per setting), `a2c_sdlc.contracts` (models), Maven coordinates, `repository_layout: monorepo`. | Section 9 |
 | **Upgrades** (A-6) | `.a2c/manifest.json` and `aidlc-build --upgrade`. | Section 9 |
-| **E2A v1.2** | A2C pins `e2a-framework` `v1.2.0`. A2C's own agents keep the v1.1 hook signatures, which E2A v1.2 runs with a `DeprecationWarning` (to migrate before E2A v1.3). | Section 3.7 |
+| **E2A v1.2 contract** | Generated agents use E2A's v1.2 hooks. A2C's own agents do so too since v1.2.2. | Section 3.7 |
 
 ## 2. The Problem A2C Solves
 
@@ -70,7 +70,7 @@ A2C is a meta-application of E2A. The same abstract class hierarchy that governs
 | Layer | E2A (governs agents) | A2C (generates governed code) |
 |:---|:---|:---|
 | Data model | `AgentState` TypedDict | `DevRequest` TypedDict (project_name, project_type, mandatory_nfrs, context, target_cloud) |
-| Interface contract | `BaseAgent` abstract class | `SDLCBaseAgent` extends `BaseAgent` (same contract, SDLC domain) |
+| Interface contract | `BaseAgent` abstract class | `SDLCAssistantAgent` extends `BaseAgent` (same contract, SDLC domain) |
 | Business logic | Agent class: LLM + tool calls | `SDLCAssistantAgent`: LLM generates code + IaC + CI/CD artifacts |
 | Quality gate | `CriticAgent`: RAGAS groundedness | `CodeCriticAgent`: validates generated code contains mandatory NFR patterns |
 | Tool layer | `BaseToolService`: HTTP microservice calls | `CodeGenTool` (writes files), `IaCGenTool` (validates Terraform), `CICDGenTool` (generates YAML) |
@@ -89,15 +89,15 @@ A production A2C implementation is a multi-agent LangGraph workflow. A single ag
 
 DevRequest (input)
     ↓
-RequirementsAgent   ← validates project_type, mandatory_nfrs, target_cloud
+RequirementsAgent   ← writes the specification: schema, NFRs, layers
     ↓
-CodeGenAgent        ← generates Clean Architecture microservice code
+CodeGenAgent        ← generates the NFR module (NFR-first order: also the observability module)
     ↓
-IaCAgent            ← generates Terraform / Azure Bicep / CDK IaC
+IaCAgent            ← generates Terraform (does not run for `standalone`)
     ↓
 CICDAgent           ← generates GitHub Actions workflows with OIDC, Trivy, the release gate and a rollback step
     ↓
-CodeCriticAgent     ← validates all artifacts: NFRs present, architecture layers correct
+CodeCriticAgent     ← reviews the generated code: NFRs present, architecture layers correct
     ↓
 DevRequest (output)  ← generated_* fields, critic_report, artifacts written into the P0 workspace
 ```
@@ -111,7 +111,7 @@ The `_apply_policy()` hook in each agent is the enforcement point. It runs befor
 **NFR injection sequence in _apply_policy()**
 
 ```python
-# _apply_policy() runs inside BaseAgent.run(), after validation and before the LLM call
+# _apply_policy() runs inside BaseAgent.run(), after validation and before the LLM call (shortened)
 MANDATORY_NFRS = [
     'Idempotency',      # __ensure_idempotency + DynamoDB conditional write
     'Observability',    # structlog JSON + OTel tracing + CloudWatch metrics
@@ -121,18 +121,15 @@ MANDATORY_NFRS = [
     'GracefulShutdown', # SIGTERM handler for zero-downtime deploys
 ]
 
-def _apply_policy(self, state: DevRequest, config=None, **kwargs) -> None:
-    # 1. Inject missing mandatory NFRs into generation contract
-    injected = []
-    for nfr in MANDATORY_NFRS:
-        if nfr not in state.get('mandatory_nfrs', []):
-            state['mandatory_nfrs'].append(nfr)
-            injected.append(nfr)
+def _apply_policy(self, state: DevRequest, ctx) -> None:
+    # 1. Inject missing mandatory NFRs into the generation contract (a new list: the old one is the caller's)
+    nfrs = state.get('mandatory_nfrs') or []
+    injected = [nfr for nfr in MANDATORY_NFRS if nfr not in nfrs]
+    state['mandatory_nfrs'] = [*nfrs, *injected]
     if injected:
         logging.info(f'Policy injection: added mandatory NFRs: {injected}')
     # 2. Validate target cloud is in approved list
-    approved = (config or {}).get('approved_clouds',
-                                  ['aws','gcp','azure','standalone'])
+    approved = ctx.setting('approved_clouds', ['aws','gcp','azure','standalone'])
     if state.get('target_cloud','').lower() not in approved:
         raise GovernanceViolationError(
             f"Cloud {state['target_cloud']} not in approved list")
@@ -158,15 +155,10 @@ class CodeCriticAgent(BaseAgent):
     # run() assumes state already passed BaseValidationService.validate()
     # (see 3.6, `_validate_code_critic_agent`).
 
-    def _apply_policy(self, state, config=None, **kwargs) -> None:
-        # Governance only. The cheaper critic model is chosen by the chain
-        # (model_id=critic_model_id on this agent's run), never by writing
-        # into the shared config dict.
-        agents = (config or {}).get('approved_agents')
-        if agents is not None and self.agent_name not in agents:
-            raise GovernanceViolationError(f'{self.agent_name} is not an approved agent')
+    # The cheaper critic model is chosen by the chain (model_id=critic_model_id on
+    # this agent's run), never by writing into the shared config dict.
 
-    def _build_messages(self, state, config=None, **kwargs) -> list:
+    def _build_messages(self, state, ctx) -> list:
         code = '\n\n'.join(state.get(k, '') for k in
                            ('generated_observability', 'generated_nfr_module'))
         return [{'role': 'system', 'content':
@@ -176,7 +168,7 @@ class CodeCriticAgent(BaseAgent):
                 {'role': 'user', 'content':
                  f'Required NFRs: {", ".join(state.get("mandatory_nfrs", []))}\n\nCode:\n{code}'}]
 
-    def _evaluate_output(self, response, state, config=None, **kwargs) -> float:
+    def _evaluate_output(self, response, state, ctx) -> float:
         try:
             review = json.loads(_strip_fences(_text(response)) or '{}')
             model_score = float(review.get('score', 0.0))
@@ -195,7 +187,7 @@ class CodeCriticAgent(BaseAgent):
                                   'not_checked': pattern['not_checked']}
         return score
 
-    def _fallback(self, state, config=None, **kwargs):
+    def _fallback(self, state, ctx):
         return {'text': 'Code review failed. Regenerating with stricter NFR prompt.', 'degraded': True}
 ```
 
@@ -256,12 +248,12 @@ Policy checks that depend on configuration at run time (for example the `approve
 
 ### 3.7 Reference Implementation (`a2c_base.py`)
 
-`a2c_base.py` in the `a2c-framework` repository implements this document on top of E2A, installed as the `e2a-framework` package (the original design used `v1.2.0`; the v1.9.1 host pins core `v1.16.0` in `pyproject.toml`). The classes:
+`a2c_base.py` in the `a2c-framework` repository implements this document on top of E2A, installed as the `e2a-framework` package at the version that `pyproject.toml` pins (v1.28.0 for A2C v1.21.0). The classes:
 
 | Class | Role |
 |:---|:---|
 | `DevRequest` | The `TypedDict` input/output contract (Section 4). |
-| `SDLCAssistantAgent` | A2C base agent: NFR injection, approved-cloud and approved-agent checks, `generation_key`. Used alone it generates one code module in one call (the prototype pattern). |
+| `SDLCAssistantAgent` | A2C base agent: NFR injection, approved-cloud check, `generation_key`. Used alone it generates one code module in one call (the prototype pattern). |
 | `RequirementsAgent`, `CodeGenAgent`, `IaCAgent`, `CICDAgent` | Specialists extending `SDLCAssistantAgent`. `CodeGenAgent` writes the observability module and the NFR module; its business-logic mode remains selectable but neither order runs it since v1.2. |
 | `CodeCriticAgent` | Model review plus deterministic NFR-pattern check; reports the lower score (Section 3.4). |
 | `SDLCAgentChain` | The node sequence `BaseWorkflow.execute()` runs as one unit. |
@@ -275,9 +267,9 @@ Policy checks that depend on configuration at run time (for example the `approve
 1. It reads the settings below, builds the sequence (NFR-first by default), and reads the version of each artifact path when `project_root` is set.
 2. It runs each agent with the per-step idempotency key `<generation_key>:<agent>:<mode>`, the shared deadline, and the agent limits. The critic runs with `model_id = critic_model_id` when that is set.
 3. The deadline is checked before each step. An agent that records an error stops the chain with status `AGENT_FAILED`.
-4. While the critic score is below `a2c_min_confidence` it regenerates the NFR module, passing the critic's `missing` list back as `regeneration_feedback`, up to `a2c_max_regenerations` times. If the score is still below the threshold the chain stops with status `CRITIC_THRESHOLD_NOT_MET`; nothing is written.
+4. While the critic score is below `a2c_min_confidence` it regenerates the NFR module (and the observability module when that does not compile), passing the critic's `missing` list back as `regeneration_feedback`, up to `a2c_max_regenerations` times. If the score is still below the threshold the chain stops with status `CRITIC_THRESHOLD_NOT_MET`; nothing is written.
    Since v1.15.0 the specification, infrastructure and pipeline texts are checked in the same way, right after their step: below the limit the step runs again with what is missing, up to the same number of times, then the run ends with `QUALITY_THRESHOLD_NOT_MET`. A password or key written as text ends it at once with `SECRET_IN_ARTIFACT`. In both cases nothing is written.
-5. Only after the critic passes does it write the artifacts (default paths: `docs/a2c/spec.md`, `src/generated/observability.<ext>`, `src/generated/nfr.<ext>`, `infra/main.tf`, `.github/workflows/a2c-ci.yml`; overridable with `a2c_artifact_paths`). `status` becomes `GENERATED`.
+5. Only after the critic passes does it write the artifacts (default paths: `docs/a2c/spec.md`, `src/generated/observability.<ext>`, `src/generated/nfr.<ext>`, for Python `tests/test_nfr_contract.py`, `infra/main.tf`, `.github/workflows/a2c-ci.yml`; overridable with `a2c_artifact_paths`). `status` becomes `GENERATED`.
 
 **Settings** (registered in E2A's central registry, resolved kwargs > config > environment > default):
 
@@ -317,6 +309,7 @@ class DevRequest(TypedDict, total=False):
     spec: str               # output from RequirementsAgent
     generated_observability: str   # CodeGenAgent, observability mode
     generated_nfr_module: str      # CodeGenAgent, NFR mode
+    generated_nfr_tests: str       # Python only: contract tests from a template (v1.7.0)
     generated_code: str     # CodeGenAgent business mode (not run since v1.2)
     port: int; package_name: str   # from P0 (v1.1.2)
     settings: List[dict]    # declared app settings (v1.2)
@@ -335,11 +328,11 @@ class DevRequest(TypedDict, total=False):
 **SDLCAssistantAgent**
 
 ```python
-# SDLCAssistantAgent — generates enterprise-grade microservice code
+# SDLCAssistantAgent — generates enterprise-grade microservice code (shortened from a2c_base.py)
 # Inherits run() from BaseAgent. All NFR enforcement inherited.
 # The model call is delegated to config['llm_service'] — not overridden.
-from src.e2a_base import BaseAgent, GovernanceViolationError
-import logging, os
+from e2a_base import BaseAgent
+import logging
 
 MANDATORY_NFRS = ['Idempotency','Observability','CircuitBreaker',
                   'RetryWithBackoff','HealthCheck','GracefulShutdown']
@@ -351,16 +344,15 @@ class SDLCAssistantAgent(BaseAgent):
     # in `_validate_sdlc_assistant_agent` on the validation service (see 3.6)
     # and has already passed before run() is called.
 
-    def _apply_policy(self, state, config=None, **kwargs) -> None:
+    def _apply_policy(self, state, ctx) -> None:
         # 1. Inject missing mandatory NFRs
-        injected = [n for n in MANDATORY_NFRS
-                    if n not in state.get('mandatory_nfrs', [])]
-        state['mandatory_nfrs'].extend(injected)
+        nfrs = state.get('mandatory_nfrs') or []
+        injected = [n for n in MANDATORY_NFRS if n not in nfrs]
+        state['mandatory_nfrs'] = [*nfrs, *injected]
         if injected:
             logging.info(f'A2C policy injection: {injected}')
         # 2. Validate approved cloud
-        approved = (config or {}).get('approved_clouds',
-                                      ['aws','gcp','azure','standalone'])
+        approved = ctx.setting('approved_clouds', ['aws','gcp','azure','standalone'])
         if state.get('target_cloud','').lower() not in approved:
             raise GovernanceViolationError(
                 f"Cloud {state['target_cloud']} not approved")
@@ -369,7 +361,7 @@ class SDLCAssistantAgent(BaseAgent):
             f"{state['project_name']}:{state['project_type']}"
             f":{state['target_cloud']}")
 
-    def _build_messages(self, state, config=None, **kwargs) -> list:
+    def _build_messages(self, state, ctx) -> list:
         # Construct generation prompt encoding E2A patterns as requirements
         nfr_list = ', '.join(state['mandatory_nfrs'])
         lang = state.get('language', 'python')
@@ -393,7 +385,7 @@ class SDLCAssistantAgent(BaseAgent):
              f'Project context: {state.get("context","standard microservice")}'}
         ]
 
-    def _evaluate_output(self, response, state, config=None, **kwargs) -> float:
+    def _evaluate_output(self, response, state, ctx) -> float:
         # Deterministic check: which requested NFRs appear as code. Comments and
         # docstrings are stripped first, so an NFR mentioned only in a comment
         # does not count. The CodeCriticAgent adds a model review on top.
@@ -404,13 +396,13 @@ class SDLCAssistantAgent(BaseAgent):
         state.setdefault('agent_scores', {})[self.agent_name] = report['score']
         return report['score']
 
-    def _fallback(self, state, config=None, **kwargs):
+    def _fallback(self, state, ctx):
         # Fall back to the best draft so far, flagged as degraded
         missing = (state.get('nfr_check_detail') or {}).get('missing', [])
         return {'text': state.get(self.artifact_field, ''), 'degraded': True,
                 'note': f'quality gate below threshold; missing NFR patterns: {missing}'}
 
-    def _handle_error(self, error, state, config=None, **kwargs):
+    def _handle_error(self, error, state, ctx):
         # Structured error logging with project context
         logging.error(f'[SDLCAssistantAgent]'
                       f'[{state.get("project_name","?")}] {error}')
@@ -421,19 +413,16 @@ class SDLCAssistantAgent(BaseAgent):
 # idempotency, latency SLO, token budget, observability log, trace_id.
 
 # Usage:
-agent = SDLCAssistantAgent(
-    config={
-        'model_id': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
-        'approved_agents': ['SDLCAssistantAgent'],
-        'approved_clouds': ['aws','gcp','azure'],
-        'min_confidence': 0.75,   # share of requested NFR patterns that must appear as code
-        'max_latency': 30.0,      # code gen takes longer than agent calls
-        'max_tokens': 32000       # code gen requires large token budget
-    },
-    state=dev_request
-)
+config = {
+    'llm_service': llm_service,   # required: your BaseLLMAgentService
+    'model_id': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
+    'approved_clouds': ['aws','gcp','azure'],
+    'min_confidence': 0.75,   # share of requested NFR patterns that must appear as code
+    'max_latency': 30.0,      # code gen takes longer than agent calls
+    'max_tokens': 32000       # code gen requires large token budget
+}
 # Validation has already run upstream (BaseValidationService.validate, Section 3.6)
-result = await agent.run(dev_request, agent.config)
+result = SDLCAssistantAgent().run(dev_request, config)
 ```
 
 ## 5. NFR-First Generation Sequence
@@ -443,23 +432,23 @@ A2C applies the same NFR-First development sequence from the E2A Enterprise Fram
 | Phase | Agent / Tool | Artifact Generated | Enterprise Equivalent |
 |:---|:---|:---|:---|
 | 1 | `RequirementsAgent` | Project spec: TypedDict schema, NFR list, architecture layer map, E2A class mapping | Application package design + transport structure + interface contract |
-| 2 | `IaCAgent` | Terraform: ECS/EKS/Cloud Run, ALB, SQS/DLQ, OpenSearch, Secrets Manager, VPC | Three-tier system landscape provisioning (DEV → QA → PROD) |
+| 2 | `IaCAgent` | Terraform: Lambda with API Gateway, Cloud Run or Container Apps, a queue with a dead-letter queue, secrets, remote state | Three-tier system landscape provisioning (DEV → QA → PROD) |
 | 3 | `CodeGenAgent` (Observability) | Observability module: structlog JSON, OTel tracing, CloudWatch custom metrics, SLO checker, error budget | Analytical views + application lifecycle monitoring |
 | 4 | `CICDAgent` | GitHub Actions: OIDC auth, tests, the E2A release gate, Trivy scan, image build, deploy, a rollback step (a placeholder until a cloud account exists) | Change transport with static-check approval gates |
-| 5 | `CodeGenAgent` (NFRs) | NFR module: pybreaker circuit breakers, tenacity retry, FinOps token routing, policy-as-code YAML, LLM cache | Platform resilience framework + authorisation objects |
+| 5 | `CodeGenAgent` (NFRs) | NFR module: circuit breaker, retry with jittered backoff, idempotency claim; for Python also its contract tests | Platform resilience framework + authorisation objects |
 | 6 | `CodeCriticAgent` | Validation report: NFR patterns confirmed present, architecture layers verified, quality score ≥ 0.75 | Static transport check + authorisation review + quality gate |
 
 *Since v1.2 the business logic (former phase 6: agent classes, RAG pipeline, tool microservices, routers, workflow) is not generated by A2C. G2C generates the service's E2A v1.2 agents, workflow, governance, validation and tool stubs from the request's `harness.agents` declaration, and P0 the routers; A2C's critic reviews the observability and NFR modules.*
 
 ## 6. Domain-Specific Use Cases
 
-A2C is applicable to any project that needs enterprise-grade generated code. The following use cases demonstrate the breadth of the framework.
+A2C is applicable to any project that needs enterprise-grade generated code. The following use cases demonstrate the breadth of the framework. They describe the finished service: A2C writes the NFR and observability modules, Terraform and workflow, G2C the declared agents, workflow and tool stubs, and the domain logic is yours.
 
 | Domain | DevRequest | Generated Artifacts | Mandatory NFRs Injected |
 |:---|:---|:---|:---|
-| Transportation Settlement Engine | FastAPI Microservice, AWS, Python, context: OData integration with a core ERP, high-volume freight orders | Settlement orchestrator, ledger service, audit-AI service, Terraform ECS, GitHub Actions with RAGAS gate | Idempotency (DynamoDB conditional write), double-entry ledger invariant, saga compensation, RAGAS CI/CD gate, FinOps routing |
-| Order-to-Cash Agentic AI | LangGraph Agent, AWS, Python, context: 5-agent orchestration, hybrid RAG, MCP tools | `BaseAgent` subclasses, `BaseRAGPipeline`, `BaseToolService`, Terraform OpenSearch, GitHub Actions with OIDC | Scaffold includes reference hooks and tests. Validate idempotency, resilience, grounding and policy for the actual service. |
-| Payment Reconciliation Engine | Spring Boot Microservice, AWS, Java, context: reconcile payments vs ledger, fraud detection | Spring Boot service layers, @Idempotent AOP, Kafka consumer, Terraform EKS, GitHub Actions | @Idempotent annotation, double-entry invariant, Kafka DLQ, structured logging, circuit breaker per downstream |
+| Transportation Settlement Engine | FastAPI Microservice, AWS, Python, context: OData integration with a core ERP, high-volume freight orders | Settlement orchestrator, ledger service, audit-AI service, Terraform (Lambda), GitHub Actions with the release gate | Idempotency (DynamoDB conditional write), double-entry ledger invariant, saga compensation, RAGAS CI/CD gate, FinOps routing |
+| Order-to-Cash Agentic AI | LangGraph Agent, AWS, Python, context: 5-agent orchestration, hybrid RAG, MCP tools | `BaseAgent` subclasses, `BaseRAGPipeline`, `BaseToolService`, Terraform (Lambda), GitHub Actions with OIDC | Scaffold includes reference hooks and tests. Validate idempotency, resilience, grounding and policy for the actual service. |
+| Payment Reconciliation Engine | Spring Boot Microservice, Google Cloud or Azure, Java, context: reconcile payments vs ledger, fraud detection | Spring Boot service layers, @Idempotent AOP, Kafka consumer, Terraform (Cloud Run or Container Apps), GitHub Actions | @Idempotent annotation, double-entry invariant, Kafka DLQ, structured logging, circuit breaker per downstream |
 | Developer Platform Itself | A2C Platform, Any Cloud, Python, context: generate enterprise-grade code from requirements | `SDLCAssistantAgent`, `CodeCriticAgent`, `IaCAgent`, `CICDAgent`, `CodeGenTool`, LangGraph `SDLCWorkflow` | All above: A2C is its own reference implementation |
 
 ## 7. A2C Tool Services
@@ -483,7 +472,8 @@ class CodeGenTool(BaseToolService):
             'file_path': payload['file_path'],
             'content': payload['content'],
             'language': payload.get('language', 'python'),
-            'overwrite': payload.get('overwrite', True)
+            'expected_version': payload.get('expected_version'),
+            'idempotency_key': f"{payload['project_name']}:{payload['file_path']}"
         }
 
     def _validate_input(self, payload, config=None, **kwargs) -> bool:
@@ -546,7 +536,6 @@ state['trace_id'] = 'uuid4-...'     # observability correlation ID
 **New SDLCAgent subclass:**
 
 - Define `agent_name` class attribute
-- Add to `config['approved_agents']`
 - Do NOT add a `_validate_state` to the agent. Register a `_validate_<agent_name>(state, config=None, **kwargs)` method on your `BaseValidationService` subclass that checks the required `DevRequest` fields for this agent's domain (see 3.6)
 - Override `_apply_policy`: inject domain-specific mandatory NFRs and validate `approved_clouds`
 - Override `_build_messages`: construct generation prompt encoding E2A patterns as hard requirements
@@ -585,14 +574,22 @@ A request declares what projects used to patch by hand after scaffolding. `aidlc
 | Declaration | Result |
 |:---|:---|
 | `settings` | A Terraform variable and runtime environment variable per setting on AWS, GCP and Azure; a secret is declared in the cloud's secret store and referenced (Terraform never holds its value); `terraform` takes the value from the project's own Terraform; `.env.example`; `settings.py` (`load_settings()` names missing settings at start-up) or an `app:` block in `application.yml`; one `terraform test` assertion per setting. A default is one line of text and arrives unchanged, also with `${`, `%{` or an apostrophe. For Java, a default with `${` or an unpaired brace is refused, because Spring reads it as a placeholder (v1.18.0). |
-| `contracts` | Pydantic models (Python) or Java records (Jackson) and a test that round-trips the schema's `examples`; unsupported JSON-Schema keywords are refused by name. Since v1.18.0: two contracts that become the same file are refused (name them `payment-v1` and `payment-v2`, because the name ends at the first dot); a field that a language does not allow, such as `from`, is `from_` in the code and `from` in the message (write it with `model_dump_json(by_alias=True)`); a value without one type is refused. |
+| `contracts` | Pydantic models (Python) or Java records (Jackson) and a test that round-trips the schema's `examples`; unsupported JSON-Schema keywords are refused by name. Since v1.18.0: two contracts that become the same file are refused (name them `payment-v1` and `payment-v2`, because the name ends at the first dot); a field that a language does not allow, such as `from`, is `from_` in the code and `from` in the message (write it with `model_dump_json(by_alias=True)`); a value without one type is refused. Since v1.21.0 the rules on list items and beside a `$ref` count too; what one model cannot say is refused with the name of the field: a rule beside a `$ref` to an object, two different patterns, and a length or pattern of a number or a date. |
 | `dependencies` (Java) | `group:artifact[:version][@scope]` is a Maven coordinate; a short name is a Spring starter. |
-| `target_cloud` | One cloud for the whole build: `context.platform` has the same value, or is left out. `standalone` builds without Terraform. Java on `aws` is refused until there is a container template (v1.18.0). |
+| `target_cloud` | One cloud for the whole build: `context.platform` has the same value, or is left out. `standalone` builds without Terraform. Java on `aws` is refused until there is a container template (v1.18.0), in template mode also when `SDLCWorkflow` is called directly (v1.21.0). |
 | `repository_layout: monorepo` | A build that would replace a file at the root that it did not write is refused, and a failed build moves nothing (v1.18.0). The generated workflows run from the repository root, scoped to the service (`paths`, working directories, `hashFiles`, Maven cache). |
 
-**Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. A patch stays pending until the content of its file changes: until then every upgrade lists the file under `yours` and `still_pending` and writes the patch again. Afterwards it counts as handled, and `notes` says so once; the manifest keeps the open ones under `pending`. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version. **One place names the output folder (v1.15.0):** `--output`. A request whose own `output_path` is another folder is refused, and an upgrade ignores a saved one. **A build that did not finish** has no manifest, but G2C and A2C record each file they write in `<project>/.a2c/generated.json`, so the next build still finds the ones you changed. Line endings alone (CRLF on Windows) are no change.
+**Upgrades.** Every build writes `<project>/.a2c/manifest.json` (version, request, a SHA-256 per generated file). `aidlc-build --upgrade <project>` regenerates with the installed version and replaces the files you have not changed, adds new ones, writes `a2c-upgrade.patch` for the files you changed (apply with `git apply --reject`), and never touches files outside the manifest. A patch stays pending until the content of its file changes: until then every upgrade lists the file under `yours` and `still_pending` and writes the patch again. Afterwards it counts as handled, and `notes` says so once; the manifest keeps the open ones under `pending`. Since v1.10.1 it does not add a file the new version moved (reported under `moved`; yours stays) or a new file that needs a generated file you deleted (`needs_missing_file`). A project scaffolded before v1.2 passes `--baseline <dir>`: the same request rebuilt with its original A2C version. **One place names the output folder (v1.15.0):** `--output`. A request whose own `output_path` is another folder is refused, and an upgrade ignores a saved one. **A build that did not finish** has no manifest, but G2C and A2C record each file they write in `<project>/.a2c/generated.json`, so the next build still finds the ones you changed. **Your own new files stay yours (v1.21.0):** a build into a project that exists lists only the files that a build wrote, so a change to a file you added stops no later build. A manifest from before v1.21.0 may list such a file already; an entry stays until you remove it. Line endings alone (CRLF on Windows) are no change.
 
 **The API on AWS needs a login (v1.20.0).** API Gateway checks a token on every route before the function starts, also on `/health`. A plan needs `jwt_issuer` (the https address of your token issuer, for example a Cognito user pool) and `jwt_audience` (a list with at least one entry), and is refused without them. In the deployment workflow they are the repository variables `JWT_ISSUER` and `JWT_AUDIENCE` (`["client-id"]`). The gateway checks who calls; what the caller may do is for the service to check, from the claims in the request. For a test against a local AWS stand-in such as moto, set `environment = "local"` and `local_tests_without_login = true`; with any other environment the plan is refused. `jwt_issuer` and `jwt_audience` need a value there too, any valid one.
+
+**The service on Azure is not public (v1.21.0).** The address of the Container App works only inside its Container Apps environment, so nobody on the internet reaches it. Before, everybody did, without a login. Put something that checks callers in front of it, inside the environment. Or, when the service itself checks every caller, open it with a file `infra/public.auto.tfvars`:
+
+```hcl
+public_without_login = true
+```
+
+The gate treats that file as infrastructure, so a maintainer has to allow it. On Google Cloud, Cloud Run asks every caller for an IAM login, and the template lets nobody in without one: give your callers the role `roles/run.invoker`. The tests check both on the files, and Terraform plans the Azure one against a mock provider; neither was tried in a real cloud account.
 
 **Remote state (v1.20.0).** Terraform remembers in its state what it has created. The deployment workflow runs on a new machine each time, so `infra/main.tf` keeps the state in a storage of yours: S3 (with a lock file, Terraform 1.11 or later), Google Cloud Storage or Azure Blob Storage, which lock by themselves. A2C does not create that storage, and the deploy job stops and names what is missing. **None of this was tried in a real cloud account:** the tests check the files and the workflow's scripts, and Terraform plans against mock providers.
 
@@ -640,8 +637,8 @@ The design is in the A2C Framework Design Document, Sections 5.6, 5.7 and 8.8.
 ```
 
 For a Python service on E2A v1.2, this generates:
-- `src/<package>/release/gate.py`, an `e2a.release.ProjectReleaseGate` subclass. Its `_score_case` and `_probe` stubs fail until written.
-- The evaluation files, with one example case each.
+- `src/<package>/release/gate.py`, an `e2a.release.ProjectReleaseGate` subclass. With declared agents and a workflow it runs the service on each case (v1.6.0); without them, its `_score_case` and `_probe` stubs fail until written.
+- The evaluation files: with declared agents, one runnable case per agent; otherwise one example case each.
 - A CI step after the tests: `python -m <package>.release.gate --skip-tests`, with the declared threshold.
 
 Without `evaluation`, an E2A v1.2 service's CI runs the generic gate (`python -m e2a.release --skip-tests`).
@@ -681,6 +678,7 @@ aidlc-build --upgrade <project> --commit
 - **Records**: `.a2c/changes/<change-id>.json` (prompt, plan and test output redacted for secrets; the prompt also as its hash only), the next release's version, a `CHANGELOG.md` entry under *Unreleased*, `origins` in the manifest (a changed file is never replaced by `--upgrade`), and one audit event on the `a2c.audit` logger.
 - **Workflows**: `aidlc-scaffold.yml` and `aidlc-change.yml` push with `git push` (the developer is the author, the bot the committer; unsigned) and keep the run's log and the model's answers as an artifact. `signed: true` (repositories that require signed commits): `a2c_signed_push` has GitHub's bot author and sign the commit, with the developer as `Co-authored-by`. A push that failed after it made the branch can simply run again; a branch with other commits is refused.
 - **`aidlc-change.yml` has three jobs (v1.20.0)**, so code the model wrote never runs beside a token that can write. `propose` has the model's credentials and a token that only reads; it checks the change without running it (a Java change is compiled). `check` runs the project's tests with no secret, no `id-token` and a token that only reads. `open` pushes and opens the pull request, and runs nothing of the change. The patch, the commit's data and the result travel between them, and `check` and `open` compare their SHA-256 with the one of `propose` (`a2c_handoff`). The change record says that the tests did not run in `propose`; the pull request links the run where they did. The job `check` can still use the network.
+- **`aidlc-scaffold.yml` has two jobs (v1.21.0)**, for the same reason. `generate` runs `aidlc-build` with a token that only reads. `push` makes the same commit again from an artifact, compares its SHA-256 with the one of `generate`, and pushes it; it runs nothing of the service. It accepts only new files: the folder of the project, and the project's own workflows and Copilot instructions at the repository root. The inputs are as before; use the same tag in `uses` and `a2c_ref`. This was not tried in a real run on GitHub.
 - **The key of the model's provider** is the one secret `model_api_key`, and `model_api_key_env` names the variable in which the profile looks for it, for example `GEMINI_API_KEY`. Only the step that calls the model gets it. A profile that needs no key (Google Cloud federation) or `llm: replay:<file>` needs neither. This was not tried with a real provider account.
 
 **Project policy** (`.a2c/policy.json`, written by people):
@@ -701,7 +699,7 @@ Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a re
 |---|---|
 | paths | `.a2c/` or `.env.example` changed without `--allow-regeneration`; a declaration (`pyproject.toml`, `pom.xml`, `setup.py`, lock, requirements and constraints files, and the manifests of Node, Go and Gradle) changed without it; Terraform, CI (GitHub, GitLab, Jenkins, Azure Pipelines, CodeBuild, Cloud Build and others), Dockerfile, Containerfile or compose changed without `--allow-infra`; a rule or settings file of a coding agent (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.mcp.json`, `.codex/`, `.cursor/`, `.vscode/`, `.devcontainer/`, Copilot's files under `.github/` and others) changed without it, unless the file is exactly as A2C wrote it (its hash in the manifest of the project, or in any manifest with the regeneration allowance); any other `.env*` file changed. CI files and agent files are checked in the whole repository, the others in the project folder (v1.20.0). The names are in `a2c_change.INFRA`, `PIPELINE`, `AGENT_FILES` and `DEPENDENCIES`, the same for `aidlc-change`. A list of names is never complete |
 | fewer_tests | the changed test and evaluation files together have fewer tests, fewer tests that run (a skip or `xfail` counts as not run), fewer checks, or fewer files, cases or expectations in `evals/` than before, without `--allow-fewer-tests` (v1.19.0). Tests are pytest functions in `test_*.py` and `*_test.py`, and JUnit tests in `src/test`. A Python test that ran before and is skipped now is also reported when new tests were added. A renamed or moved test counts the same. The gate counts and does not judge: a test replaced by an empty one, or an expectation with another value, is for the review |
-| compile | a changed Python file does not compile; in a Maven project, a changed Java file does not compile or Maven is missing |
+| compile | a changed Python file does not compile; in a Maven project, a changed Java file does not compile or Maven is missing. With `--no-project-code` Java is not compiled, and the report says so (v1.21.0) |
 | conformance | `e2a.conformance` reports a finding the base did not have (compared without line numbers, so moved code is not new) |
 | secret_scan | E2A's `SECRET_PATTERNS` match a changed file |
 | critic_concurrency | the A2C critic's rules match a changed Python file |
@@ -717,9 +715,12 @@ An `aidlc-build --upgrade` or `aidlc-change` pull request writes `.a2c/` records
 - this person has the role write, maintain or admin, and did not open the pull request;
 - it was set after the last push, and the base branch was not changed since. After another commit, a maintainer removes the label and sets it again.
 
-What cannot be read gives no allowance, and the run says why. The time of the last push comes from GitHub's record of the branch, not from the dates in the commits. The calling job needs two things:
+What cannot be read gives no allowance, and the run says why. The time of the last push comes from GitHub's record of the branch, not from the dates in the commits.
+
+**The workflow in your repository.** This is a complete caller, for example `.github/workflows/aidlc-verify.yml`:
 
 ```yaml
+name: aidlc-verify
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -728,7 +729,26 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@v1.21.0
+    with:
+      project: reconciliation-service
+      a2c_ref: v1.21.0
+      allow_infra: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-infra') }}
+      allow_regeneration: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:regeneration') }}
+      allow_fewer_tests: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-fewer-tests') }}
 ```
+
+A caller that moves here from v1.19.0 or earlier needs three things:
+
+- `pull-requests: read` beside `contents: read`. Without it, GitHub does not start the workflow.
+- the events `labeled` and `unlabeled`. Without them, a label starts no new run.
+- the same tag in `uses` and in `a2c_ref`. The workflow calls programs and options of its own version, so an older `a2c_ref` fails.
+
+Require one check, `aidlc-verify / verify`: the name of your job, then the name of the job in the reusable workflow.
+
+**Agents open pull requests from another account.** The person who opened a pull request cannot allow it. So give your agents an account of their own, or a GitHub App: then they are the author, and your label counts. This strict rule is the default and fits normal use. Do not set `AIDLC_SOLE_MAINTAINER` for normal use; it gives the rule up for one person.
+
+**Code of the pull request runs in a job of its own (v1.21.0).** Maven, `install_command` and `test_command` run code of the pull request, and that code could change the gate beside it. So the workflow has two jobs. `project-code` compiles a Java project with a changed Java file, after it installed Java 21 and e2a-java at the version the `pom.xml` names, and runs your two commands. It has no secret, and a token that only reads. `verify` is the gate: it only reads files (`aidlc-verify --no-project-code`), takes from the other job only whether it succeeded, and fails when it did not. The commands and the inputs are as before, with two differences: the tests also run when the gate finds something, and the report of the gate no longer has their result, which is in the log of `project-code`. Code of the pull request can still make its own tests pass; "fewer tests" and the review are for that. The GitLab template still has one job, so there Maven and `AIDLC_TEST_COMMAND` run code of the merge request beside the gate. What GitHub does with the two jobs was not tried in a real run; the steps of both are tested offline.
 
 Two variables of the repository change who counts (Settings > Secrets and variables > Actions > Variables; a pull request cannot change them):
 
@@ -739,7 +759,7 @@ Two variables of the repository change who counts (Settings > Secrets and variab
 
 Set `AIDLC_MAINTAINERS` when an agent has a user account of its own with the role write: to GitHub that is a person too. GitHub may not pass variables to a pull request from a fork; then everybody with the role counts, but still not the person who opened it.
 
-**If you are the only maintainer:** without a setting, you cannot allow a pull request you opened yourself. The better way is to let agents open pull requests under another account, or through `aidlc-change.yml`, whose pull requests the workflow opens; then you are not the author and your label counts. Otherwise set `AIDLC_SOLE_MAINTAINER` to your login. Then your label only says that you looked. An agent that works with your own token looks like you to GitHub, so do not give one a token that can set labels.
+**If you are the only maintainer:** without a setting, you cannot allow a pull request you opened yourself. The better way is to let agents open pull requests under another account, or through `aidlc-change.yml`, whose pull requests the workflow opens; then you are not the author and your label counts. `AIDLC_SOLE_MAINTAINER` with your login is the exception for a repository where that is not possible. Then your label only says that you looked. An agent that works with your own token looks like you to GitHub, so do not give one a token that can set labels.
 
 On GitLab, `ci-templates/aidlc-verify.gitlab-ci.yml` still reads the labels only: it does not know who set them. There, restrict who may edit merge requests.
 
@@ -758,7 +778,7 @@ On GitLab, `ci-templates/aidlc-verify.gitlab-ci.yml` still reads the labels only
    **/.cursor/         @your-login
    ```
 
-2. a ruleset (or branch protection) for the main branch that requires a pull request, a review from code owners, a new review after a push, and the check `aidlc-verify`. In an organization, a ruleset can also require a workflow from another repository, if your plan has it. Nobody can approve an own pull request: if you are alone, put yourself on the bypass list, and the rule still holds for agents and bots with another account.
+2. a ruleset (or branch protection) for the main branch that requires a pull request, a review from code owners, a new review after a push, and the check `aidlc-verify / verify`. In an organization, a ruleset can also require a workflow from another repository, if your plan has it. Nobody can approve an own pull request: if you are alone, put yourself on the bypass list, and the rule still holds for agents and bots with another account.
 
 The names of agent files are a list, and a list is never complete. `CLAUDE.md` can import other files, and the gate does not follow them.
 
@@ -820,7 +840,7 @@ The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim na
 
 Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
 in a P0 configuration. This option targets Python 3.12 and Poetry.
-The generated `adaptive` extra pins orchestration v0.6.0 and E2A v1.27.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
+The generated `adaptive` extra pins orchestration v0.6.1 and E2A v1.28.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
 Install with `poetry install -E adaptive`. The normal generated workflow uses
 E2A Steps and Route. The generator and adaptive scaffold use the same released core source for this version.
 
@@ -860,7 +880,7 @@ default. The orchestration helper bounds the history passed to the model.
 No material actions are exposed through this preview. Run the existing
 structured build or change entry points for implementation.
 
-A2C v1.9.1 uses E2A v1.16.0. The direct `/read` route and adaptive investigation
+The direct `/read` route and adaptive investigation
 share one versioned capability declaration. Direct reads grant only the
 local source implementation and require no adaptive import. Adaptive investigation registers one
 versioned source capability and can delegate the same authorized read to a
@@ -880,7 +900,7 @@ Use `--specialist-reads` to select the local specialist, and repeat
 `--allow-spec PATH` to expose explicitly granted committed specifications.
 The existing `/spec` and `/refine` commands manage the local draft separately.
 Use `/refresh` to switch to a new committed snapshot and revalidate evidence.
-Omit `--specialist-reads` to use the logical direct implementation. For a version rollback, restore A2C v1.9.0 and its compatible dependency set together. Each response is a JSON line.
+Omit `--specialist-reads` to use the logical direct implementation. For a version rollback, restore the earlier A2C version and its dependency set together. Each response is a JSON line.
 The session does not load cloud credentials or choose a provider on its own.
 Without an explicit factory the command exposes only direct reads with source
 text withheld.

@@ -6,7 +6,7 @@ digraph G {
   b [label="Abstract class\n5–6 (_prepare)\ngenerate | path |\npackage", fillcolor="#DCE8F5"];
   c [label="P0 scaffold\n7–8 (_prepare)\nbootstrap(); base\ncopied to common/", fillcolor="#E6F4F5", color="#0F7C8C"];
   d [label="Logic generation\n9–11\nprompts · _infer()"];
-  e [label="Quality gate\n12\ncritic ≥ 0.75"];
+  e [label="Quality gate\n12\ncritic ≥ 0.75,\nno blocking finding"];
   f [label="Output\n13–14\nwrite · SLO · log", fillcolor="#E3F1E3", color="#3B7D3B"];
   a->b->c->d->e->f;
 }

@@ -19,7 +19,7 @@ import time
 import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from a2c_generated import record_outputs
 from a2c_concurrency import ClaimGuard, ConfigurationError, fingerprint_of, run_coro_sync, status_of
@@ -411,6 +411,7 @@ class BaseProjectBootstrapper(ABC):
                 )
             self.__check_names(request, config)
             check_values(request)
+            self._generate_license(request, config, **kwargs)       # refuses an unknown licence (A2C-099)
             max_ms = kwargs.get('max_latency_ms',
                                 config.get('max_latency_ms', os.getenv('BOOTSTRAP_MAX_LATENCY_MS', 10000)))
             try:
@@ -723,8 +724,12 @@ class BaseProjectBootstrapper(ABC):
         Generate LICENSE file content.
         Default: Apache-2.0.  Override to add other licences.
         Returns None for PROPRIETARY (no LICENSE file created).
+        An unknown licence is refused, never replaced by another one (A2C-099).
         """
-        license_type = request.get('license', 'Apache-2.0')
+        license_type = 'Apache-2.0' if request.get('license') is None else request['license']
+        if license_type not in ('Apache-2.0', 'MIT', 'PROPRIETARY'):
+            raise ValueError(f'license {license_type!r} is not supported: use Apache-2.0 (the default), MIT or '
+                             'PROPRIETARY (no LICENSE file), or override _generate_license')
         year = time.strftime('%Y')
         name = request.get('project_name', '')
         if license_type == 'MIT':
@@ -748,7 +753,6 @@ class BaseProjectBootstrapper(ABC):
             )
         elif license_type == 'PROPRIETARY':
             return None
-        # Default Apache-2.0
         return (
             f'Copyright {year} {name}\n\n'
             'Licensed under the Apache License, Version 2.0 (the "License");\n'
@@ -1029,6 +1033,28 @@ _WEB_TYPES = ('fastapi_microservice', 'langgraph_agent', 'lambda')     # a progr
 _DEV_TOOLS = ['pytest>=8.2', 'pytest-cov>=5.0', 'ruff>=0.5', 'mypy>=1.10']     # what make test and make lint run
 
 
+def _untyped_packages(request, deps) -> str:
+    """mypy for the installed libraries that have no types (A2C-097). `strict` stays on for the project's own code; a
+    class of E2A is `Any` for mypy, so extending one cannot be an error."""
+    own = any(re.sub(r'[-_.]+', '-', _dependency_name(d)) == 'e2a-framework' for d in deps)
+    untyped = (['e2a', 'e2a.*', 'e2a_base', 'e2a_simulated_llm'] if own else []) + (
+        ['e2a_orchestration.*'] if request.get('adaptive') else []) + (['boto3'] if request.get('settings') else []) + (
+        ['a2c_assets', 'a2c_generated'] if own and 'common' in (request.get('include_paths') or []) else [])     # used by a2c_base.py
+    if not untyped:
+        return ''
+    return (('disallow_subclassing_any = false      # E2A has no type information yet\n' if own else '')
+            + '\n[[tool.mypy.overrides]]             # libraries without type information\n'
+            f'module = {json.dumps(untyped)}\nignore_missing_imports = true\n')
+
+
+def _python_version(request) -> Tuple[str, str]:
+    """(the number, the tag of the image) of runtime_version: 3.12 gives 3.12-slim, and a variant of the image
+    that the request names is kept (3.12-slim, 3.12-slim-bookworm). Only the image knows variants (A2C-094)."""
+    version = request.get('runtime_version', '3.12')
+    number = re.match(r'[^-]*(?:-rc\b)?', version).group(0)               # 3.13-rc is a number, not a variant
+    return number, version if version != number else f'{version}-slim'
+
+
 def _license_line(request) -> str:
     """The README's licence line, for the file that _generate_license writes (A2C-011)."""
     if request.get('license') == 'PROPRIETARY':
@@ -1061,10 +1087,10 @@ def _poetry_dependency(spec: str) -> str:
 # ║  Concrete Implementation — PythonPoetryBootstrapper                     ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
-ADAPTIVE_CORE = 'e2a-framework @ git+https://github.com/subhamviky/e2a-framework.git@v1.27.0'
+ADAPTIVE_CORE = 'e2a-framework @ git+https://github.com/subhamviky/e2a-framework.git@v1.28.0'
 ADAPTIVE_EXTRA = (
     '"e2a-orchestration" = { git = "https://github.com/subhamviky/e2a-orchestration.git", '
-    'tag = "v0.6.0", python = "<4.0", extras = ["adaptive"], optional = true }'
+    'tag = "v0.6.1", python = "<4.0", extras = ["adaptive"], optional = true }'
 )
 
 
@@ -1081,7 +1107,7 @@ def validate_adaptive(request):
         if re.sub(r'[-_.]+', '-', _dependency_name(spec)) == 'e2a-orchestration':
             raise ValueError('the adaptive scaffold manages the orchestration dependency')
         if re.sub(r'[-_.]+', '-', _dependency_name(spec)) == 'e2a-framework' and spec != ADAPTIVE_CORE:
-            raise ValueError('adaptive scaffolds require the released E2A v1.27.0 source')
+            raise ValueError('adaptive scaffolds require the released E2A v1.28.0 source')
 
 
 class PythonPoetryBootstrapper(BaseProjectBootstrapper):
@@ -1157,7 +1183,7 @@ class PythonPoetryBootstrapper(BaseProjectBootstrapper):
     def _generate_build_manifest(self, request, config=None, **kwargs) -> str:
         name    = request.get('project_name', 'project').lower().replace(' ', '-')
         pkg     = request.get('package_name', name.replace('-', '_'))
-        version = request.get('runtime_version', '3.12')
+        version = _python_version(request)[0]
         deps    = request.get('dependencies', [])
         dev     = _with_defaults(request.get('dev_dependencies', []), _DEV_TOOLS)
         if request.get('project_type', 'fastapi_microservice') in _WEB_TYPES:
@@ -1199,7 +1225,7 @@ target-version = "py{version.replace('.', '')}"
 [tool.mypy]
 python_version = "{version}"
 strict = true
-'''
+{_untyped_packages(request, deps)}'''
 
     def _generate_git_config(self, request, config=None, **kwargs) -> Dict[str, str]:
         return {
@@ -1294,7 +1320,7 @@ Generated by [A2C Framework](https://github.com/subhamviky/a2c-framework)
 
 ## Stack
 
-![Python](https://img.shields.io/badge/Python-{request.get("runtime_version","3.12")}-blue?logo=python)
+![Python](https://img.shields.io/badge/Python-{_python_version(request)[0]}-blue?logo=python)
 ![Platform](<https://img.shields.io/badge/Platform-{platform}-orange>)
 ![Poetry](https://img.shields.io/badge/Build-Poetry-60A5FA)
 
@@ -1345,7 +1371,7 @@ Follows E2A Clean Architecture layers:
         if request.get('project_type') == 'library':
             return {}                           # a library is installed, not started (A2C-010)
         pkg     = request.get('package_name', 'app')
-        version = request.get('runtime_version', '3.12')
+        image   = _python_version(request)[1]
         port    = int(request.get('port', 8000))
         extra   = ''.join(f'COPY {p.strip("/")}/ /app/{p.strip("/")}/\n'
                           for p in request.get('include_paths', []))          # v1.1.2: data folders
@@ -1353,7 +1379,7 @@ Follows E2A Clean Architecture layers:
         path = '/app/src' + (':/app' if 'common' in [p.strip('/') for p in request.get('include_paths', [])] else '')
         return {
             'Dockerfile': f'''# Multi-stage Python build — non-root runtime image
-FROM python:{version}-slim AS builder
+FROM python:{image} AS builder
 # Build where the runtime runs: the venv's scripts hard-code their interpreter path
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends git \\
@@ -1362,7 +1388,7 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.in-project true \\
     && poetry install --only main --no-root --no-interaction
 
-FROM python:{version}-slim AS runtime
+FROM python:{image} AS runtime
 WORKDIR /app
 RUN groupadd -r appgroup && useradd -r -g appgroup -u 1001 appuser
 COPY --from=builder /app/.venv /app/.venv
@@ -1380,7 +1406,7 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
     def _generate_starter_files(self, request, config=None, **kwargs) -> Dict[str, str]:
         pkg = request.get('package_name', 'app')
         name = request.get('project_name', 'App')
-        version = request.get('runtime_version', '3.12')
+        version = _python_version(request)[0]
         files: Dict[str, str] = {}
         ptype = request.get('project_type', 'fastapi_microservice')
         if ptype not in _WEB_TYPES:             # a first test, so that the project's CI has something to run
@@ -1433,7 +1459,7 @@ CMD ["uvicorn", "{pkg}.main:app", "--host", "0.0.0.0", "--port", "{port}"]
                 ],
             }, indent=2) + '\n'
             files['tests/test_adaptive_scaffold.py'] = (
-                f'from {pkg}.adaptive_runtime import conversations, route\n\n'
+                f'from {pkg}.adaptive_runtime import conversations, route\n\n\n'
                 'def test_rule_before_adaptive():\n'
                 '    assert route("status", lambda _: "known_status") == "known_status"\n'
                 '    assert route("investigate", lambda _: None) == "adaptive_read"\n'

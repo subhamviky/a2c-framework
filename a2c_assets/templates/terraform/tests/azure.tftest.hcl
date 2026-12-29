@@ -20,3 +20,29 @@ run "plan_with_mocks" {
     error_message = "Expired messages must go to the dead-letter sub-queue."
   }
 {{settings_test_asserts}}}
+
+run "closed_to_the_internet_unless_opened" {
+  command = plan
+
+  variables {
+    public_without_login = false # also when your terraform.tfvars opens it
+  }
+
+  assert {
+    condition     = !azurerm_container_app.app.ingress[0].external_enabled
+    error_message = "The service must not be reachable from the internet unless public_without_login is set."
+  }
+}
+
+run "public_only_when_somebody_says_so" {
+  command = plan
+
+  variables {
+    public_without_login = true
+  }
+
+  assert {
+    condition     = azurerm_container_app.app.ingress[0].external_enabled
+    error_message = "public_without_login must open the service."
+  }
+}

@@ -4,7 +4,7 @@
 **Documentation:** [Enterprise-to-Agentic (E2A) Framework Documentation](https://subhamviky.github.io/e2a-docs/) · [Build a service (AI-DLC, P0, G2C, A2C)](https://subhamviky.github.io/e2a-docs/build/) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
 <!-- /e2a-docs-link -->
 
-Detailed HLD and LLD documents for the frameworks in this repository. Each folder holds the document as Markdown, its diagrams (PNG images plus PlantUML and Graphviz sources) and a PDF copy.
+Detailed HLD and LLD documents for the frameworks in this repository. Each folder holds the document as Markdown, its diagrams (PNG images plus PlantUML and Graphviz sources) and a PDF copy. The Markdown is current (v1.21.0). The PDFs still show v1.20.x and will be rebuilt later.
 
 | Folder | Framework | Read it for |
 |---|---|---|
@@ -18,10 +18,9 @@ The Python files remain the reference for line-level detail.
 
 ## Current developer consumption
 
-The P0, G2C and A2C HLD/LLD documents retain their original version baselines.
-For current interactive and standalone behavior, use the
-[framework reference](../A2C_FRAMEWORK_REFERENCE.md) and the
-[released host manifest](https://github.com/subhamviky/a2c-framework/blob/v1.9.1/pyproject.toml).
+The P0, G2C and A2C HLD/LLD documents describe v1.21.0. For the commands and
+their options, use the [framework reference](../A2C_FRAMEWORK_REFERENCE.md); for
+the versions of the dependencies, the [package manifest](../../pyproject.toml).
 
 P0 lays out the project and manifest, G2C generates inherited classes and
 contracts, and A2C generates SDLC artifacts for review. AI-DLC coordinates

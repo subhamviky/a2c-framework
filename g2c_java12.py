@@ -5,16 +5,16 @@ Python (harness.agents / workflow / governance, checked by g2c_v12.normalize).
 Since A2C v1.3 this is the default for a Java e2a_inherited request ("1.1" was removed).
 """
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import g2c_v12
 from g2c_v12 import HarnessError, example, pascal
 
-E2A_JAVA_VERSION = '1.24.0'
+E2A_JAVA_VERSION = '1.28.0'
 STAGES = {        # the stages e2a-java has -> (expression, TODO comment)
     'capacity': ('new CapacityStage(() -> true)', 'TODO: admit only while the service has capacity'),
     'firewall': ('new FirewallStage(List.of("ignore (all )?(previous|prior) instructions"), 4000, List.of("text"))',
-                 'TODO: your patterns and the fields to screen'),
+                 'TODO: your patterns. Every text is searched: name exceptions in a 4th argument, List.of("policy_text"). The length counts for the fields named here'),
     'approval': ('new ApprovalStage((state, ctx) -> false)', 'TODO: when a human must approve; pass the decision with RequestContext.withApproval'),
 }
 
@@ -36,10 +36,23 @@ def _str(value: Any) -> str:
     return json.dumps(value)            # a Java string literal for simple text
 
 
+def _comment(text: str) -> str:
+    """Text inside a Java comment: it must not end the comment, and javac reads a Unicode escape there too."""
+    return ' '.join(text.split()).replace('\\', '/').replace('*/', '* /')
+
+
+def _map(pairs: List[Tuple[str, str]], indent: int) -> str:
+    """A Java map of (key, value) expressions. Map.of takes ten entries at most (A2C-095)."""
+    start = ' ' * indent
+    if len(pairs) > 10:
+        return 'Map.ofEntries(\n' + ',\n'.join(f'{start}Map.entry({k}, {v})' for k, v in pairs) + ')'
+    return 'Map.of(\n' + ',\n'.join(f'{start}{k}, {v}' for k, v in pairs) + ')'
+
+
 def _allowed(field: str, values: List[Any]) -> str:
     """The Java test that an answer's field holds one of the schema's values."""
     if all(isinstance(v, str) for v in values):
-        return f'List.of({", ".join(_str(v) for v in values)}).contains(String.valueOf(answer.get("{field}")))'
+        return f'List.of({", ".join(_str(v) for v in values)}).contains(String.valueOf(answer.get({_str(field)})))'
     literals: List[str] = []
     for v in values:                    # Jackson reads 2 as Integer or Long and 2.0 as Double; the schema means one number
         if v is None or isinstance(v, (bool, str)):
@@ -48,7 +61,7 @@ def _allowed(field: str, values: List[Any]) -> str:
             literals += [f'{int(v)}' if abs(v) < 2 ** 31 else f'{int(v)}L', f'{float(v)}']
         else:
             literals.append(f'{float(v)}')
-    return f'Arrays.<Object>asList({", ".join(literals)}).contains(answer.get("{field}"))'
+    return f'Arrays.<Object>asList({", ".join(literals)}).contains(answer.get({_str(field)}))'
 
 
 # ------------------------------------------------------------------ the agents
@@ -93,10 +106,10 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
         properties = schema.get('properties') or {}
         enums = {k: v['enum'] for k, v in properties.items() if isinstance(v, dict) and 'enum' in v}
         imports.update({'com.fasterxml.jackson.databind.ObjectMapper', 'com.subhamviky.e2a.llm.LlmResponse'})
-        checks = ''.join(f'''        if (!answer.containsKey("{k}")) {{
+        checks = ''.join(f'''        if (!answer.containsKey({_str(k)})) {{
             return 0.0;
         }}
-''' for k in required) + ''.join(f'''        if ({"" if k in required else f'answer.containsKey("{k}") && '}!{_allowed(k, v)}) {{
+''' for k in required) + ''.join(f'''        if ({"" if k in required else f'answer.containsKey({_str(k)}) && '}!{_allowed(k, v)}) {{
             return 0.0;
         }}
 ''' for k, v in enums.items())
@@ -121,7 +134,7 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
             fields, keep = '', f'        state.put("{g2c_v12.snake(name)}", answer);\n'
         body.append(f'''    private static final ObjectMapper JSON = new ObjectMapper();
 {fields}
-    /** The answer must be JSON{" with " + ", ".join(required) if required else ""}; anything else falls back. */
+    /** The answer must be JSON{" with " + _comment(", ".join(required)) if required else ""}; anything else falls back. */
     @Override
     protected double evaluateOutput(LlmResponse response, Map<String, Object> state, RequestContext ctx) {{
         Map<String, Object> answer;
@@ -177,8 +190,9 @@ def workflow_source(spec: Dict[str, Any], package: str) -> str:
     steps = []
     for st in wf['steps']:
         if 'route_by' in st:
-            agents = ', '.join(f'{_str(k)}, new {v}()' for k, v in st['agents'].items())
-            s = f'Route.by({_str(st["step"])}, {_str(st["route_by"])}, Map.of({agents}))'
+            pairs = [(_str(k), f'new {v}()') for k, v in st['agents'].items()]
+            routes = _map(pairs, 24) if len(pairs) > 10 else f'Map.of({", ".join(f"{k}, {v}" for k, v in pairs)})'
+            s = f'Route.by({_str(st["step"])}, {_str(st["route_by"])}, {routes})'
         else:
             s = f'Step.of({_str(st["step"])}, new {st["agent"]}())'
         used = set(st['agents'].values()) if 'route_by' in st else {st['agent']}
@@ -211,8 +225,9 @@ public class {wf["name"]} extends BaseWorkflow {{
 def governance_source(spec: Dict[str, Any], package: str) -> str:
     stages = ',\n'.join((f'                // {STAGES[s][1]}\n' if STAGES[s][1] else '') + f'                {STAGES[s][0]}'
                         for s in spec['stages'])
-    policy = ',\n'.join(f'                "{a["name"]}", Set.of({", ".join(_str(t) for t in a["reads"] + a["writes"])})'
-                        for a in spec['agents'])
+    # Set.of refuses a name that stands there twice, such as a tool that is both read and written
+    policy = _map([(f'"{a["name"]}"', f'Set.of({", ".join(_str(t) for t in dict.fromkeys(a["reads"] + a["writes"]))})')
+                   for a in spec['agents']], 16)
     classes = sorted({STAGES[s][0].split('(')[0].replace('new ', '') for s in spec['stages']})
     imports = sorted({'com.subhamviky.e2a.governance.Governance', 'java.util.List', 'java.util.Map', 'java.util.Set'}
                      | {f'com.subhamviky.e2a.governance.{c}' for c in classes})
@@ -226,8 +241,7 @@ public final class ServiceGovernance {{
     public static Governance build() {{
         return new Governance(List.of(
 {stages}),
-            Map.of(
-{policy}));
+            {policy});
     }}
 }}
 ''')

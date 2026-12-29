@@ -15,11 +15,13 @@ class ScaffoldRequest <<TypedDict>> {
   spring_boot_version / java_source_version
   python_requires / output_path / license
   git_init / include_docker / include_makefile
+  include_starter / adaptive
   ..v1.1.2..
   authors / port / include_paths
   ..v1.2 (from aidlc-build)..
   settings / contract_schemas
-  repository_layout
+  repository_layout / evaluation
+  evaluation_harness / release_gate / e2a_java
   ..written by bootstrap()..
   scaffold_key / scaffold_plan
   scaffolded_files / errors
@@ -35,7 +37,7 @@ class ScaffoldResult <<TypedDict>> {
   latency_ms : float
   errors : List[str]
   dev_request : dict | None
-  status / replayed
+  status / replayed / warnings
 }
 class "config['a2c']" as A2C <<config block>> {
   enabled : bool

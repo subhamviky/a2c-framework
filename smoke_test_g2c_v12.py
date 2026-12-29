@@ -59,8 +59,9 @@ with tempfile.TemporaryDirectory() as tmp:
                                       'workflow/order_workflow.py', 'services/governance.py',
                                       'services/validation.py', 'tools/catalog.py')))
     router, order = (src / 'agents/router_agent.py').read_text(), (src / 'agents/order_agent.py').read_text()
-    check('G-3 hooks declare the v1.2 parameters', 'def _build_messages(self, state, ctx):' in router
-          and 'def _prepare(self, state, ctx, io_read):' in order and 'def _act(self, state, ctx, io_modify):' in order)
+    check('G-3 hooks declare the v1.2 parameters', 'def _build_messages(self, state: dict[str, Any], ctx: Any)' in router
+          and 'def _prepare(self, state: dict[str, Any], ctx: Any, io_read: Any)' in order
+          and 'def _act(self, state: dict[str, Any], ctx: Any, io_modify: Any)' in order)
     check('G-2 a deterministic agent has no model step; writes go through io_modify',
           'return None' in order and "io_modify.call('submit_payment'" in order and '_evaluate_output' not in order)
     check('G-2 the output schema becomes a model the evaluation validates',
@@ -142,13 +143,13 @@ with tempfile.TemporaryDirectory() as tmp:
     build(single, Path(tmp))
     agent = (Path(tmp) / 'image-py-service/src/image_py_service/agents/image_agent.py').read_text()
     check('G-3 a single-agent Python request gets a v1.2 agent by default',
-          'from e2a import BaseAgent' in agent and 'def _build_messages(self, state, ctx):' in agent)
+          'from e2a import BaseAgent' in agent and 'def _build_messages(self, state: dict[str, Any], ctx: Any)' in agent)
 
 # v1.3 preparation (V13-01)
 import generator_templates as T
 sdlc = T.inherited('a2c_inherited', 'python', 'FinOpsAgent', 'from a2c_base import SDLCAssistantAgent', ['Cost'])
 check('V13-01 a2c_inherited (SDLC) agents are generated on the E2A v1.2 hooks',
-      'def _apply_policy(self, state, ctx)' in sdlc and 'super()._apply_policy(state, ctx)' in sdlc
+      'def _apply_policy(self, state: dict[str, Any], ctx: Any)' in sdlc and 'super()._apply_policy(state, ctx)' in sdlc
       and 'config=None' not in sdlc)
 old = json.loads((HERE / 'examples/requests/agents-python.json').read_text())
 old['harness'] = {'generator_type': 'e2a_inherited', 'e2a_contract': '1.1', 'agent_name': 'RouterAgent'}

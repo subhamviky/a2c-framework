@@ -5,6 +5,7 @@ the local Maven repository (CI installs it from E2A's tag first); otherwise that
 and says so."""
 import copy
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -132,7 +133,7 @@ def refused(fn, text):
 
 
 check('e2a-java has its own version number: the Java packages are released separately',
-      g2c_java12.E2A_JAVA_VERSION == '1.24.0')
+      g2c_java12.E2A_JAVA_VERSION == '1.28.0')
 check('a stage e2a-java does not have is refused, naming the ones it has', refused(
     lambda: g2c_java12.normalize({'agents': ['A'], 'governance': {'stages': ['redaction']}}), 'available for Java'))
 
@@ -142,6 +143,12 @@ check('a schema may not declare a field that controls the run (A2C-047)', refuse
 check('a model agent may not write in a harness with an approval', refused(
     lambda: g2c_java12.normalize({'agents': [{'name': 'A', 'writes': ['pay']}], 'governance': {'stages': ['approval']}}),
     'must not write'))
+# a project clones the tag of the same number, so that tag must hold this e2a-java version (E2A's v1.25.0 to v1.27.0 did not)
+if os.getenv('E2A_REFERENCE_PATH'):
+    core = Path(os.environ['E2A_REFERENCE_PATH']).parent
+    if (core / 'java/pom.xml').is_file() and f'\nversion = "{g2c_java12.E2A_JAVA_VERSION}"' in (core / 'pyproject.toml').read_text():
+        check('the tag of E2A that a new project clones holds its e2a-java version',
+              f'<version>{g2c_java12.E2A_JAVA_VERSION}</version>' in (core / 'java/pom.xml').read_text())
 unmarked = g2c_java12.normalize({'agents': [{'name': 'Pay', 'kind': 'deterministic', 'writes': ['pay']}],
                                  'workflow': {'steps': [{'step': 'pay', 'agent': 'Pay'}]}})
 check('a step with a writing agent is material, also when the declaration forgot it',
@@ -176,8 +183,9 @@ with tempfile.TemporaryDirectory() as tmp:
           and '<artifactId>e2a-test</artifactId>' in pom and f'<version>{g2c_java12.E2A_JAVA_VERSION}</version>' in pom)
     ci = (root / '.github/workflows/ci.yml').read_text()
     check('the CI installs e2a-java from E2A\'s tag before mvn verify',
-          ci.index(f'--branch v{g2c_java12.E2A_JAVA_VERSION}') < ci.index('mvn -B verify'))
-    check('the Dockerfile installs e2a-java before the build', 'e2a-framework.git /e2a' in (root / 'Dockerfile').read_text())
+          ci.index(f'--branch v{g2c_java12.E2A_JAVA_VERSION} ') < ci.index('mvn -B verify'))
+    check('the Dockerfile installs e2a-java before the build', f'--branch v{g2c_java12.E2A_JAVA_VERSION} https://github.com/subhamviky/e2a-framework.git /e2a'
+          in (root / 'Dockerfile').read_text())
     (root / 'src/test/java/com/example/orders/agents/ModelAnswerTest.java').write_text(ANSWER_TEST)
     if len(sys.argv) > 1:                       # keep a copy: python smoke_test_java12.py FOLDER
         shutil.copytree(root, sys.argv[1], dirs_exist_ok=True)
@@ -188,6 +196,67 @@ with tempfile.TemporaryDirectory() as tmp:
               done.returncode == 0, (done.stdout + done.stderr)[-3000:])
     else:
         print('SKIP mvn verify of the generated project: Maven or e2a-java (local repository) not available')
+
+# A2C-095: more than ten agents and routes. A2C-105: names of answer fields that mean something in Java
+odd = ['say "yes"', 'back\\slash', '*/ end', 'C:\\users', 'größe', 'line\nbreak']
+many = json.loads((HERE / 'examples/requests/agents-java.json').read_text())
+workers = [f'Worker{n}Agent' for n in range(1, 13)]
+many['context']['project_name'] = many['context']['artifact_id'] = 'many-agents-service'
+many['harness'].update(agents=[
+    {'name': 'RouterAgent', 'output_schema': {'type': 'object', 'required': ['queue', *odd], 'additionalProperties': False, 'properties': {
+        'queue': {'enum': workers}, **{name: {'enum': ['"', '\\u0022', name]} for name in odd}, 'optional "n"': {'enum': [1, 2.5]}}}},
+    *({'name': w, 'kind': 'deterministic', 'reads': ['get_price'], 'writes': ['get_price', 'post']} for w in workers)],
+    workflow={'name': 'ManyWorkflow', 'steps': [{'step': 'route', 'agent': 'RouterAgent'},
+                                                {'step': 'act', 'route_by': 'queue', 'agents': {w: w for w in workers}}]})
+FIELDS_TEST = """package com.example.orders.agents;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.subhamviky.e2a.E2AConfig;
+import com.subhamviky.e2a.core.RequestContext;
+import com.subhamviky.e2a.llm.SimulatedLlmService;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class FieldNamesTest {
+
+    @Test
+    void theAnswerIsReadByItsOwnFieldNames() {
+        Map<String, Object> state = new RouterAgent().run(new HashMap<>(Map.of("text", "x")), RequestContext.begin("t1"),
+                E2AConfig.empty().withLlm(new SimulatedLlmService(ANSWER)));
+        assertEquals("ACCEPTED", state.get("evaluation"));
+        assertEquals("\\"", state.get(FIELD));
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    report = build(copy.deepcopy(many), Path(tmp))
+    root = Path(tmp) / 'many-agents-service'
+    main = root / 'src/main/java/com/example/orders'
+    check('A2C-095 a service with 13 agents is generated', report['success'], json.dumps(report.get('errors')))
+    text = {name: (main / name).read_text(encoding='utf-8') for name in (
+        'governance/ServiceGovernance.java', 'workflow/ManyWorkflow.java', 'agents/RouterAgent.java')}
+    check('A2C-095 more than ten entries are written with Map.ofEntries, and no name stands twice in a set',
+          text['governance/ServiceGovernance.java'].count('Map.entry("') == 13 and 'Map.of(' not in text['governance/ServiceGovernance.java']
+          and text['workflow/ManyWorkflow.java'].count('Map.entry("') == 12 and 'Set.of("get_price", "post")' in text['governance/ServiceGovernance.java'])
+    router = text['agents/RouterAgent.java']
+    check('A2C-105 field names are written as string literals', all(
+        f'containsKey({json.dumps(name)})' in router and f'answer.get({json.dumps(name)})' in router for name in odd)
+        and r'answer.get("optional \"n\"")' in router, router)
+    check('A2C-105 and cannot end the comment or start a Unicode escape in it',
+          'JSON with queue, say "yes", back/slash, * / end, C:/users, größe, line break; anything' in router, router)
+    answer = json.dumps({'queue': workers[0], **{name: '"' for name in odd}})
+    (root / 'src/test/java/com/example/orders/agents/FieldNamesTest.java').write_text(
+        FIELDS_TEST.replace('ANSWER', json.dumps(answer)).replace('FIELD)', f'{json.dumps(odd[0])})'), encoding='utf-8')
+    if len(sys.argv) > 2:                       # keep a copy: python smoke_test_java12.py FOLDER FOLDER2
+        shutil.copytree(root, sys.argv[2], dirs_exist_ok=True)
+    if shutil.which('mvn') and jar.is_dir():
+        done = subprocess.run(['mvn', '-B', '-q', 'verify'], cwd=root, capture_output=True, text=True)
+        check('A2C-095, A2C-105 that project compiles and passes its tests (mvn verify, against e2a-java)',
+              done.returncode == 0, (done.stdout + done.stderr)[-3000:])
+    else:
+        print('SKIP mvn verify of the project with 13 agents: Maven or e2a-java (local repository) not available')
 
 plain = json.loads((HERE / 'examples/requests/java-azure-service.json').read_text())
 plain['a2c_sdlc'].pop('contracts', None)

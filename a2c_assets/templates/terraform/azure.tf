@@ -2,7 +2,9 @@
 # Container App (with a user-assigned identity) on a Log Analytics backed
 # environment, a Service Bus queue whose dead-letter sub-queue catches
 # poison messages, and a Key Vault for secrets (values set out of band).
-# Environment-specific values are variables; no secrets here.
+# Only programs in the same Container Apps environment reach the service, until
+# you set public_without_login. Environment-specific values are variables; no
+# secrets here.
 
 terraform {
   required_version = ">= 1.7"
@@ -60,6 +62,12 @@ variable "health_path" {
   type        = string
   description = "HTTP path of the liveness probe."
   default     = "/health"
+}
+
+variable "public_without_login" {
+  type        = bool
+  description = "Opens the service to the internet. Nothing in front of it asks for a login: set it only when the service checks every caller itself."
+  default     = false
 }
 
 variable "max_delivery_count" {
@@ -189,8 +197,9 @@ resource "azurerm_container_app" "app" {
     }
   }
 
+  # The address outside this environment has no login of its own, so it is off by default.
   ingress {
-    external_enabled = true
+    external_enabled = var.public_without_login
     target_port      = var.container_port
     traffic_weight {
       percentage      = 100

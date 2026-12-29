@@ -69,7 +69,19 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                 raise ValueError(f'{key} {str(request[key])!r} is not a file: the class would extend a base that is not there')
         if self._v12(request):
             self._check_declaration(request)
+        else:
+            self._check_nothing_ignored(request)
         return True
+
+    @staticmethod
+    def _check_nothing_ignored(request):
+        """A2C-109: this generator writes one class, so a declaration would have no effect."""
+        agents = request.get('agents') or []
+        lost = (['agents'] if any(a not in (request['agent_name'], {'name': request['agent_name']}) for a in agents)
+                else []) + [k for k in ('workflow', 'governance') if request.get(k)]
+        if lost:
+            raise g2c_v12.HarnessError(f"generator_type 'a2c_inherited' writes the class {request['agent_name']} only and "
+                                       f"would ignore {', '.join(lost)}; use generator_type 'e2a_inherited' for them")
 
     @staticmethod
     def _check_declaration(request):
@@ -87,8 +99,21 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
             if lost:
                 raise g2c_v12.HarnessError(f"{', '.join(lost)} cannot be written without a project: add a scaffold "
                                            'section (project_name, ...) to the request')
-        elif not java:
+        if not java:
             g2c_v12.check_sources(request)
+
+    def _order(self, request):
+        """With the scaffold as its file describes it. A prompt stays as it is: reading it needs the model. A file
+        that cannot be read is reported when the project is written."""
+        from base_project_bootstrapper import resolve_scaffold_request
+        order = super()._order(request)
+        scaffold = order.get('scaffold')
+        if isinstance(scaffold, dict) and scaffold.get('source', 'inline') in ('inline', 'json'):
+            try:
+                order['scaffold'] = super()._order(resolve_scaffold_request(scaffold))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+        return order
 
     def _project_name(self, request):
         if request.get('scaffold') is None:
@@ -224,25 +249,30 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         request['java_package'] = f'{gid}.service'
 
     def _scaffold_request(self, request, config):
-        """The request for P0, resolved and with its values checked. Missing scaffold fields default from the generator
-        request; runtime-specific identity (package_name, group_id,
+        """The request for P0, resolved and with its values checked. A field given in the scaffold or the generator
+        request wins, then the scaffold's file or prompt, then the default (A2C-104); runtime-specific identity (package_name, group_id,
         artifact_id, project_type for Java) comes from request['scaffold']."""
-        from base_project_bootstrapper import check_values, resolve_scaffold_request
+        from base_project_bootstrapper import ProjectBootstrapperFactory, check_values, resolve_scaffold_request
         sc = dict(request['scaffold'])
         rt = request.get('runtime', 'python')
         sc.setdefault('runtime', rt)
-        sc.setdefault('platform', request.get('platform', 'standalone'))
-        sc.setdefault('build_tool', _BUILD_TOOL.get(rt))
-        sc.setdefault('project_name', request['agent_name'] + 'Service')
-        if rt == 'python':
-            name = T.snake(str(sc['project_name']))
-            sc.setdefault('package_name', re.sub('[-_]+', '_', name) if '-' in name else name)      # A2C-027
+        if request.get('platform'):
+            sc.setdefault('platform', request['platform'])
         sc.setdefault('output_path', request['output_path'])
         if request.get('tenant_id'):
             sc.setdefault('tenant_id', request['tenant_id'])
         if sc.get('source', 'inline') != 'inline':          # the dependencies may be in the file or the prompt
             sc = resolve_scaffold_request(sc, config)
+        sc.setdefault('platform', 'standalone')
+        sc.setdefault('build_tool', _BUILD_TOOL.get(rt))
+        sc.setdefault('project_name', request['agent_name'] + 'Service')
+        if rt == 'python':
+            name = T.snake(str(sc['project_name']))
+            sc.setdefault('package_name', re.sub('[-_]+', '_', name) if '-' in name else name)      # A2C-027
         check_values(sc)
+        bootstrapper = ProjectBootstrapperFactory._REGISTRY.get((sc['runtime'], sc['build_tool']))
+        if bootstrapper:
+            bootstrapper(config)._generate_license(sc, config)       # refuses an unknown licence (A2C-099)
         return sc
 
     def _scaffold(self, request, sc, config):
@@ -311,6 +341,8 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                     f"Agent declaration: {json.dumps(spec)}\n"
                     f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
                     "Return only the source file.")
+        types = ('Annotate every parameter and return value: the project runs mypy --strict.\n'
+                 if request.get('runtime', 'python') == 'python' else '')
         if self._v12(request):
             spec = next(a for a in g2c_v12.normalize(request)['agents'] if a['name'] == request['agent_name'])
             return (f"Generate class {request['agent_name']} extending the E2A v1.2 BaseAgent (from e2a import "
@@ -320,14 +352,14 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                     "_act(state, ctx, io_modify), _handle_error(error, state, ctx).\n"
                     f"Agent declaration: {json.dumps(spec)}\n"
                     f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
-                    "Return only the source file.")
+                    f"{types}Return only the source file.")
         package = (f"Java package: {request['java_package']}\n"
                    if request.get('java_package') else '')
         return (f"Generate class {request['agent_name']} extending {base} for runtime "
                 f"{request['runtime']}. Import line: {self._import(request)}\n{package}"
                 f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
                 f"Mandatory NFRs: {request.get('mandatory_nfrs', [])}\n"
-                "Return only the source file.")
+                f"{types}Return only the source file.")
 
     def _evaluate_output(self, response, request, config=None, **kwargs):
         return self._critic_review(response, request, config)
@@ -353,6 +385,11 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
         if rt == 'python':
             pkg = sc.get('package_name')
             rel = f"src/{pkg}/agents/{T.snake(agent)}.py" if root and pkg else f"{T.snake(agent)}.py"
+            if self._v12(request):          # A2C-101: the class imports the model of its answer from beside it
+                spec = next(a for a in g2c_v12.normalize(request)['agents'] if a['name'] == agent)
+                model = g2c_v12.output_model(spec)
+                if model:
+                    return root or request['output_path'], {rel: response, f"{rel[:-3]}_output.py": model}
         elif rt == 'java':
             gid = sc.get('group_id')
             rel = (f"src/main/java/{gid.replace('.', '/')}/service/{agent}.java"

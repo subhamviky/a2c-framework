@@ -18,6 +18,9 @@ class GeneratorRequest <<TypedDict>> {
   agent_name / abstract_class_source
   abstract_class_path / abstract_class_config
   package_name / scaffold
+  ..E2A v1.2..
+  e2a_contract / agents
+  workflow / governance
   ..model..
   model_id / critic_model_id
   fingerprint_exclude
@@ -34,7 +37,7 @@ class GeneratorResult <<TypedDict>> {
   project_root
   scaffold_result : ScaffoldResult
   critic_report : {score, missing, passed,
-    attempts, mode}
+    findings, attempts, mode}
   trace_id / latency_ms / errors
   replayed / retryable
 }

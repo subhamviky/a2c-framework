@@ -1,7 +1,8 @@
 """Contracts and app settings become code that keeps every rule and can be used, or are refused by name.
 
 A2C-013 the pattern of a decimal amount · A2C-053 two versions of one contract · A2C-054 nullable objects, $ref and
-class names · A2C-055 field names that a language does not allow · A2C-056 default values of app settings.
+class names · A2C-055 field names that a language does not allow · A2C-056 default values of app settings ·
+A2C-096 the same files in every run · A2C-098 rules in a list and beside a $ref.
 The generated Python is imported and used; the generated Java is compiled when javac is there.
 No network, no cloud. Run: python smoke_test_contract_fixes.py"""
 import copy
@@ -236,6 +237,75 @@ check('A2C-054 a rule for text without "type" is still text', accepts(load(('x.j
     {'id': {'format': 'uuid'}, 'k': {'pattern': '^a'}})))[0], {'k': 'ab'}))
 check('A2C-054 Java compiles the same schemas', not compiles(('order.json', REFS)) and not compiles(('invoice.json', schema)))
 
+# ---------------------------------------------------------------- A2C-098: rules in a list and beside a $ref
+UUID = '0b8f6c2e-1d2a-4c3b-9a8e-111111111111'
+RULES = obj({
+    'codes': {'type': 'array', 'items': {'type': 'string', 'pattern': '^[A-Z]{3}$'}},
+    'names': {'type': 'array', 'items': {'type': ['string', 'null'], 'minLength': 2, 'maxLength': 3}},
+    'counts': {'type': 'array', 'items': {'type': 'integer', 'minimum': 1, 'maximum': 9}},
+    'ids': {'type': 'array', 'items': {'type': 'string', 'format': 'uuid'}},
+    'amounts': {'type': 'array', 'items': {'type': 'string', 'format': 'decimal', 'pattern': r'^\d+\.\d{2}$', 'minimum': 1}},
+    'grid': {'type': 'array', 'items': {'type': 'array', 'items': {'type': 'integer', 'minimum': 0}}},
+    'shared': {'type': 'array', 'items': {'$ref': '#/$defs/count', 'maximum': 5}},
+    'low': {'$ref': '#/$defs/count', 'maximum': 5}, 'wide': {'$ref': '#/$defs/count', 'minimum': 0, 'maximum': 200},
+    'word': {'$ref': '#/$defs/word', 'pattern': '^a'}, 'some': {'$ref': '#/$defs/kind', 'enum': ['b', 'c']},
+    'one': {'$ref': '#/$defs/kind', 'const': 'b'}, 'maybe': {'$ref': '#/$defs/perhaps', 'type': 'string'},
+    'chain': {'$ref': '#/$defs/longer', 'maxLength': 4},
+    'steps': {'type': 'array', 'items': {'type': 'integer', 'enum': [0, 1, 2, 9], 'minimum': 1, 'maximum': 5}},
+    'sizes': {'type': 'array', 'items': {'$ref': '#/$defs/kind', 'type': 'string', 'pattern': '^[ab]'}},
+    'level': {'enum': ['low', 'high', 'mid', None], 'type': 'string', 'minLength': 4},
+    'party': {'$ref': '#/$defs/party', 'description': 'Who pays.'}},
+    examples=[{'codes': ['EUR'], 'names': ['ab', None], 'amounts': ['1.10'], 'party': {'id': 'a'}, 'low': 5}],
+    **{'$defs': {'count': {'type': 'integer', 'minimum': 1, 'maximum': 100}, 'word': {'type': 'string', 'maxLength': 3},
+                 'kind': {'enum': ['a', 'b', 'd']}, 'perhaps': {'type': ['string', 'null']},
+                 'longer': {'$ref': '#/$defs/word', 'minLength': 2},
+                 'party': obj({'id': {'type': 'string'}}, required=['id'], description='A party.')}})
+M = usable('A2C-098 a contract with rules in lists and beside $ref', 'rules.json', RULES)
+if M:
+    for field, good, bad in (
+            ('codes', ['EUR', 'USD'], ['EUR', 'eur']), ('names', ['ab', None], ['a']), ('names', ['abc'], ['abcd']),
+            ('counts', [1, 9], [0]), ('counts', [], [10]), ('ids', [UUID], ['no']), ('amounts', ['1.00'], ['1.000']),
+            ('amounts', ['2.00'], ['0.99']), ('grid', [[0], []], [[1], [-1]]), ('shared', [1, 5], [6]), ('shared', [], [0]),
+            ('low', 5, 6), ('low', 1, 0), ('wide', 1, 0), ('wide', 100, 101), ('word', 'abc', 'bcd'), ('word', 'a', 'abcd'),
+            ('some', 'b', 'a'), ('some', 'b', 'c'), ('one', 'b', 'a'), ('maybe', 'x', None), ('chain', 'ab', 'a'),
+            ('chain', 'abc', 'abcd'), ('steps', [1, 2], [0]), ('steps', [], [9]), ('sizes', ['a', 'b'], ['d']),
+            ('level', 'high', 'low'), ('level', 'high', None), ('party', {'id': 'a'}, {})):
+        # an optional field may be null, so null is tried where the field is required
+        model = M if bad is not None else load(('r.json', {**RULES, 'required': [field], 'examples': []}))[0]
+        check(f'A2C-098 {field}: {good!r} is accepted and {bad!r} refused',
+              accepts(model, {field: good}) and not accepts(model, {field: bad}))
+    check('A2C-098 the description beside a $ref is the one of the field', 'Who pays.' in python(Contract('rules.json', RULES)))
+check('A2C-098 Java compiles the same contract', not compiles(('rules.json', RULES)), compiles(('rules.json', RULES)))
+PARTS = {'$defs': {'word': {'type': 'string', 'pattern': '^b'}, 'party': RULES['$defs']['party'], 'kind': {'enum': ['a']},
+                   'list': {'type': 'array', 'items': {'type': 'string'}}}}
+for name, spec, words in (
+        ('another pattern', {'$ref': '#/$defs/word', 'pattern': '^a'}, ('X.field', 'pattern', '#/$defs/word')),
+        ('a type that does not go with it', {'$ref': '#/$defs/word', 'type': 'integer'}, ('X.field', 'integer')),
+        ('an enum without a common value', {'$ref': '#/$defs/kind', 'enum': ['b']}, ('X.field', 'enum')),
+        ('a const that is not in the enum', {'$ref': '#/$defs/kind', 'const': 'b'}, ('X.field', 'no value')),
+        ('a list of an enum whose values all break a rule', {'type': 'array', 'items': {'enum': [1, 2], 'minimum': 3}},
+         ('X.field', 'no value')),
+        ('a rule for a shared object', {'$ref': '#/$defs/party', 'required': ['id', 'name']}, ('X.field', 'required')),
+        ('other items', {'$ref': '#/$defs/list', 'items': {'type': 'integer'}}, ('X.field', 'items')),
+        ('a length of a number', {'type': 'array', 'items': {'type': 'integer', 'minLength': 1}}, ('X.field', 'minLength')),
+        ('a pattern of a date', {'type': 'string', 'format': 'date', 'pattern': '^2'}, ('X.field', 'pattern', 'date'))):
+    check(f'A2C-098 {name}: refused by name', refused(lambda: checked(('x.json', obj({'field': spec}, **PARTS))), *words))
+
+# an enum with a null or with values of several types, beside rules that count for one type only; a type beside a target without one
+MIXED = {'opt': ({'enum': ['ab', None], 'minLength': 2}, ['ab', None], ['a']), 'mix': ({'enum': ['Aa', 'b', 1], 'minLength': 2}, ['Aa', 1], ['b']),
+         'number': ({'enum': [1, 2, 'x'], 'minimum': 2}, [2, 'x'], [1]), 'uuid': ({'enum': [UUID, 'no'], 'format': 'uuid'}, [UUID], ['no']),
+         'null': ({'$ref': '#/$defs/any', 'type': ['string', 'null'], 'minLength': 1}, [None, 'a'], ['b', 1])}
+for name, (spec, good, bad) in MIXED.items():
+    model = load(('mixed.json', obj({'f': spec}, required=['f'], **{'$defs': {'any': {'enum': ['a', None, 1]}}})))[0]
+    check(f'A2C-098 {name}: {good} are accepted and {bad} refused', all(accepts(model, {'f': v}) for v in good)
+          and not any(accepts(model, {'f': v}) for v in bad))
+check('A2C-098 an enum of texts beside a $ref to a list is refused', refused(lambda: checked(('x.json', obj(
+    {'field': {'$ref': '#/$defs/list', 'enum': ['a']}}, **PARTS))), 'X.field', 'no value'))
+long_name = 'VeryLongNamedDomainSpecialistAgent'
+check('A2C-097 one import with long names is broken as ruff wants it', contracts.import_modules(
+    [f'from zebra_very_long_package_name_for_the_service.agents.very_long_named_domain_specialist_agent import {long_name}', 'from b import C'])
+    == f'from b import C\nfrom zebra_very_long_package_name_for_the_service.agents.very_long_named_domain_specialist_agent import (\n    {long_name},\n)')
+
 # ---------------------------------------------------------------- A2C-055: names of fields
 FIELDS = {'date': {'type': 'string', 'format': 'date', 'description': 'The day.'}, 'from': {'type': 'string'},
           'class': {'enum': ['in-progress', 'done']}, 'event-id': {'type': 'string', 'pattern': '^e'},
@@ -269,7 +339,7 @@ check('A2C-055 Java keeps the names of the message', '@JsonProperty("class") Cla
     Contract('invoice.json', NAMES), 'p')['Invoice.java'] if JAVAC is None or not errors else False)
 plain = python(Contract('payment-event.v1.schema.json', event))
 check('A2C-055 a contract without such names keeps its public names', 'alias' not in plain and ' as _' not in plain
-      and 'from datetime import date, datetime' in plain and 'class PaymentEvent(BaseModel):' in plain)
+      and 'from datetime import datetime\n' in plain and 'class PaymentEvent(BaseModel):' in plain)
 text = {'type': 'string'}
 for name, path, schema, for_java, words in (
         ('two fields with one safe name', 'x.json', obj({'event-id': text, 'event_id': text}), False, ('event-id', 'event_id')),
@@ -347,6 +417,34 @@ for value in VALUES:
 for value in ('a\nTOOL_RETRIES=99', 'a\r', 'a\x00b', 'a\u2028b', 'a $${b}', '%%{x}'):
     check(f'A2C-056 the default {value!r} is refused by name',
           refused(lambda: settings.normalize([{'name': 'GREETING', 'default': value}]), 'GREETING'))
+# ---------------------------------------------------------------- A2C-096: the same request gives the same files
+GENERATE = """
+import json, logging, sys
+from pathlib import Path
+from a2c_cli import build
+logging.disable(logging.CRITICAL)
+requests, target = Path(sys.argv[1]), Path(sys.argv[2])
+for file in sorted(requests.glob('*.json')):
+    request = json.loads(file.read_text(encoding='utf-8'))
+    request['_request_dir'] = str(requests)
+    report = build(request, target)
+    assert report['success'], (file.name, report['errors'])
+"""
+
+
+def generated(seed):
+    d = out()
+    run = subprocess.run([sys.executable, '-c', GENERATE, str(HERE / 'examples' / 'requests'), str(d)], cwd=HERE, capture_output=True,
+                         text=True, timeout=500, env={**os.environ, 'PYTHONHASHSEED': seed, 'PYTHONPATH': os.pathsep.join(sys.path)})
+    # without the report, which holds the folder's path, and what Python compiled
+    return run.stderr[-600:], {p.relative_to(d).as_posix(): p.read_bytes() for p in d.rglob('*') if p.is_file()
+                               and p.name != 'build-report.json' and '__pycache__' not in p.parts}
+
+
+(error, one), (_, two) = generated('1'), generated('2')
+check('A2C-096 every example request gives the same files in every run', len(one) > 100 and one == two,
+      error or [name for name in one if one[name] != two.get(name)])
+
 for value in ('a}b', 'a{b'):
     check(f'A2C-056 Java: the unpaired brace in {value!r} is refused', refused(
         lambda: settings.java_yaml(settings.normalize([{'name': 'GREETING', 'default': value}])), 'GREETING'))

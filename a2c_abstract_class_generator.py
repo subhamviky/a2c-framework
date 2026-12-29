@@ -17,7 +17,15 @@ class A2CAbstractClassGenerator(BaseGeneratorAgent):
     critic_type = "a2c_abstract"
 
     def _validate_request(self, request, config=None, **kwargs):
-        return "runtime" in request and "output_path" in request
+        if not ("runtime" in request and "output_path" in request):
+            return False
+        path = request.get('abstract_class_path')       # A2C-109: the model would work without its context
+        if request.get('abstract_class_source') == 'path' and not path:
+            raise ValueError("abstract_class_source 'path' needs abstract_class_path, the file of the E2A base")
+        if path and request.get('abstract_class_source') != 'package' and not Path(path).is_file():
+            raise ValueError(f"abstract_class_path {str(path)!r} is not a file: give the E2A base that generator_type "
+                             "'e2a_abstract' writes, or leave it out to have it generated")
+        return True
 
     def _prepare(self, request, config=None, **kwargs):
         """Resolve the E2A base used as context (generate | path | package)."""

@@ -17,6 +17,9 @@ abstract class BaseGeneratorAgent {
   #_resolve_config(request, config, **kw) : GeneratorRequest
   #_apply_policy(request, config, **kw)
   #_existing_output(request, config) : List[str] | None
+  #_changed_output(response, request, config) : List[str]
+  #_order(request) : dict
+  #_project_name(request) : str
   #_prepare(request, config, **kw) : dict
   #_build_system_prompt(request, config, **kw) : str
   #_abstract_context(request) : str
@@ -26,7 +29,7 @@ abstract class BaseGeneratorAgent {
   #_write_file(root, path, content) : str
   #_infer(system, user, request, config, deadline, key, tenant, trace) : str
   ..private — framework-owned..
-  -__generate_key(request) : str
+  -__generate_key(request, project) : str
   -__track_tokens(texts) : int
   -__load_prompt_file(filename, config) : str
   -__write_file(root, path, content) : str

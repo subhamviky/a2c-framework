@@ -183,9 +183,9 @@ naming every missing required setting. A secret is read from NAME, or on AWS Lam
 the secret store through NAME_SECRET_ARN.
 """
 import os
-from typing import Dict, Optional
+from collections.abc import Mapping
 
-DECLARED: Dict[str, Optional[str]] = {{
+DECLARED: dict[str, str | None] = {{
     {spec}
 }}
 SECRETS = {secrets!r}
@@ -195,15 +195,15 @@ class MissingSettings(RuntimeError):
     """Required settings are not set."""
 
 
-def _secret_from_arn(name: str) -> Optional[str]:
+def _secret_from_arn(name: str) -> str | None:
     arn = os.getenv(f"{{name}}_SECRET_ARN")
     if not arn:
         return None
-    import boto3                                   # only on AWS
-    return boto3.client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"]
+    import boto3  # only on AWS
+    return str(boto3.client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"])
 
 
-def load_settings(environ=None) -> Dict[str, str]:
+def load_settings(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     environ = os.environ if environ is None else environ
     values, missing = {{}}, []
     for name, default in DECLARED.items():
@@ -229,7 +229,7 @@ from {package}.settings import MissingSettings, load_settings
 
 
 def test_all_settings_are_read():
-    assert set(load_settings({full!r})) == {set(full)!r}
+    assert set(load_settings({full!r})) == {{{", ".join(map(repr, sorted(full)))}}}
 
 
 def test_missing_required_settings_are_named():

@@ -17,13 +17,13 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: subhamviky/e2a-framework
-          ref: v1.27.0
+          ref: v1.28.0
           path: e2a-framework
       - name: Check out e2a-java at the version generated Java projects use
         uses: actions/checkout@v6
         with:
           repository: subhamviky/e2a-framework
-          ref: v1.24.0
+          ref: v1.28.0
           path: e2a-java
       - uses: actions/setup-python@v6
         with:
@@ -65,7 +65,7 @@ jobs:
         env:
           E2A_REFERENCE_PATH: ${{ github.workspace }}/e2a-framework/reference
         run: |
-          for t in smoke_test_adaptive_scaffolds smoke_test_generator_concurrency smoke_test_g2c_contract smoke_test_a2c smoke_test_aidlc_integration smoke_test_template_mode smoke_test_declarations smoke_test_g2c_v12 smoke_test_evaluation smoke_test_java12 smoke_test_profile_binding smoke_test_provenance smoke_test_change smoke_test_change_java smoke_test_critic_v160 smoke_test_gateway_gate smoke_test_nfr_contract smoke_test_dispositions smoke_test_skills smoke_test_verify smoke_test_manifest_order smoke_test_upgrade_moves smoke_test_scaffold_marker smoke_test_regenerate smoke_test_request_schema smoke_test_p0_fixes smoke_test_contract_fixes smoke_test_g2c_fixes smoke_test_change_fixes smoke_test_critic_fixes smoke_test_allowance smoke_test_change_workflow; do
+          for t in smoke_test_adaptive_scaffolds smoke_test_generator_concurrency smoke_test_g2c_contract smoke_test_a2c smoke_test_aidlc_integration smoke_test_template_mode smoke_test_declarations smoke_test_g2c_v12 smoke_test_evaluation smoke_test_java12 smoke_test_profile_binding smoke_test_provenance smoke_test_change smoke_test_change_java smoke_test_critic_v160 smoke_test_gateway_gate smoke_test_nfr_contract smoke_test_dispositions smoke_test_skills smoke_test_verify smoke_test_manifest_order smoke_test_upgrade_moves smoke_test_scaffold_marker smoke_test_regenerate smoke_test_request_schema smoke_test_p0_fixes smoke_test_contract_fixes smoke_test_g2c_fixes smoke_test_change_fixes smoke_test_critic_fixes smoke_test_allowance smoke_test_change_workflow smoke_test_workflow_jobs; do
             echo "== $t"
             rc=0; python -W always "$t.py" > "$RUNNER_TEMP/$t.log" 2>&1 || rc=$?   # keep going: the log is shown below
             tail -1 "$RUNNER_TEMP/$t.log"
@@ -93,7 +93,7 @@ jobs:
           python -m pytest -q test_interactive.py -rs
       - name: Verify conversational reads with offline Gemini replay
         run: |
-          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.6.1'
+          python -m pip install '.[interactive]' 'e2a-managed-providers[gemini-api] @ git+https://github.com/subhamviky/e2a-managed-providers.git@v0.7.0'
           python -m pip check
           python -I -c 'import e2a_orchestration, e2a_managed.offline'
           python -m pytest -q test_interactive.py
