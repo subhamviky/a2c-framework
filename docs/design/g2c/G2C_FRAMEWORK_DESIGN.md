@@ -13,13 +13,13 @@
 | Framework | G2C — Generate-to-Class (top layer of the E2A / A2C / P0 framework stack) |
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
-| Source baseline | `subhamviky/a2c-framework` `v1.6.0` (critic changes of v1.6.0 in Section 8.5; the rest as of `v1.2.1`) — `g2c_v12.py` (v1.2), `g2c_java12.py` (v1.2.1), `base_generator_agent.py`, `inherited_generator.py`, the four generators, `generator_critic_agent.py`, `generator_templates.py`, `generator_factory.py`, `developer_platform_workflow.py`, `generator_api_router.py`, `typedicts.py`, `a2c_concurrency.py` |
-| Date | 21 November 2026 (v1.6.0, Section 8.5; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
-| Status | Aligned to A2C v1.6.0 and its smoke tests (wave C, design note C-01; wave D, design note D-01; hub note EV-01 for the critic) |
+| Source baseline | `subhamviky/a2c-framework` `v1.21.0` — `g2c_v12.py` (v1.2), `g2c_java12.py` (v1.2.1), `base_generator_agent.py`, `inherited_generator.py`, the four generators, `generator_critic_agent.py`, `generator_templates.py`, `generator_factory.py`, `developer_platform_workflow.py`, `generator_api_router.py`, `typedicts.py`, `a2c_concurrency.py` |
+| Date | 29 December 2026 (v1.21.0; v1.6.0, Section 8.5, on 21 November 2026; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
+| Status | Aligned to A2C v1.21.0 and its smoke tests (wave C, design note C-01; wave D, design note D-01; hub note EV-01 for the critic) |
 
 ## Current implementation and release context
 
-G2C owns class and agent-layer generation within A2C v1.9.1. The optional conversational entry point prepares scoped evidence and a draft. Approved generation uses the existing generator and workflow entry points, with generated requirements and provenance checked in the normal pipeline. See the [G2C reference](../../G2C_FRAMEWORK_REFERENCE.md) and [phase trigger reference](../../G2C_PHASE_TRIGGER_DECISION_REFERENCE.md) for current generation choices. The original class and critic sections retain their stated release context.
+G2C owns class and agent-layer generation within A2C v1.21.0. The optional conversational entry point prepares scoped evidence and a draft. Approved generation uses the existing generator and workflow entry points, with generated requirements and provenance checked in the normal pipeline. See the [G2C reference](../../G2C_FRAMEWORK_REFERENCE.md) and [phase trigger reference](../../G2C_PHASE_TRIGGER_DECISION_REFERENCE.md) for current generation choices.
 
 ## 1. Introduction
 
@@ -29,7 +29,7 @@ E2A defines how governed agentic services are built; A2C uses governed agents to
 
 G2C is self-referential: every generator is itself an E2A-style agent. `BaseGeneratorAgent` follows the same three-layer contract as E2A's `BaseAgent` — one public entry point (`generate()`), protected hooks, private framework steps — and calls a model only through the E2A inference gateway (`config['llm_service']`, a `BaseLLMAgentService`). A `GeneratorCriticAgent` quality gate scores every output structurally before it is written. Without a gateway the generators run in **template mode**: they emit deterministic skeletons that pass the same critic, so the whole sequence works offline (CI, tests, air-gapped scaffolding).
 
-**Since v1.2** a Python `e2a_inherited` request targets the **E2A v1.2 contract** by default (`e2a_contract: "1.2"`): each generated hook declares only the parameters it uses (`_prepare(state, ctx, io_read)`, `_build_messages(state, ctx)`, `_act(state, ctx, io_modify)`, …), and the class imports the installed `e2a` package. A request may declare several agents, the workflow that runs them and the governance stages (`harness.agents`, `harness.workflow`, `harness.governance`); G2C then writes all of them, with validation, tool stubs and tests (Section 5.6). Java and A2C's own SDLC agents stay on the v1.1 contract.
+**Since v1.2** a Python `e2a_inherited` request, and since v1.3 also a Java one, targets the **E2A v1.2 contract** (`e2a_contract: "1.2"`; `"1.1"` was removed in v1.3): each generated hook declares only the parameters it uses (`_prepare(state, ctx, io_read)`, `_build_messages(state, ctx)`, `_act(state, ctx, io_modify)`, …), and the class imports the installed `e2a` package or, in Java, e2a-java (Section 5.7). A request may declare several agents, the workflow that runs them and the governance stages (`harness.agents`, `harness.workflow`, `harness.governance`); G2C then writes all of them, with validation, tool stubs and tests (Section 5.6). There is no E2A v1.2 library for Node and Go, so `e2a_inherited` refuses them; the other three generator types write all four languages. An `a2c_inherited` class uses the v1.2 hooks too, and has no declaration.
 
 G2C always produces a class file. It never produces Terraform, CI/CD YAML or other infrastructure artifacts; those come from running A2C's `SDLCWorkflow` (with `IaCAgent` and `CICDAgent`) in an explicit second phase against a `DevRequest`.
 
@@ -54,8 +54,9 @@ Every G2C class in this document is **implemented** at the baseline and exercise
 | `BaseGeneratorAgent` | `base_generator_agent.py` | 12-step `generate()`; claim; template mode. |
 | `BaseInheritedClassGenerator` | `inherited_generator.py` | Abstract chain, P0 inline, base copy, class placement. |
 | Four generators | `e2a_/a2c_*_class_generator.py` | Real files with runtime-correct names. |
-| Skeletons | `generator_templates.py` | Python, Java, Node, Go (v1.1 contract). |
+| Skeletons | `generator_templates.py` | Python, Java, Node, Go: the abstract bases and the `a2c_inherited` class (v1.2 hooks in Python since v1.3). |
 | E2A v1.2 generation | `g2c_v12.py` | Agents, workflow, governance, validation, tools and tests from the declaration (v1.2). |
+| Java on e2a-java | `g2c_java12.py` | The same declaration as Java code (v1.2.1). |
 | `GeneratorCriticAgent` | `generator_critic_agent.py` | Structural rules per critic type + concurrency rules. |
 | `GeneratorFactory` | `generator_factory.py` | `create(request, config)`, `register()`. |
 | `DeveloperPlatformWorkflow` | `developer_platform_workflow.py` | Flat `GeneratorResult`; shared-artifact registry; compensation. |
@@ -93,7 +94,7 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 |---|---|
 | G-1 | One public entry point per generator with a fixed 12-step sequence. |
 | G-2 | Runtime-agnostic output from Python generators (`python`, `java`, `node`, `go`). |
-| G-3 | Every output passes a structural quality gate (score ≥ 0.75) or fails explicitly. |
+| G-3 | Every output passes a structural quality gate (score ≥ 0.75, no blocking finding) or fails explicitly. |
 | G-4 | Model calls only through the E2A inference gateway; no provider SDKs in generators. |
 | G-5 | One call from request to inherited class, including abstract-class resolution and P0 scaffolding. |
 | G-6 | Idempotent under concurrency: one owner per `generator_key`; repeats replay. |
@@ -120,21 +121,21 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 |---|---|---|---|
 | UC-1 | E2A base class only | `e2a_abstract` | `e2a_base.py` / `E2ABase.java` / `e2aBase.ts` / `e2a_base.go`; no scaffold. |
 | UC-2 | A2C base class only | `a2c_abstract` | `a2c_base.*`; the E2A base is generated first (or read from a path) and given as context. |
-| UC-3 | New E2A app, no base | `e2a_inherited` / `generate` (default for non-Python and `e2a_contract: "1.1"`) | E2A base + P0 scaffold + inherited class inside the scaffold; base copied to the project's `common/`. |
-| UC-4 | New E2A app, base in repo | `e2a_inherited` / `path` | P0 scaffold + inherited class. |
-| UC-5 | New E2A app, base as package | `e2a_inherited` / `package` | Inherited class importing from `package_name`; no base file. |
-| UC-6 | Team SDLC agent | `a2c_inherited` / `generate` | E2A and A2C bases + scaffold + `SDLCAssistantAgent` subclass with team NFRs. |
+| UC-3 | Team SDLC agent, no base | `a2c_inherited` / `generate` (default) | E2A and A2C bases + P0 scaffold + `SDLCAssistantAgent` subclass with team NFRs inside the scaffold; bases copied to the project's `common/`. |
+| UC-4 | Team SDLC agent, base in repo | `a2c_inherited` / `path` | P0 scaffold + inherited class. |
+| UC-5 | Team SDLC agent, base as package | `a2c_inherited` / `package` | Inherited class importing from `package_name`; no base file. |
+| UC-6 | New E2A app | `e2a_inherited` (always `package`) | P0 scaffold + agent on the installed `e2a` package or e2a-java; no base file (since v1.3). |
 | UC-7 | Second service in the same tenant | inherited / `generate` | Shared base reused (replayed), referenced, copied into the new project. |
 | UC-8 | Re-request the same key | any | Stored `GeneratorResult` replayed; no model call, no write. |
 | UC-9 | Offline scaffolding | any, no `llm_service` | Deterministic skeleton (template mode). |
 | UC-10 | Stub-to-real regeneration | any, `idempotency=False` | Output regenerated rather than hand-edited. |
-| UC-11 | Python agent on E2A v1.2 (default) | `e2a_inherited`, `e2a_contract: "1.2"` | An agent with v1.2 hooks importing `e2a`; no base file (the source is forced to `package`). |
+| UC-11 | One agent on E2A v1.2 | `e2a_inherited`, Python or Java | An agent with v1.2 hooks importing the E2A library. With an `output_schema` and no scaffold, the model of its answer is written beside it, as `<agent>_output.py` (v1.21.0). |
 | UC-12 | Several agents in one workflow (v1.2) | `e2a_inherited` with `agents`, `workflow`, `governance` | Every agent, the workflow (`Steps`), governance (stages, `tool_policy`), validation, tool stubs and tests, inside the scaffold. |
 
 ### 3.3 Non-goals
 
 - Terraform, CI/CD YAML, NFR artifacts (A2C second phase).
-- Executing, compiling or importing generated code.
+- Executing or importing generated code. The critic only checks syntax, and compiles Java that needs nothing but its base.
 - Publishing abstract classes as packages (a CI/CD concern).
 
 ## 4. Design Principles and Invariants
@@ -156,7 +157,7 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 | ID | Invariant |
 |---|---|
 | INV-01 | `generate()` is never overridden; its 12 steps run in order. |
-| INV-02 | No output is written unless the critic score is ≥ 0.75 and no gateway rule is broken (after at most two regenerations). |
+| INV-02 | No output is written unless the critic score is ≥ 0.75, no gateway rule is broken and an inherited class has its base class (v1.21.0), after at most two regenerations. |
 | INV-03 | A generator never calls a model SDK directly. |
 | INV-04 | G2C outputs are class files and P0 scaffolds only. |
 | INV-05 | Generated inherited classes do not override `run()`/`execute()`/`retrieve()`, do not use name-mangled private access, and do not define `_validate_state` (input validation lives in the `BaseValidationService` subclass as `_validate_<agent_name>`). |
@@ -165,7 +166,8 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 | INV-08 | `GeneratorRequest` (G2C input) and `DevRequest` (A2C input) are never interchanged. |
 | INV-09 | A replay returns the result as settled (a deep copy is stored). |
 | INV-10 | A v1.2 Python agent passes E2A's Governed Entry Point rules (no R1 finding); generated projects pass `e2a.conformance --strict`. |
-| INV-11 | `e2a_contract: "1.2"` is accepted only for Python `e2a_inherited`; anything else is refused before generation. |
+| INV-11 | `e2a_inherited` is generated only for the E2A v1.2 contract, in Python and Java; `"1.1"`, Node and Go are refused before generation. |
+| INV-12 | A field that would have no effect is refused by name: `agents`, `workflow` or `governance` with `a2c_inherited`, a declaration without a project, an `abstract_class_path` to no file (v1.18.0, v1.21.0). |
 
 ## 5. High-Level Design
 
@@ -205,9 +207,9 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 
 ### 5.3 Generation chain
 
-![Figure 4 — e2a_inherited with a generated base and a scaffold](images/06_seq_chain.png)
+![Figure 4 — a2c_inherited with generated bases and a scaffold](images/06_seq_chain.png)
 
-*Figure 4 — e2a_inherited with a generated base and a scaffold*
+*Figure 4 — a2c_inherited with generated bases and a scaffold*
 
 ### 5.4 Abstract-class sources
 
@@ -217,9 +219,9 @@ G2C turns the framework specifications into versioned system prompts, runs them 
 
 | Mode | When | Effect |
 |---|---|---|
-| `generate` (default) | No base exists | Abstract generator(s) run after the claim; output goes to `config['abstract_class_output_path']` or `<output_path>/common/`; its fingerprint excludes `output_path`, so the base is shared per tenant; the request switches to `path`. |
-| `path` | Base file exists | Content read from `abstract_class_path` as model context; copied into `<project_root>/common/`. |
-| `package` | Base published as a package | Inherited class imports from `package_name`; no file copied. With `e2a_contract: "1.2"` the source is always `package` with `package_name = 'e2a'` (E2A v1.2 is the installed package). |
+| `generate` (default of `a2c_inherited`) | No base exists | Abstract generator(s) run after the claim; output goes to `config['abstract_class_output_path']` or `<output_path>/common/`; its fingerprint excludes `output_path`, so the base is shared per tenant; the request switches to `path`. |
+| `path` | Base file exists | Content read from `abstract_class_path` as model context (a path to no file is refused; v1.18.0, for `a2c_abstract` v1.21.0); copied into `<project_root>/common/`. |
+| `package` | Base published as a package | Inherited class imports from `package_name`; no file copied. With `e2a_inherited` the source is always `package`, with `package_name = 'e2a'` (Python) or `'com.subhamviky.e2a'` (Java). |
 
 ### 5.5 API
 
@@ -250,6 +252,8 @@ The request's `harness` may declare:
 - **`workflow`:** `{name, steps}`. A step is `{step, agent}` or `{step, route_by, agents: {value: agent}}`, optionally `material`.
 - **`governance`:** `{stages}` drawn from `capacity`, `token_budget`, `firewall`, `approval`, `sandbox` and `redaction`. With `approval`, a `model` agent must not have `writes` (v1.20.1).
 
+**Routes (v1.18.0, v1.21.0).** `route_by` must be a field of the `output_schema` of an earlier agent, and each route a value of its list. Each value that can arrive needs a route, because there is no default route: a value without one is refused and named, before the claim. Neither is checked in a first step or after a deterministic agent, where the request or hand-written code sets the field.
+
 The first agent is the primary one. It goes through `generate()` as before (claim, model or template, critic, write), with its declaration in the user prompt. Every other file is written from the declaration by `g2c_v12.files()`:
 
 **Table 3 — What a declaration generates (Python, E2A v1.2)**
@@ -257,19 +261,19 @@ The first agent is the primary one. It goes through `generate()` as before (clai
 | Declaration | Generated |
 |---|---|
 | `kind: model` | `_build_messages(state, ctx)`, `_evaluate_output(response, state, ctx)`, `_fallback(state, ctx)` |
-| `kind: deterministic` | `_build_messages` returns `None` (no model step); no `_evaluate_output` |
+| `kind: deterministic` | `_build_messages` returns `None` (no model step); no `_evaluate_output` and no `_fallback` |
 | `reads: [tool]` | `_prepare(state, ctx, io_read)` with one `io_read.call()` per tool; the tool stub is a read |
 | `writes: [tool]` | `_act(state, ctx, io_modify)` returning the typed outcomes; the tool stub has `material = True` |
-| `output_schema` | `<agent>_output.py`, a Pydantic model (A2C's contract generator) that `_evaluate_output` validates |
+| `output_schema` | `<agent>_output.py`, a Pydantic model (A2C's contract generator) that `_evaluate_output` validates. Rules on list items, beside a `$ref` and beside an `enum` count too (v1.21.0) |
 | `workflow` | `workflow/<name>.py`: `_build_workflow(self, ctx)` returning `Steps(Step(...), Route(...))`; `_generate_idempotency_key` raises until you decide what makes two requests the same |
 | `governance.stages` | `services/governance.py`: the stages in order, `tool_policy` = each agent's reads and writes |
-| always | `services/validation.py` (a `_validate_<agent>` stub per agent), `tools/catalog.py`, `tests/test_agents_contract.py` (E2A `AgentContract`), `tests/test_conformance.py` (strict), and with a workflow `tests/test_workflow.py` (one request with the simulated model) |
+| always | `services/validation.py` (a `_validate_<agent>` stub per agent), `tools/catalog.py`, `services/bindings.py` (v1.4: the model from a provider profile, and `handle()`), `tests/test_agents_contract.py` (E2A `AgentContract`), `tests/test_conformance.py` (strict), and with a workflow `tests/test_workflow.py` (one request with the simulated model) |
 
-The `approved_agents` check of v1.1 skeletons is no longer generated: E2A v1.2's governance stages cover it. `aidlc-build` adds `e2a-framework` `v1.2.0` to the project's dependencies, because the generated code and tests import `e2a`.
+The `approved_agents` check of v1.1 skeletons is no longer generated: E2A v1.2's governance stages cover it. `aidlc-build` and G2C add `e2a-framework` to the project's dependencies, at the version that A2C pins (v1.28.0), because the generated code and tests import `e2a`. The same request gives the same files in every run, and the generated Python passes `ruff` (v1.21.0).
 
 ### 5.7 Java on e2a-java (v1.2.1)
 
-Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C generates Java code against it, from the same declaration as Python (`harness.agents`, `workflow`, `governance`). A Java request opts in with `"e2a_contract": "1.2"`; the Java default stays `1.1` until v1.3.
+Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C generates Java code against it, from the same declaration as Python (`harness.agents`, `workflow`, `governance`). Since v1.3 this is the only form of a Java `e2a_inherited` request; before, it had to ask for `"e2a_contract": "1.2"`. New services use e2a-java 1.25.0.
 
 **Table 4 — What a Java v1.2 request generates (`g2c_java12.py`)**
 
@@ -277,7 +281,7 @@ Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C
 |---|---|
 | `agents/<Agent>.java`, one per agent | extends `com.subhamviky.e2a.agent.BaseAgent`. `kind: model`: `buildMessages`, plus an `evaluateOutput` that parses the JSON and checks the `output_schema`'s required fields and enums, and `fallback`. `kind: deterministic`: `buildMessages` returns `null`. `reads`: `prepare(state, ctx, io)`. `writes`: `act(state, ctx, io)`. |
 | `workflow/<Workflow>.java` | `buildWorkflow(ctx)` returns `Steps.of(Step…, Route….materialStep())`; a `generateIdempotencyKey` stub |
-| `governance/ServiceGovernance.java` | `Governance` with the declared stages (e2a-java has `capacity`, `firewall` and `approval`; any other is refused, naming these) and each agent's tools |
+| `governance/ServiceGovernance.java`, `governance/ServiceConfig.java` | `Governance` with the declared stages (e2a-java has `capacity`, `firewall` and `approval`; any other is refused, naming these) and each agent's tools. `ServiceConfig.build(llm, store)` gives the config with both (v1.16.0) |
 | `tools/<Tool>Tool.java` | a `ToolService` stub per tool, `material()` for writes |
 | `src/test/java/.../<Agent>ContractTest.java` | an `AgentContract` (e2a-test) per agent, with fake tools and a simulated model answering the schema's example |
 
@@ -289,7 +293,8 @@ Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C
   - checks the hooks (`buildMessages`; with a model step, also `evaluateOutput` and `fallback`) and the e2a-java base;
   - leaves compilation to the project's `mvn verify`, because e2a-java is not on a standalone `javac`'s classpath.
 - **R1 and R2 need no checker in Java:** `run()` is `final` and the hooks are `protected`, so the compiler enforces both.
-- **Verification:** `smoke_test_java12.py` (14 checks). It includes `mvn verify` of a generated three-agent project, whose 14 tests pass.
+- **Any number and any name (v1.21.0):** more than ten agents or routes are written with `Map.ofEntries`, a tool that is read and written stands once in the allow-list, and field names of an `output_schema` are written as Java string literals.
+- **Verification:** `smoke_test_java12.py`. With Maven and e2a-java installed, as in CI, it runs `mvn verify` on generated projects.
 
 ## 6. Data Contracts
 
@@ -307,7 +312,7 @@ Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C
 | Prompt customisation | `system_prompt_additions` (added to, never replacing, the base spec); `user_prompt`; `mandatory_nfrs` (checked against `config['approved_nfrs']` when set); `optional_nfrs`. |
 | Abstract generators | `base_class_name` (also names the key); `abstract_methods`; `class_description`. |
 | Inherited generators | `agent_name` (defaults to the first of `agents`); `abstract_class_source`; `abstract_class_path`; `abstract_class_config`; `package_name`; `scaffold` (P0 `ScaffoldRequest`; missing identity fields default from the request). |
-| E2A v1.2 (v1.2) | `e2a_contract` (`"1.2"` default for Python `e2a_inherited`, else `"1.1"`); `agents`; `workflow`; `governance`; `project_package` (set by `aidlc-build` when no scaffold result carries the package). |
+| E2A v1.2 (v1.2) | `e2a_contract` (`"1.2"`, the default of `e2a_inherited`; leave it out with the other types); `agents`; `workflow`; `governance`; `project_package` (set by `aidlc-build` when no scaffold result carries the package). |
 | Model | `model_id`; `critic_model_id` (v1.6.0: turns on the semantic review; also `config['critic_model_id']`, `GENERATOR_CRITIC_MODEL_ID`). |
 | Advanced | `fingerprint_exclude` (fields left out of the claim fingerprint). |
 | Written by `generate()` | `generator_key`; `generated_files`; `critic_report`; `errors` (on the internal copy). |
@@ -345,7 +350,7 @@ Minimum requests: abstract generators need `runtime, output_path`; inherited gen
 }
 ```
 
-With `source='json'`, the `generator` section is merged under the inline fields and a top-level `scaffold` section becomes `request['scaffold']`. The schema is `schemas/generator-config-schema.json`.
+With `source='json'`, the `generator` section is merged under the inline fields and a top-level `scaffold` section becomes `request['scaffold']`. A scaffold can name a file of its own. For its fields an explicit value in the request wins, then the scaffold's file, then the default, also for `project_name` (v1.21.0). The schema is `schemas/generator-config-schema.json`.
 
 ### 6.4 Configuration keys
 
@@ -357,7 +362,7 @@ With `source='json'`, the `generator` section is merged under the inline fields 
 | `max_tokens` / `GENERATOR_MAX_TOKENS` | Step 7 | 32 000 |
 | `min_critic_score` / `GENERATOR_MIN_CRITIC_SCORE` | Steps 9–10 | 0.75 |
 | `max_latency_ms` / `GENERATOR_MAX_LATENCY_MS` | Step 12 | 60 000 |
-| `prompt_dir` / `GENERATOR_PROMPT_DIR` | `__load_prompt_file` | `prompts/` |
+| `prompt_dir` / `GENERATOR_PROMPT_DIR` | `__load_prompt_file` | `prompts/`, then the prompts in the package (`a2c_assets/prompts/`) |
 | `approved_nfrs` | `_apply_policy` | none |
 | `abstract_class_output_path` | Abstract chain | `<output_path>/common/` |
 | `critic_config` | `_critic_review` | `{critic_type}` |
@@ -371,7 +376,7 @@ Resolution order is config › environment › default.
 |---|---|---|---|---|
 | `E2AAbstractClassGenerator` | `e2a_abstract` | E2A base: 5 abstract classes + 4 foundation interfaces | `e2aabstractclassgenerator_system_v1.txt` | No |
 | `A2CAbstractClassGenerator` | `a2c_abstract` | A2C base | `a2cabstractclassgenerator_system_v1.txt` | No |
-| `E2AInheritedClassGenerator` | `e2a_inherited` | Base (if needed) + scaffold + inherited class | `e2ainheritedclassgenerator_system_v1.txt` | Yes |
+| `E2AInheritedClassGenerator` | `e2a_inherited` | Scaffold + agents, workflow, governance, tools and tests from the declaration | `e2ainheritedclassgenerator_system_v1.txt` | Yes |
 | `A2CInheritedClassGenerator` | `a2c_inherited` | E2A + A2C bases (if needed) + scaffold + `SDLCAssistantAgent` subclass | `a2cinheritedclassgenerator_system_v1.txt` | Yes |
 
 ## 8. Low-Level Design — Class Contracts
@@ -399,9 +404,10 @@ Resolution order is config › environment › default.
 | `_write_output` | abstract | `(response, request, config, **kw) → List[str]` | Write with runtime-correct names; return paths. |
 | `_template_output` | abstract | `(request, config, **kw) → str` | Deterministic skeleton for template mode. |
 | `_resolve_config` | default | `(request, config, **kw) → GeneratorRequest` | `json`: merge `generator` (+ `scaffold`) under inline fields; `prompt`: rejected (free text goes in `user_prompt`). |
+| `_order` | default | `(request) → dict` | v1.21.0: what is ordered, without how it arrived (`source`, `config_path`, `resolved_from`); the claim's fingerprint is taken from it. The inherited generators read a scaffold file here, so its content counts. |
 | `_apply_policy` | default | `(request, config, **kw)` | Approved runtime and type; `approved_nfrs`; `tenant_id` required with a gateway. |
 | `_existing_output` | default | `(request, config) → List[str] or None` | Earlier output, consulted only without a store (`local` mode). |
-| `_changed_output` | default | `(response, request, config) → List[str]` | v1.14.0: files the write would overwrite although somebody changed them (`a2c_generated.py`). Not empty → status `conflict`, nothing written. |
+| `_changed_output` | default | `(response, request, config) → List[str]` | v1.14.0: files the write would overwrite although somebody changed them (`a2c_generated.py`); with a model also asked before the call. Not empty → status `conflict`, nothing written. |
 | `_prepare` | default | `(request, config, **kw) → dict` | Hook after the claim: `{result}`, `{files_before}` or `{abort: {status, errors, retryable}}`. |
 | `_build_system_prompt` | default | `(request, config, **kw) → str` | Prompt file + `RUNTIME_PATTERNS` + additions + `_abstract_context()`; unknown placeholders render empty. |
 | `_abstract_context` | default | `(request) → str` | Base content given as context (inherited and A2C abstract generators). |
@@ -412,7 +418,7 @@ Resolution order is config › environment › default.
 | `_infer` | base-owned | `(system, user, request, config, deadline, key, tenant, trace) → str` | `llm_service.process_inference(messages, tenant_id, deadline, correlation_id, idempotency_key[, model_id])`; non-`SUCCESS` or a cut answer → `InferenceRejected`; `REFUSED` → `ModelRefused`; no gateway → `_template_output()`; strips code fences. |
 | `__generate_key` | private | `(request, project) → str` | `name:type:runtime:platform[:project]`. |
 | `__track_tokens` | private | `(texts) → int` | ~4 characters per token. |
-| `__load_prompt_file` | private | `(filename, config) → str` | From `prompt_dir`, then the package's `prompts/`. |
+| `__load_prompt_file` | private | `(filename, config) → str` | From `prompt_dir`, then the package's `a2c_assets/prompts/`. |
 | `__write_file` | private | `(root, path, content) → str` | `mkdir -p`; UTF-8; absolute path. |
 
 ### 8.2 E2AAbstractClassGenerator
@@ -444,15 +450,15 @@ Resolution order is config › environment › default.
 
 | Method | Contract |
 |---|---|
-| `_v12` | `(request) → bool`: sets the default `e2a_contract` (`"1.2"` only for Python `e2a_inherited`) and says whether this request targets E2A v1.2. |
-| `_validate_request` | `runtime, agent_name, output_path` (`agent_name` defaults to the first declared agent); `path` needs `abstract_class_path`, `package` needs `package_name`. v1.2: refuses `1.2` outside Python `e2a_inherited` and forces `abstract_class_source='package'`, `package_name='e2a'`. |
-| `_prepare` | Phases 5–8 after the claim: the scaffold request is resolved and its values are checked first (v1.19.0); `_generate_abstracts()` for `generate`; `_scaffold()` when `scaffold` is set (failure aborts as `scaffold_failed`, retryable unless P0 returned `conflict`/`failed_final`); copy the base(s) into `<project_root>/common/`. Both steps are idempotent, so a later model failure still settles retryable. |
+| `_v12` | `(request) → bool`: sets the default `e2a_contract` (`"1.2"` for `e2a_inherited` in Python and Java) and says whether this request targets E2A v1.2. |
+| `_validate_request` | `runtime, agent_name, output_path` (`agent_name` defaults to the first declared agent); `path` needs `abstract_class_path`, `package` needs `package_name`. `e2a_inherited`: refuses contract `1.1`, Node and Go, forces `abstract_class_source='package'`, and checks the declaration (`_check_declaration`). `a2c_inherited`: refuses `agents`, `workflow` and `governance` and names `e2a_inherited` for them (v1.21.0). |
+| `_prepare` | Phases 5–8 after the claim: the scaffold request is resolved and its values are checked first (v1.19.0), its licence too (v1.21.0); `_generate_abstracts()` for `generate`; `_scaffold()` when `scaffold` is set (failure aborts as `scaffold_failed`, retryable unless P0 returned `conflict`/`failed_final`); copy the base(s) into `<project_root>/common/`. Both steps are idempotent, so a later model failure still settles retryable. |
 | `_generate_abstracts` | E2A abstract (plus A2C abstract for `a2c_inherited`) with `fingerprint_exclude=['output_path']`; sets `abstract_class_path`, `e2a_abstract_class_path`, `abstract_class_generated_fresh` (false when replayed). |
-| `_scaffold` | P0 inline. Defaults from the request: `runtime`, `platform`, `build_tool` (poetry/maven/npm/go_modules), `project_name` (`<agent_name>Service`), Python `package_name`, `output_path`, `tenant_id`. Java identity (`group_id`, `artifact_id`, `project_type`) must be supplied. |
+| `_scaffold_request`, `_scaffold` | P0 inline. A field that neither the request nor the scaffold's file has gets a default: `runtime`, `platform`, `build_tool` (poetry/maven/npm/go_modules), `project_name` (`<agent_name>Service`), Python `package_name`, `output_path`, `tenant_id`. Java identity (`group_id`, `artifact_id`, `project_type`) must be supplied. |
 | `_abstract_context` | E2A and A2C base content, or a package note. |
-| `_build_user_prompt` | v1.1: class, base, import line, domain, requirement, NFRs. v1.2: the E2A v1.2 hook contract plus `Agent declaration: {json}` of the primary agent. |
-| `_write_output` | Python `src/<pkg>/agents/<snake>.py`; Java `src/main/java/<group>/service/<Agent>.java`; Node `src/agents/<Agent>.ts`; Go `internal/agents/<snake>.go`; without a scaffold, under `output_path`. v1.2 with a project: the primary agent from the response, then every other file of `g2c_v12.files()`; returns all paths. |
-| `_template_output` | v1.1 skeleton: E2A → extends `BaseAgent` with `_build_messages`, `_apply_policy`, `_evaluate_output`, `_fallback`, `_handle_error`; A2C → extends `SDLCAssistantAgent`, calls `super()._apply_policy()` then adds the request's `mandatory_nfrs`. v1.2: `g2c_v12.agent_source()` of the primary agent's declaration. |
+| `_build_user_prompt` | `a2c_inherited`: class, base, import line, domain, requirement, NFRs. `e2a_inherited`: the E2A v1.2 hook contract plus `Agent declaration: {json}` of the primary agent. |
+| `_write_output` | Python `src/<pkg>/agents/<snake>.py`; Java `src/main/java/<group>/service/<Agent>.java`; Node `src/agents/<Agent>.ts`; Go `internal/agents/<snake>.go`; without a scaffold, under `output_path`. v1.2 with a project: the primary agent from the response, then every other file of `g2c_v12.files()` or `g2c_java12.files()`; returns all paths. Without a project, a Python agent with an `output_schema` gets `<agent>_output.py` beside it (v1.21.0). |
+| `_template_output` | `a2c_inherited`: extends `SDLCAssistantAgent`, calls `super()._apply_policy()` then adds the request's `mandatory_nfrs`. `e2a_inherited`: `agent_source()` of `g2c_v12` or `g2c_java12`, from the primary agent's declaration. |
 
 `E2AInheritedClassGenerator` and `A2CInheritedClassGenerator` set only `generator_name`, `generator_type`, `critic_type` and `kind`.
 
@@ -471,7 +477,7 @@ Resolution order is config › environment › default.
 | all | Agent-level `_validate_state`; own semaphore; own rate limiter; provider SDK import; direct provider call (comments and docstrings left out) | 0.25 each, and one is enough to fail the gate (v1.14.1) |
 | `e2a_abstract` | Nine E2A classes present; Python uses `@abstractmethod` | 0.10 per class; 0.15 |
 | `a2c_abstract` | `SDLCAssistantAgent`, `DevRequest`, `SDLCWorkflow`, `CodeCriticAgent`, `_apply_policy`, mandatory-NFR injection | 0.15 each |
-| `e2a_inherited`, `a2c_inherited` | Class `<agent_name>` exists (else 0.5); has a base (`SDLCAssistantAgent` for A2C); `_build_messages` and `_evaluate_output` overridden; no `run`/`execute`/`retrieve` override; no name-mangled private access | 0.15 each; a missing base class is enough to fail the gate (A2C-102) |
+| `e2a_inherited`, `a2c_inherited` | Class `<agent_name>` exists (else 0.5); has a base (`SDLCAssistantAgent` for A2C); `_build_messages` and `_evaluate_output` overridden; no `run`/`execute`/`retrieve` override; no name-mangled private access | 0.15 each; a missing base class is a finding and fails the gate by itself, whatever the score (v1.21.0, A2C-102) |
 | `e2a_inherited` with `e2a_contract: "1.2"` | As above, but `_evaluate_output` and `_fallback` (v1.20.0) are required, and only for an agent with a model step; each `e2a.conformance` R1 finding in the source | 0.15 each |
 
 `GeneratorCriticAgent` is deterministic and makes no model call: it checks generated class structure, and A2C's `CodeCriticAgent` checks NFR patterns in generated business code.
@@ -482,10 +488,11 @@ Resolution order is config › environment › default.
 
 | Function | Signature → returns | Contract |
 |---|---|---|
-| `normalize` | `(harness) → {agents, workflow, stages}` | One agent from `agent_name` when no `agents`; PascalCase, unique names; `kind` in (`model`, `deterministic`); `output_schema` only for model agents; workflow steps unique and naming declared agents; known stages. Else `HarnessError` (a `ValueError`). |
+| `normalize` | `(harness) → {agents, workflow, stages}` | One agent from `agent_name` when no `agents`; PascalCase, unique names; `kind` in (`model`, `deterministic`); `output_schema` only for model agents; workflow steps unique and naming declared agents; routes that can be taken, and one for each value that can arrive (v1.21.0); known stages; no model agent with `writes` when an `approval` stage is declared (v1.20.1). Else `HarnessError` (a `ValueError`). |
 | `agent_source` | `(agent, package) → str` | The agent module (Table 3). |
 | `output_model` | `(agent) → str or None` | Pydantic model of `output_schema`, through A2C's contract generator. |
 | `workflow_source`, `governance_source`, `validation_source`, `tools_source` | `(spec, …) → str` | The modules of Table 3. |
+| `bindings_source` | `(spec, package) → str` | `services/bindings.py` (v1.4). |
 | `tests` | `(spec, package) → {path: source}` | Contract, conformance and workflow tests. |
 | `example` | `(schema) → value` | A minimal valid instance, used as the simulated model's answer in the workflow test. |
 | `files` | `(harness, package) → {path: source}` | Everything above, relative to the project root. |
@@ -525,8 +532,8 @@ Resolution order is config › environment › default.
 | 7 | `__track_tokens()` ≤ `max_tokens` | Always; over budget → `ValueError`, settled final |
 | 8 | `_infer()` or `_template_output()` | Always |
 | 9 | `_evaluate_output()` | Always |
-| 10 | `_fallback()` + re-infer | Score < threshold or a broken gateway rule, ≤ 2 regenerations |
-| 11 | `_write_output()` | Score ≥ threshold and no broken gateway rule |
+| 10 | `_fallback()` + re-infer | Score < threshold, a broken gateway rule or no base class, ≤ 2 regenerations |
+| 11 | `_write_output()` | Score ≥ threshold and none of these findings |
 | 12 | SLO + log (trace_id, latency, tokens, score, attempts, mode) | Always |
 
 ### 9.2 Critic routing
@@ -550,7 +557,7 @@ Two axes are evaluated from repository state before any generation: **Axis A** �
 | Case | Situation | Canonical way to express it |
 |---|---|---|
 | 1A | Day-two module in a bootstrapped domain | Inherited generators with `abstract_class_source='path'` or `'package'`; omit `scaffold` (or rely on P0's replay); reuse IaC/CI. |
-| 1B | Skeleton made outside G2C, no abstractions | `abstract_class_source='generate'` (v1.1 contract); omit `scaffold`; the critic gates the bases before the inherited class. With E2A v1.2 (Python) there is no base to generate: the source is the `e2a` package. |
+| 1B | Skeleton made outside G2C, no abstractions | `abstract_class_source='generate'` (`a2c_inherited`); omit `scaffold`; the critic gates the bases before the inherited class. For `e2a_inherited` there is no base to generate: the source is the installed E2A library. |
 | 2A | Proven abstractions, new service | `path`/`package` with `scaffold`; then the A2C second phase for fresh IaC/CI. |
 | 2B | Greenfield | `generate` with `scaffold`; then the A2C second phase. |
 
@@ -588,7 +595,7 @@ Two axes are evaluated from repository state before any generation: **Axis A** �
 | Claimed | This run owns the key | Proceeds; settles on every exit path |
 | Replay | Key already succeeded | Returns stored result (`replayed`); no writes, no model call, no chain |
 | In progress | Another run holds it | Returns `in_progress` promptly |
-| Conflict | Same key, different fingerprint | Returns `conflict` |
+| Conflict | Same key, different fingerprint | Returns `conflict`. The way an order arrives is not in the fingerprint; the content of a scaffold file is (v1.21.0). A claim that an earlier version stored for the same order still answers |
 | Recovery required | Expired claim or unknown outcome | Returns `recovery_required`; never blindly re-run |
 | Failed final | Earlier deterministic failure | Returns `failed_final` |
 
@@ -635,20 +642,23 @@ GeneratorFactory.register('e2a_tool', E2AToolServiceGenerator)
 
 ## 13. Verification
 
-**Table 11 — Evidence (v1.2.0, v1.6.0)**
+**Table 11 — Evidence**
 
 | Suite | What it shows |
 |---|---|
 | `smoke_test_generator_concurrency.py` (55 checks) | Generation through the gateway double; key format; claim `SUCCEEDED`; replay without a model call; conflict; tenant scoping; 8 concurrent duplicates → one generation; rejection → retryable then success; deadline before any call; critic regeneration and final failure; `UNKNOWN` after a write failure; stale owner cannot settle; tenant required with a gateway; CAS artifact ownership including 200 racing releases; workflow chain, replay and compensation; critic concurrency rules; the P0 concurrency checks. |
-| `smoke_test_g2c_contract.py` (55 checks; its requests pin `e2a_contract: "1.1"`, the abstract-class path) | Template mode writes critic-passing files for all four runtimes; a structurally bad model reply is regenerated twice then fails final with nothing written; inherited generation with P0 inline (manifest, class inside the scaffold, base in `common/`, `dev_request` handoff, fresh flag); second project shares the base (two references, one creator) and compensation keeps it; `a2c_inherited` chain; package source; Java placement; P0 failure typed; factory config/register/unknown; runtime and NFR policy; JSON source; deadline interop; router endpoints and HTTP 400. |
-| `smoke_test_aidlc_integration.py` (15 checks) | E2A's AI-DLC orchestrator calls `DeveloperPlatformWorkflow(config=...)` on the real module and reaches `E2A_VERIFIED`. |
-| `smoke_test_g2c_v12.py` (17 checks) | Refusals (kind, unknown agent, stage, schema on a deterministic agent); a three-agent request builds with the critic at 1.0; v1.2 hooks; deterministic agent without a model step, writes through `io_modify`; output schema validated; material tools; no application service; generated tests; strict conformance; one request through the generated workflow routes to the right agent; the E2A dependency; Java with `1.2` refused; a single-agent request defaults to v1.2. |
+| `smoke_test_g2c_contract.py` (55 checks; mostly `a2c_inherited`, the abstract-class path) | Template mode writes critic-passing files for all four runtimes; a structurally bad model reply is regenerated twice then fails final with nothing written; inherited generation with P0 inline (manifest, class inside the scaffold, base in `common/`, `dev_request` handoff, fresh flag); second project shares the base (two references, one creator) and compensation keeps it; `a2c_inherited` chain; package source; Java placement; P0 failure typed; factory config/register/unknown; runtime and NFR policy; JSON source; deadline interop; router endpoints and HTTP 400. |
+| `smoke_test_aidlc_integration.py` (18 checks) | E2A's AI-DLC orchestrator calls `DeveloperPlatformWorkflow(config=...)` on the real module and reaches `E2A_VERIFIED`. |
+| `smoke_test_g2c_v12.py` (29 checks) | Refusals (kind, unknown agent, stage, schema on a deterministic agent, a model agent that writes behind an approval); a three-agent request builds with the critic at 1.0; v1.2 hooks; deterministic agent without a model step, writes through `io_modify`; output schema validated; material tools; no application service; generated tests; strict conformance; one request through the generated workflow routes to the right agent; the E2A dependency; a single-agent request defaults to v1.2. |
+| `smoke_test_java12.py` (23 checks without Maven) | The Java files from the same declaration; refusals; more than ten agents and routes; field names with a quote or a backslash; in CI also `mvn verify` of the generated projects. |
+| `smoke_test_g2c_fixes.py` (248 checks, v1.18.0 to v1.21.0) | Keys and fingerprints, one order through several doors, old claims; declarations and routes; answers; foundation files; a class without its base; fields that would have no effect. |
+| `smoke_test_regenerate.py` | Files that somebody changed are never overwritten. |
 | CI job `declarations` (gcp) | The three-agent example passes its own generated tests. |
 | `smoke_test_critic_v160.py` (17 checks, v1.6.0) | With recorded model answers: no critic model, no review; one review with the named model under the run's claim key; the lower score wins and both are recorded; a low semantic score fails after the regenerations; an unreadable review scores 0.0; a failed review call is retryable and writes nothing; `GENERATOR_CRITIC_MODEL_ID`; broken output is not sent for review; TypeScript (`tsc`) and Go (`gofmt`) syntax errors score 0.0, and the check can be turned off. |
 
 ## 14. Implementation Reality, Gaps and Design Observations
 
-The stubs recorded against the earlier baseline are replaced on this branch: public hook names and a five-step `generate()`; no model call; critic and generator scores fixed at 1.0; nothing written; `DeveloperPlatformWorkflow()` without config and with a wrapped result; no abstract chain and no P0; a factory without config or `register`; a health-only router; incomplete typedicts; and the missing `a2c_concurrency` module.
+The stubs recorded against the earlier baseline are replaced: public hook names and a five-step `generate()`; no model call; critic and generator scores fixed at 1.0; nothing written; `DeveloperPlatformWorkflow()` without config and with a wrapped result; no abstract chain and no P0; a factory without config or `register`; a health-only router; incomplete typedicts; and the missing `a2c_concurrency` module.
 
 **Table 12 — Remaining observations**
 
@@ -662,7 +672,9 @@ The stubs recorded against the earlier baseline are replaced on this branch: pub
 | O-6 | The Phase Trigger Reference uses legacy names and flags. | Readers may look for methods that do not exist. | Use Table 10; the reference carries a v1.2 note. |
 | O-7 | All tests use in-memory doubles. | Not validated against a live store, gateway or load. | Add adapter tests. |
 | O-8 | Only the primary agent passes through the model and the critic; the other generated files come from deterministic templates. | They are correct skeletons with TODOs, not domain code. | Fill the TODOs; or declare each agent in its own request to have each one generated by the model. |
-| O-9 | Java, Node and Go stay on the v1.1 contract. | No E2A v1.2 runtime outside Python. | `e2a-java` is wave D (G-4). |
+| O-9 | `e2a_inherited` is refused for Node and Go, with the general message `invalid GeneratorRequest`. | No E2A v1.2 library for these languages. | Name the reason in the message. |
+| O-11 | A Java service has no check at run time for a model agent that writes behind an approval; G2C refuses the declaration. | An agent added by hand can do it. | Keep the declaration as the source, or add the check to e2a-java. |
+| O-12 | `make lint` as a whole fails in a project with agents: `mypy --strict` finds the untyped E2A hooks. `ruff` passes. | The CI of a new project does not run `mypy`. | Annotate the hooks in E2A and in the templates. |
 | O-10 | Generated tool stubs raise `NotImplementedError` and the workflow's `_generate_idempotency_key` raises until written. | The generated workflow test passes a client idempotency key; a material call returns `UNKNOWN` until the tool is implemented. | Implement the tools and the key first. |
 
 ## Appendix A. Glossary
@@ -673,7 +685,7 @@ The stubs recorded against the earlier baseline are replaced on this branch: pub
 | `generator_key` | `name:type:runtime:platform[:project]`; claimed as `g2c:<generator_key>`. |
 | Abstract class source | `generate`, `path` or `package`. |
 | Template mode | Generation without a gateway, from deterministic skeletons. |
-| `e2a_contract` | `"1.2"` (default for Python `e2a_inherited`) or `"1.1"`: the E2A hook contract generated agents follow. |
+| `e2a_contract` | `"1.2"`: the E2A hook contract generated agents follow. `"1.1"` was removed in v1.3. |
 | Declaration (v1.2) | `harness.agents`, `workflow`, `governance`: what G2C generates the agent layer from. |
 | Second phase | Explicit A2C `SDLCWorkflow` run with a `DevRequest`. |
 | Case 1A/1B/2A/2B | Phase Trigger cases from Axis A × Axis B. |
@@ -682,14 +694,14 @@ The stubs recorded against the earlier baseline are replaced on this branch: pub
 
 | Goal / invariant | Element | Anchor |
 |---|---|---|
-| G-1, INV-01 | `generate()` | `base_generator_agent.py` L87–206 |
-| G-6, INV-06 | Claim `g2c:` and local fast path | `base_generator_agent.py` L113–132 |
-| G-4, INV-03 | `_infer()` | `base_generator_agent.py` L331 |
-| G-3, INV-02 | Critic loop; `_critic_review` | `base_generator_agent.py` L384, L317; `generator_critic_agent.py` L65 |
-| INV-05 | Inherited rules | `generator_critic_agent.py` L161 |
-| G-5 | Abstract chain, P0 inline | `inherited_generator.py` L62, L96, L155 |
+| G-1, INV-01 | `generate()` | `base_generator_agent.py` L117 |
+| G-6, INV-06 | Claim `g2c:` and local fast path | `base_generator_agent.py` L144 |
+| G-4, INV-03 | `_infer()` | `base_generator_agent.py` L451 |
+| G-3, INV-02 | Critic loop; `_critic_review` | `base_generator_agent.py` L572, L397; `generator_critic_agent.py` L140 |
+| INV-05 | Inherited rules | `generator_critic_agent.py` L327 |
+| G-5 | Abstract chain, P0 inline | `inherited_generator.py` L124, L198, L278 |
 | G-8 | Skeletons | `generator_templates.py` |
-| INV-10, INV-11, UC-11/12 (v1.2) | `_v12`, `_validate_request`, `_write_output`, `_template_output`; `g2c_v12.files`; critic v1.2 rule | `inherited_generator.py` L36, L43, L212, L239; `g2c_v12.py` L64, L348; `generator_critic_agent.py` L191 |
-| G-7, INV-07 | Registry and compensation | `developer_platform_workflow.py` L35, L50; `a2c_concurrency.py` L321, L344 |
+| INV-10, INV-11, UC-11/12 (v1.2) | `_v12`, `_validate_request`, `_write_output`, `_template_output`; `g2c_v12.files`; critic v1.2 rule | `inherited_generator.py` L39, L46, L404, L410; `g2c_v12.py` L142, L670; `generator_critic_agent.py` L359 |
+| G-7, INV-07 | Registry and compensation | `developer_platform_workflow.py` L41, L57; `a2c_concurrency.py` L339, L362 |
 | Factory | `create`, `register` | `generator_factory.py` L20, L31 |
 | API | Router | `generator_api_router.py` |

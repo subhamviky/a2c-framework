@@ -229,7 +229,7 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `config_path` / `prompt` | str | Input for the json / prompt sources. |
 | `resolved_from` | str | Written on resolution: `json` or `prompt`. |
 | `tenant_id` | str | Scopes the claim; copied into `dev_request`. |
-| `runtime`, `runtime_version` | str | `python`, `java`, `node`, `go`; version string. |
+| `runtime`, `runtime_version` | str | `python`, `java`, `node`, `go`; version string. A Python version may name a variant of the image, such as `3.12-slim-bookworm`; without one, `-slim` is added. The other files get the number alone (v1.21.0). |
 | `platform` | str | `aws`, `gcp`, `azure`, `standalone`. |
 | `build_tool` | str | Per runtime: `poetry`/`pip`, `maven`/`gradle`, `npm`/`yarn`, `go_modules`. |
 | `adaptive` | bool | Python 3.12 with Poetry only: the adaptive starter and the extra `adaptive`. Default false. |
@@ -580,8 +580,8 @@ ProjectBootstrapperFactory.register('node', 'npm', NodeNpmBootstrapper)
 | `smoke_test_a2c.py` (P0 → A2C) | `BootstrapAndGenerateWorkflow` scaffolds, validates and runs `SDLCWorkflow`; A2C artifacts land in the P0 workspace. |
 | `smoke_test_g2c_contract.py` | P0 inline from G2C; Java without `project_type` → typed `scaffold_failed`. |
 | `smoke_test_aidlc_integration.py` | AI-DLC build over the real modules: P0's claim does not collide with the orchestrator's claim; build reaches `E2A_VERIFIED`. |
-| `smoke_test_template_mode.py` (31 checks, v1.1.2) | Authors from the request; one port; include paths in the image; Lambda entry and handler default; GCP max instances variable. |
-| `smoke_test_declarations.py` (32 checks, v1.2) | Settings module and its refusals; contract models (examples, closed objects, present-only-when, refusal by name, Java records); Maven coordinates. |
+| `smoke_test_template_mode.py` (83 checks) | Authors from the request; one port; include paths in the image; Lambda entry and handler default; GCP max instances variable. |
+| `smoke_test_declarations.py` (33 checks) | Settings module and its refusals; contract models (examples, closed objects, present-only-when, refusal by name, Java records); Maven coordinates. |
 | `smoke_test_p0_fixes.py` (v1.18.0 to v1.21.0) | Orders through several doors; wrong values, versions, clouds and licences refused before anything is written; image variants. |
 | `smoke_test_adaptive_scaffolds.py` | The adaptive starter, its pins and its replay. |
 | `smoke_test_project_commands.py` (own CI step with Poetry) | A new project of every type installs; its CI commands, `make test` and `make lint` pass. |
@@ -594,7 +594,7 @@ ProjectBootstrapperFactory.register('node', 'npm', NodeNpmBootstrapper)
 
 ## 14. Implementation Reality, Gaps and Design Observations
 
-The defects recorded against the earlier baseline are fixed on this branch: the missing `a2c_concurrency` module (every import failed); the idempotency check ignoring a request `output_path`; the skip result without `project_root` or `dev_request`; unreachable prompt resolution and the JSON-only resolvers; `git_init` ignored; request mutation; unrecorded structure files; Java `project_type` not required; the placeholder A2C phase; claim-key collision with AI-DLC; and replay results aliased to live objects.
+The defects recorded against the earlier baseline are fixed: the missing `a2c_concurrency` module (every import failed); the idempotency check ignoring a request `output_path`; the skip result without `project_root` or `dev_request`; unreachable prompt resolution and the JSON-only resolvers; `git_init` ignored; request mutation; unrecorded structure files; Java `project_type` not required; the placeholder A2C phase; claim-key collision with AI-DLC; and replay results aliased to live objects.
 
 **Table 9 — Remaining observations**
 

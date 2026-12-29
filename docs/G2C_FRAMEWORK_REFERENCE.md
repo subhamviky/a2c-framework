@@ -423,7 +423,7 @@ Generates the A2C base abstract class file — `SDLCAssistantAgent`, `DevRequest
 
 Generates a complete E2A inherited class project in a single call: resolves or generates the abstract class, runs P0 scaffolding to create the project structure, then generates the concrete inherited agent/workflow/RAG/tool class implementing the developer's business logic.
 
-> **v1.2.** For Python, the default `e2a_contract` is `"1.2"`: the abstract class is not generated (the project depends on the `e2a` package, `e2a-framework` v1.2.0), and `harness.agents`, `harness.workflow` and `harness.governance` generate several agents, a declared workflow, a governance service, validation stubs, tool stubs and contract tests in one call (Section 18). `"e2a_contract": "1.1"` kept the output described here until A2C v1.3.0, which removes it (E2A v1.3 refuses the v1.1 hooks). Since v1.3.0 Java defaults to `"1.2"` too, against e2a-java. The abstract-class chain described here remains for `a2c_inherited` (E2A base, A2C base, SDLC subclass) and for the standalone `e2a_abstract` generator.
+> **v1.2.** For Python, the default `e2a_contract` is `"1.2"`: the abstract class is not generated (the project depends on the `e2a` package, `e2a-framework` at the version that A2C pins), and `harness.agents`, `harness.workflow` and `harness.governance` generate several agents, a declared workflow, a governance service, validation stubs, tool stubs and contract tests in one call (Section 18). `"e2a_contract": "1.1"` kept the output described here until A2C v1.3.0, which removes it (E2A v1.3 refuses the v1.1 hooks). Since v1.3.0 Java defaults to `"1.2"` too, against e2a-java. The abstract-class chain described here remains for `a2c_inherited` (E2A base, A2C base, SDLC subclass) and for the standalone `e2a_abstract` generator.
 
 | Field | Value |
 |:---|:---|
@@ -1042,10 +1042,11 @@ G2C adds the E2A library to the scaffold's dependencies when it is missing, at t
 | File | Content |
 |:---|:---|
 | `agents/<agent>.py` | v1.2 hooks declaring only what the agent uses: `kind: model` → `_build_messages(state, ctx)`, `_evaluate_output` checking the JSON against a generated Pydantic model of `output_schema`, `_fallback`; `kind: deterministic` → `_build_messages` returns `None`; `reads` → `_prepare(state, ctx, io_read)`; `writes` → `_act(state, ctx, io_modify)` |
-| `workflow/<workflow>.py` | `_build_workflow(self, ctx)` returning the declared `Steps(...)`; idempotency-key and fingerprint stubs that raise `NotImplementedError` |
+| `workflow/<workflow>.py` | `_build_workflow(self, ctx)` returning the declared `Steps(...)`; an idempotency-key stub that raises `NotImplementedError` |
 | `services/governance.py` | the declared stages; `tool_policy` from each agent's `reads + writes` |
 | `services/validation.py` | one `_validate_<agent>` stub per agent |
-| `tools/__init__.py` | one `BaseToolService` stub per tool; `material = True` for `writes` |
+| `services/bindings.py` | the model from a provider profile, `service_config()` and `handle(state)` |
+| `tools/catalog.py` | one `BaseToolService` stub per tool; `material = True` for `writes` |
 | `tests/test_agents_contract.py` | one `AgentContract` test class per agent |
 | `tests/test_conformance.py` | runs `e2a.conformance --strict` over `src/` |
 
@@ -1057,7 +1058,7 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 
 ### 18.4 Verification
 
-`smoke_test_g2c_v12.py` (17 checks): a three-agent request generates code that passes `e2a.conformance --strict`, its own `AgentContract` tests and one request through the workflow with `SimulatedLLMService`; the single-agent request still works; a Java 1.2 request is refused.
+`smoke_test_g2c_v12.py` (29 checks): a three-agent request generates code that passes `e2a.conformance --strict`, its own `AgentContract` tests and one request through the workflow with `SimulatedLLMService`; the single-agent request still works. `smoke_test_g2c_fixes.py`: keys, routes, answers and refusals.
 
 ## 19. Java on e2a-java (v1.2.1)
 
@@ -1069,7 +1070,7 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 |:---|:---|
 | `agents/<Agent>.java` | extends `com.subhamviky.e2a.agent.BaseAgent`; `buildMessages` (`null` for a deterministic agent), `evaluateOutput` checking the output schema and keeping only its declared fields (v1.14.5), `fallback`, `prepare` for reads, `act` for writes |
 | `workflow/<Workflow>.java` | `Steps.of(Step…, Route….materialStep())`; a step with a writing agent is always material (v1.14.5) |
-| `governance/ServiceGovernance.java` | the stages (`capacity`, `firewall`, `approval`; others refused) and each agent's tools |
+| `governance/ServiceGovernance.java` | the stages (`capacity`, `firewall`, `approval`; others refused) and each agent's tools. Since e2a-java 1.25.0 the firewall searches every text of the request; name exceptions in its fourth argument, for example `List.of("policy_text")` |
 | `tools/<Tool>Tool.java` | `ToolService` stubs, `material()` for writes |
 | `<Agent>ContractTest.java` | an `AgentContract` (e2a-test) per agent |
 
@@ -1084,7 +1085,7 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 
 **Approvals:** when the `approval` stage pauses a step, run the request again with the same key and `ctx.withApproval(new Approval(step, approvedBy, requestedBy))`. See [e2a-java](https://github.com/subhamviky/e2a-framework/blob/v1.21.0/java/README.md).
 
-**Tests:** `smoke_test_java12.py` (18 checks with Maven). Design: wave D note D-01.
+**Tests:** `smoke_test_java12.py` (with `mvn verify` of the generated projects in CI). Design: wave D note D-01.
 
 ## Related Documents and Diagrams
 

@@ -1,5 +1,40 @@
 # Changelog
 
+## v1.21.0 · No public address on Azure, a gate that runs no code of the pull request, and E2A v1.28.0
+
+**If you call `aidlc-verify.yml` or `aidlc-scaffold.yml`, deploy to Azure, or have stored requests, read "For an existing project" first.** Nothing here was tried in a real cloud account or with a real provider key, and the new jobs were not run on GitHub: their steps are tested offline.
+
+### Fixed
+- **Security: the generated service on Azure is not public by default (A2C-091). Behaviour change.** It took requests from everybody who knew its address. Now only programs in the same Container Apps environment reach it. `public_without_login = true` in Terraform opens it to the internet, without a login in front of it. Google Cloud does not change: Cloud Run asks for an IAM login.
+- **Security: code of a pull request no longer runs beside the gate (A2C-092). Behaviour change.** `aidlc-verify.yml` has the new job `project-code` for Maven, `install_command` and `test_command`, without a secret and with a token that only reads. The job `verify` keeps its name and is still the only check to require. It only reads files, and fails unless `project-code` succeeded. The inputs do not change. `aidlc-verify` has the new option `--no-project-code`; without it the command works as before. The GitLab template still has one job.
+- **Security: `aidlc-scaffold.yml` generates without a token that can write (A2C-093).** The job `generate` builds the service. The job `push` makes the same commit again, checks it and pushes it. The inputs do not change.
+- **The gate installs Java 21 and e2a-java for a Java project (A2C-107)**, at the version that its `pom.xml` names.
+- **`aidlc-build --commit` recovers from an interruption (A2C-108).** After an error or Ctrl-C it goes back to the starting branch; the files stay, not committed. After a kill, the next run recognises its own unfinished branch, replaces it and goes on. It never removes a branch with a commit or a file of yours.
+- **A second build leaves your own new files out of the manifest (A2C-106).** Before, it recorded them as generated, and a later change to one stopped the next build.
+- **A runtime version may name an image variant (A2C-094).** `3.12-slim` gave `python:3.12-slim-slim`.
+- **An unknown licence is refused before anything is written (A2C-099). Behaviour change.** It became Apache-2.0. Supported are `Apache-2.0` (the default), `MIT` and `PROPRIETARY`.
+- **Rules on list items, beside a `$ref` and beside an `enum` count (A2C-098). Behaviour change.** Python models dropped them without a word. Now a message that breaks such a rule is refused, also in the `output_schema` of an agent. What one model cannot say is refused with the name of the field when you generate: a rule beside a `$ref` to an object, two different patterns, and a length or pattern of a number or a date.
+- **A value without a route is refused (A2C-103). Behaviour change.** When the `output_schema` allows a value for the route field and no route has it, generation stops and names the value.
+- **A generated class without its base class is not written (A2C-102). Behaviour change.** It scored 0.85 and passed.
+- **The project name in a scaffold file is used (A2C-104). Behaviour change.** G2C replaced it by the default name. An explicit value in the request wins, then the file, then the default.
+- **Fields that would have no effect are refused (A2C-109). Behaviour change.** `a2c_inherited` refuses `agents`, `workflow` and `governance` and names `e2a_inherited`; `a2c_abstract` refuses an `abstract_class_path` to no file. Template mode refuses Java on AWS also when `SDLCWorkflow` is called directly: it wrote the Terraform of a Python function.
+- **The same G2C order through another door is one order (A2C-100). Behaviour change.** Inline, from a request file or with its scaffold in a file, it gives the same claim. An order that an earlier version finished is replayed. A changed scaffold file is now a conflict; before, the old result was returned.
+- **One agent with an `output_schema` and no scaffold can be imported (A2C-101).** The model of its answer is written beside it, as `<agent>_output.py`.
+- **Java with more than ten agents or routes compiles, and field names may contain a quote or a backslash (A2C-095, A2C-105).** A tool that an agent both reads and writes no longer stops the service at its start.
+- **The same request gives the same files (A2C-096), and new Python code passes `ruff` (A2C-097).** `make lint` as a whole still fails in a project with agents, because `mypy --strict` finds the untyped E2A hooks.
+
+### Changed
+- **A2C and new Python services install E2A v1.28.0, and new Java services e2a-java 1.25.0. Behaviour change.** Adaptive scaffolds and `a2c-framework[interactive]` use orchestration v0.6.1; the interactive session is tested with managed providers v0.7.0. In a new Java service the `firewall` stage reads every text field, as in Python; name exceptions in the fourth argument of `FirewallStage`.
+- **Documents:** the strict label rule stays the default. [Section 12 of the reference](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100) has a complete caller of `aidlc-verify.yml`. The design documents describe this version.
+
+### For an existing project
+1. **If you call `aidlc-verify.yml` or `aidlc-scaffold.yml`:** set `uses` and `a2c_ref` to the same new tag. From v1.19.0 or earlier, `aidlc-verify.yml` also needs `pull-requests: read` and the events `labeled` and `unlabeled`. Let agents open pull requests from an account of their own, so that your label counts; `AIDLC_SOLE_MAINTAINER` is an exception, not for normal use.
+2. **On Azure:** after `aidlc-build --upgrade`, the next deployment closes the address. If the service must stay public and checks every caller itself, write `public_without_login = true` into `infra/public.auto.tfvars` first. If you changed `infra/main.tf`, it stays yours, and public: take the change from `a2c-upgrade.patch`.
+3. **`aidlc-build --upgrade`** refuses a stored request with an unknown licence, a value without a route, or contract rules that cannot be written. Correct the request and pass it with `--request`. For a Python project, run `poetry lock` afterwards.
+4. **After the upgrade, contract models check more.** Look at the rules on list items, beside `$ref` and beside `enum` in your schemas, and at the messages you already have. If your code took `date`, `Decimal` or similar from a contracts module, import it from Python itself.
+5. **If you ordered from G2C with a scaffold file** and it used the default project name, the same order still replays that project from a persistent claim store.
+6. **For E2A,** read "To upgrade" of v1.26.0 to v1.28.0 in its [changelog](https://github.com/subhamviky/e2a-framework/blob/v1.28.0/CHANGELOG.md).
+
 ## v1.20.1 · E2A v1.27.0
 
 - **A2C and new Python services install E2A v1.27.0.** Adaptive scaffolds and `a2c-framework[interactive]` use orchestration v0.6.0; the interactive session is tested with managed providers v0.6.1. New Java services stay on e2a-java 1.24.0. In a new Python service, an agent that needs an approval, calls a model and has `_act()` is refused before the model call (`MODEL_AFTER_APPROVAL`): one step proposes, and a later step without a model posts.

@@ -18,10 +18,9 @@ The Python files remain the reference for line-level detail.
 
 ## Current developer consumption
 
-The P0, G2C and A2C HLD/LLD documents retain their original version baselines.
-For current interactive and standalone behavior, use the
-[framework reference](../A2C_FRAMEWORK_REFERENCE.md) and the
-[released host manifest](https://github.com/subhamviky/a2c-framework/blob/v1.9.1/pyproject.toml).
+The P0, G2C and A2C HLD/LLD documents describe v1.21.0. For the commands and
+their options, use the [framework reference](../A2C_FRAMEWORK_REFERENCE.md); for
+the versions of the dependencies, the [package manifest](../../pyproject.toml).
 
 P0 lays out the project and manifest, G2C generates inherited classes and
 contracts, and A2C generates SDLC artifacts for review. AI-DLC coordinates

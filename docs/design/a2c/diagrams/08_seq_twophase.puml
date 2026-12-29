@@ -13,5 +13,5 @@ G --> C : GeneratorResult{generated_files, scaffold_result}
 note over C : no Terraform or CI/CD exists yet
 == Phase 2 — artifacts ==
 C -> W : execute(DevRequest, config)
-W --> C : DevRequest{generated_code, generated_iac,\ngenerated_cicd, critic_report}
+W --> C : DevRequest{generated_nfr_module, generated_iac,\ngenerated_cicd, critic_report, artifacts}
 @enduml

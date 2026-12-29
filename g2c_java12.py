@@ -14,7 +14,7 @@ E2A_JAVA_VERSION = '1.25.0'
 STAGES = {        # the stages e2a-java has -> (expression, TODO comment)
     'capacity': ('new CapacityStage(() -> true)', 'TODO: admit only while the service has capacity'),
     'firewall': ('new FirewallStage(List.of("ignore (all )?(previous|prior) instructions"), 4000, List.of("text"))',
-                 'TODO: your patterns and the fields to screen'),
+                 'TODO: your patterns. Every text is searched: name exceptions in a 4th argument, List.of("policy_text"). The length counts for the fields named here'),
     'approval': ('new ApprovalStage((state, ctx) -> false)', 'TODO: when a human must approve; pass the decision with RequestContext.withApproval'),
 }
 
