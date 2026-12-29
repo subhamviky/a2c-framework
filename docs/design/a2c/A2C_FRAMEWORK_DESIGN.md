@@ -13,19 +13,19 @@
 | Framework | A2C — Architecture-to-Code (developer-platform framework built on E2A) |
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
-| Source baseline | `subhamviky/a2c-framework` `v1.6.0` — `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`; on `subhamviky/e2a-framework` `v1.9.1` (the `e2a` package) |
-| Date | 22 December 2026 (v1.12.0: the continuing commands, Section 5.11; v1.11.1: aidlc-build with A2C off; v1.11.0: the request schema, Section 5.11; Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
-| Status | Aligned to A2C v1.6.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
+| Source baseline | `subhamviky/a2c-framework` `v1.21.0` — `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`, `a2c_verify.py`, `a2c_allowance.py`, `a2c_handoff.py`; on `subhamviky/e2a-framework` `v1.26.0` (the `e2a` package) |
+| Date | 28 December 2026 (v1.21.0); 22 December 2026 (v1.12.0: the continuing commands, Section 5.11; v1.11.1: aidlc-build with A2C off; v1.11.0: the request schema, Section 5.11; Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
+| Status | Aligned to A2C v1.21.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
 
 ## Current implementation and release context
 
 **Challenges handled.** [Appendix C](#appendix-c-challenges-handled-traceability) traces each distributed-system and AI-specific challenge A2C handles to its mechanism, specification and smoke test.
 
-A2C v1.9.1 retains standalone generation and change commands. The optional aidlc-session entry point uses EngineeringSession and RepositorySnapshot for scoped reads, versioned SpecificationDraft objects and read-only change status. An engineer reviews and submits the approved request through the separate change command. The interactive extra pins orchestration v0.3.1. The E2A and adapter source pin is v1.16.0. Check the [package manifest](../../../pyproject.toml) for the exact dependency set and the [current framework reference](../../A2C_FRAMEWORK_REFERENCE.md) for supported entry points.
+A2C has standalone generation and change commands. The optional aidlc-session entry point uses EngineeringSession and RepositorySnapshot for scoped reads, versioned SpecificationDraft objects and read-only change status. An engineer reviews and submits the approved request through the separate change command. The interactive extra pins orchestration v0.5.5, and A2C pins E2A v1.26.0. Check the [package manifest](../../../pyproject.toml) for the exact dependency set and the [current framework reference](../../A2C_FRAMEWORK_REFERENCE.md) for supported entry points.
 
 **v1.10.0 (Sections 5.10, 8.11).** `aidlc-build` writes standing context for managed coding agents (`AGENTS.md`, `CLAUDE.md`, Copilot instructions), and `aidlc-verify` gates any pull request, whoever wrote it. Released in v1.10.0 ([a2c-framework#44](https://github.com/subhamviky/a2c-framework/pull/44), [#45](https://github.com/subhamviky/a2c-framework/pull/45)); tried on payment-reconciliation-engine, then rolled out to the other finance services.
 
-Scope grants to the repository and the requested operation. A draft is a review artifact. Execution authority and verification are established in the existing change path using source versions and explicit approval where required. The baseline sections below describe the generation core at their stated release.
+Scope grants to the repository and the requested operation. A draft is a review artifact. Execution authority and verification are established in the existing change path using source versions and explicit approval where required.
 
 ## 1. Introduction
 
@@ -46,7 +46,7 @@ The design principle is that architecture is a constraint, not a prompt. `SDLCAs
 
 ### 1.3 Status
 
-All A2C classes are **implemented** in `a2c_base.py` on top of E2A (installed as the `e2a-framework` package, pinned to `v1.6.1`). The v1.2 declarations live in four modules beside it (Section 8.8), and the v1.5 change mode and provenance in three more (Section 8.9). A2C's own agents moved to E2A's v1.2 hook contract in A2C v1.2.2 (observation O-8). Two contracts are worth naming:
+All A2C classes are **implemented** in `a2c_base.py` on top of E2A (installed as the `e2a-framework` package, at the version that `pyproject.toml` pins). The v1.2 declarations live in four modules beside it (Section 8.8), the v1.5 change mode and provenance in four more (Section 8.9), and the gate in three (Section 8.11). A2C's own agents moved to E2A's v1.2 hook contract in A2C v1.2.2 (observation O-8). Two contracts are worth naming:
 
 **Table 1 — Contract provenance**
 
@@ -114,9 +114,9 @@ A2C makes NFRs, IaC and CI/CD mandatory generation targets. Each concern has its
 
 | ID | Use case | Outcome |
 |---|---|---|
-| UC-1 | Python FastAPI service on AWS | Spec, observability and NFR modules, Terraform with a DLQ, GitHub Actions with OIDC, scan and deploy — written into the P0 workspace. |
+| UC-1 | Python FastAPI service on AWS | Spec, observability and NFR modules, Terraform with a DLQ and a login at API Gateway, GitHub Actions with OIDC, scan and deploy — written into the P0 workspace. |
 | UC-2 | Agentic service | As UC-1; the agents, workflow and tools are generated by G2C from `harness.agents` (E2A v1.2 contract). |
-| UC-3 | Spring Boot service | Java artifacts (`src/generated/*.java`), Terraform, workflow. On GCP and Azure; `aidlc-build` refuses Java on AWS until there is a container template (v1.18.0). |
+| UC-3 | Spring Boot service | Java artifacts (`src/generated/*.java`), Terraform, workflow. On GCP and Azure; `aidlc-build` refuses Java on AWS until there is a container template (v1.18.0), and so does template mode when `SDLCWorkflow` is called directly (v1.21.0). |
 | UC-4 | The platform itself | `a2c_base.py` is A2C's own reference implementation. |
 | UC-5 | Team SDLC agent | A G2C-generated subclass of `SDLCAssistantAgent` adds team NFRs on top of the mandatory set. |
 | UC-6 | Duplicate request | One generation; the second caller gets the stored result (`replayed`) or `IN_PROGRESS`. |
@@ -153,7 +153,7 @@ A2C makes NFRs, IaC and CI/CD mandatory generation targets. Each concern has its
 |---|---|
 | INV-01 | No agent overrides `run()`; `SDLCWorkflow` does not override `execute()`. |
 | INV-02 | After `_apply_policy()`, `mandatory_nfrs` contains every entry of `MANDATORY_NFRS`. |
-| INV-03 | A `target_cloud` outside `approved_clouds` (or an agent outside `approved_agents`) raises `GovernanceViolationError` before any model call. |
+| INV-03 | A `target_cloud` outside `approved_clouds` raises `GovernanceViolationError` before any model call. |
 | INV-04 | The workflow receives only state that passed `DevPlatformValidationService` and carries `tenant_id`. |
 | INV-05 | No A2C agent holds a semaphore, rate limiter or provider SDK. |
 | INV-06 | Two identical `DevRequest`s produce one generation (claim on `a2c:<generation_key>`, tenant-scoped). |
@@ -234,7 +234,7 @@ Every project of the Order-to-Cash programme patched its scaffold by hand: envir
 
 *Figure 6 — aidlc-build --upgrade, per generated file*
 
-Every build writes `<project>/.a2c/manifest.json`: the A2C version, the request and the SHA-256 of every generated file (paths relative to the repository root, so root workflows count). `aidlc-build --upgrade <project>` regenerates the request with the installed version into a temporary folder and decides per file: untouched (current hash = manifest) → replaced; new → added; changed by you → a hunk in `a2c-upgrade.patch`, applied with `git apply --reject`, and pending (named again by every upgrade, in the manifest under `pending`) until the content of the file changes; unchanged by the generator → yours stays, without a patch. Files outside the manifest are never touched and nothing is deleted. Since v1.10.1 two kinds of new file are reported, not written: a source file the new version generates under another path (`moved`: the same file name as one no longer generated, so your copy stays where it is), and a new file that imports or loads by path a generated file you deleted, or a moved file (`needs_missing_file`). Both were found in the finance rollout (a Java agent moved from `service/` to `agents/` beside the completed one, and a test for a deleted `generated/nfr.py`). A project scaffolded before v1.2 has no manifest: `--baseline <dir>` is the same request rebuilt with the project's original A2C version, which reproduces the original scaffold byte for byte (verified on reconciliation and settlement, both scaffolded with v1.1.0).
+Every build writes `<project>/.a2c/manifest.json`: the A2C version, the request and the SHA-256 of every generated file (paths relative to the repository root, so root workflows count). A second build leaves files that a person added out of it (v1.21.0). `aidlc-build --upgrade <project>` regenerates the request with the installed version into a temporary folder and decides per file: untouched (current hash = manifest) → replaced; new → added; changed by you → a hunk in `a2c-upgrade.patch`, applied with `git apply --reject`, and pending (named again by every upgrade, in the manifest under `pending`) until the content of the file changes; unchanged by the generator → yours stays, without a patch. Files outside the manifest are never touched and nothing is deleted. Since v1.10.1 two kinds of new file are reported, not written: a source file the new version generates under another path (`moved`: the same file name as one no longer generated, so your copy stays where it is), and a new file that imports or loads by path a generated file you deleted, or a moved file (`needs_missing_file`). Both were found in the finance rollout (a Java agent moved from `service/` to `agents/` beside the completed one, and a test for a deleted `generated/nfr.py`). A project scaffolded before v1.2 has no manifest: `--baseline <dir>` is the same request rebuilt with the project's original A2C version, which reproduces the original scaffold byte for byte (verified on reconciliation and settlement, both scaffolded with v1.1.0).
 
 ### 5.8 Evaluation sets and the release gate (v1.2.1)
 
@@ -262,7 +262,7 @@ It does not score the cases, because the domain code behind them is written afte
 
 *Figure 7 — Every run, new or changed, ends as a reviewed commit authored by the developer*
 
-Hub design note AD-01. Before v1.5, AI-DLC only created: nothing changed code that already existed, and generated work had no developer in its history (`aidlc-build` committed nothing; the scaffold workflow committed as `github-actions[bot]`). v1.5 adds a change command, `aidlc-change`, and one provenance model for every run: `aidlc-build --commit`, `aidlc-build --upgrade --commit` and `aidlc-change`. The model follows what GitHub Copilot, GitLab Duo, Claude Code, Aider and the Linux kernel, Fedora and Apache policies do: a person is accountable, the tool is disclosed in a commit trailer, the legal sign-off is human, versioning is unchanged, and review is the gate.
+Hub design note AD-01. Before v1.5, AI-DLC only created: nothing changed code that already existed, and generated work had no developer in its history (`aidlc-build` committed nothing; the scaffold workflow committed as `github-actions[bot]`). v1.5 adds a change command, `aidlc-change`, and one provenance model for every run: `aidlc-build --commit`, `aidlc-build --upgrade --commit` and `aidlc-change`. The model follows what GitHub Copilot, GitLab Duo, Claude Code, Aider and the Linux kernel, Fedora and Apache policies do: a person is accountable, the tool is disclosed in a commit trailer, the legal sign-off is human, versioning is unchanged, and review is the gate. A build with `--commit` that stops before its commit goes back to the starting branch and leaves its files there, not committed; after a kill, the next run recognises its own unfinished branch and replaces it, never one with a commit or a file of yours (v1.21.0).
 
 **Table 6 — Who is recorded, and how**
 
@@ -410,7 +410,8 @@ The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are descri
 | `generated_observability`, `generated_nfr_module` | str | `CodeGenAgent` | The two code modules written since v1.2 (`generated_code`, the business mode, is no longer run by either order). |
 | `port`, `package_name` | int, str | P0 | The service port (one value for Dockerfile and Terraform) and the Python package (Lambda handler). |
 | `settings` | List[dict] | Developer (`a2c_sdlc.settings`) | Normalised app settings for `IaCAgent` (Section 5.6). |
-| `generated_iac`, `generated_cicd` | str | `IaCAgent`, `CICDAgent` | Terraform, workflow YAML. |
+| `generated_nfr_tests` | str | Chain | Python only: the NFR contract tests, rendered from a template (v1.7.0). |
+| `generated_iac`, `generated_cicd` | str | `IaCAgent`, `CICDAgent` | Terraform (none for `standalone`), workflow YAML. |
 | `critic_report` | dict | `CodeCriticAgent` | `{score, model_score, pattern_check, missing, passed, not_checked, broken, regenerations}`. `not_checked`: requirements without a pattern; `broken`: Python texts that do not compile. |
 | `artifacts` | dict | Chain | Relative path → SHA-256 of what was written. |
 | `agent_scores` | dict | Agents | Per-agent evaluation score. |
@@ -451,7 +452,7 @@ Since v1.6.0 (`method: ast`), Python code is read from its syntax tree: imported
 | `a2c_write_artifacts` (`A2C_WRITE_ARTIFACTS`) | true | Write into `project_root` |
 | `critic_model_id` (`CRITIC_MODEL_ID`) | — | Model for `CodeCriticAgent` (passed as that run's `model_id`) |
 | `a2c_artifact_paths` | see Section 8.6 | Override artifact locations |
-| `approved_clouds`, `approved_agents` | `aws, gcp, azure, standalone` / none | `_apply_policy` |
+| `approved_clouds` | `aws, gcp, azure, standalone` | `_apply_policy` (`approved_agents` is not read since v1.2.2: E2A's governance stages and tool policy decide about agents) |
 | `llm_service`, `idempotency_store` | — | Gateway; claim store |
 | `tool_base_url` | E2A default | Remote tools |
 
@@ -473,7 +474,7 @@ The A2C keys are registered in the E2A configuration registry at import time and
 | `DevPlatformValidationService` | `BaseValidationService` | Validators and entitlement hook. |
 | `LocalArtifactWriter` | — | Conditional local writes. |
 | `CodeGenTool`, `IaCGenTool`, `CICDGenTool`, `TerraformValidateTool` | `BaseToolService` | Remote write/validate endpoints. |
-| `GovernanceViolationError` | `NFRViolationError` | Unapproved cloud or agent. |
+| `GovernanceViolationError` | `NFRViolationError` | Unapproved cloud. |
 
 ## 8. Low-Level Design — Class Contracts
 
@@ -484,20 +485,19 @@ The A2C keys are registered in the E2A configuration registry at import time and
 | Method | Kind | Signature → returns | Contract |
 |---|---|---|---|
 | `run` | inherited | `(state, config, correlation_id, io_config, idempotency_key, tenant_id, message_log, failed_keys, **kw) → state` | E2A lifecycle: messages, policy (or governance engine), gateway call, token tracking, evaluation, fallback below `min_confidence`, latency SLO. Errors go to `_handle_error`. |
-| `_apply_policy` | hook | `(state, config, **kw)` | Inject missing `MANDATORY_NFRS` (logged); check `approved_clouds` and `approved_agents` → `GovernanceViolationError`; set `generation_key`. |
+| `_apply_policy` | hook | `(state, ctx)` | Inject missing `MANDATORY_NFRS` (logged); check `approved_clouds` → `GovernanceViolationError`; set `generation_key`. |
 | `_system_prompt` | helper | `(state) → str` | Clean Architecture, NFRs as code, JSON logging, tracing, `/health`, template method, gateway-only model access. Specialists override. |
-| `_build_messages` | hook | `(state, config, **kw) → list` | System prompt; user prompt with context, `spec` and, on regeneration, the critic's findings. |
-| `_evaluate_output` | hook | `(response, state, config, **kw) → float` | Store the text in `artifact_field`; score with `nfr_pattern_report`; record `agent_scores`. |
-| `_fallback` | hook | `(state, config, **kw) → dict` | Degraded response naming the missing patterns (the artifact stays in state for the critic). |
-| `_handle_error` | hook | `(error, state, config, **kw) → state` | Log with project; append `"<agent>: <error>"` to `errors`. |
+| `_build_messages` | hook | `(state, ctx) → list` | System prompt; user prompt with context, `spec` and, on regeneration, the critic's findings. |
+| `_evaluate_output` | hook | `(response, state, ctx) → float` | Store the text in `artifact_field`; score with `nfr_pattern_report`; record `agent_scores`. |
+| `_fallback` | hook | `(state, ctx) → dict` | Degraded response naming the missing patterns (the artifact stays in state for the critic). |
+| `_handle_error` | hook | `(error, state, ctx) → state` | Log with project; append `"<agent>: <error>"` to `errors`. |
 
 ### 8.2 CodeCriticAgent
 
 | Method | Kind | Signature → returns | Contract |
 |---|---|---|---|
-| `_apply_policy` | hook | `(state, config, **kw)` | `approved_agents` check. The cheaper model is selected by the chain (`model_id=critic_model_id`). |
-| `_build_messages` | hook | `(state, config, **kw) → list` | Senior-architect rubric over the observability and NFR modules; JSON `{score, missing, passed}`. |
-| `_evaluate_output` | hook | `(response, state, config, **kw) → float` | Parse the model score (parse error, or a value outside 0 to 1 → 0); run `nfr_pattern_report` on the same code; score = minimum; store `critic_report`. |
+| `_build_messages` | hook | `(state, ctx) → list` | Senior-architect rubric over the observability and NFR modules; JSON `{score, missing, passed}`. The cheaper model is selected by the chain (`model_id=critic_model_id`). |
+| `_evaluate_output` | hook | `(response, state, ctx) → float` | Parse the model score (parse error, or a value outside 0 to 1 → 0); run `nfr_pattern_report` on the same code; score = minimum; store `critic_report`. |
 | `_fallback`, `_handle_error` | hook | — | Degraded response; append to `errors`. |
 
 ### 8.3 Specialist agents
@@ -515,7 +515,7 @@ The A2C keys are registered in the E2A configuration registry at import time and
 
 | Method | Signature → returns | Contract |
 |---|---|---|
-| `run` | `(state, config, **propagation) → state` | Work on a copy, so that the caller's request stays unchanged (v1.18.0). Resolve A2C settings; pass `min_confidence`, `max_latency`, `max_tokens` and an idempotency key `<key>:<agent>:<mode>` to each agent run; check the deadline before every step; stop on the first agent error (`AGENT_FAILED`). Then, while the critic score is below the threshold and regenerations remain, rerun CodeGen (NFR module) with the findings and the critic. Below threshold after that → `CRITIC_THRESHOLD_NOT_MET`, nothing written. Otherwise write artifacts (Section 8.6), set `GENERATED`, and put the run summary in `response`. Every failure appends the key to `failed_keys` so the workflow settles the claim as failed. |
+| `run` | `(state, config, **propagation) → state` | Work on a copy, so that the caller's request stays unchanged (v1.18.0). Resolve A2C settings; pass `min_confidence`, `max_latency`, `max_tokens` and an idempotency key `<key>:<agent>:<mode>` to each agent run; check the deadline before every step; stop on the first agent error (`AGENT_FAILED`). For `standalone`, `IaCAgent` does not run. The specification, Terraform and pipeline steps are checked and repeated (Section 9.3). Then, while the critic score is below the threshold and regenerations remain, rerun CodeGen (NFR module; also the observability module when it does not compile) with the findings and the critic. Below threshold after that → `CRITIC_THRESHOLD_NOT_MET`, nothing written. Otherwise write artifacts (Section 8.6), set `GENERATED`, and put the run summary in `response`. Every failure appends the key to `failed_keys` so the workflow settles the claim as failed. |
 | `_write` | `(state, config, root, versions, failed_keys, key)` | Write each present artifact with `LocalArtifactWriter`; a conflict stops writing, sets `ARTIFACT_CONFLICT`, and sets `outcome='UNKNOWN'` if an earlier artifact was committed (parked for reconciliation). All good → `outcome='COMMITTED'` when anything changed. |
 
 ### 8.5 SDLCWorkflow
@@ -537,6 +537,7 @@ The A2C keys are registered in the E2A configuration registry at import time and
 |---|---|
 | `spec` | `docs/a2c/spec.md` |
 | `generated_observability` / `generated_nfr_module` | `src/generated/observability.<ext>` / `nfr.<ext>`; inside a P0 scaffold `src/<package>/generated/…` (Python) or `<group_id>.generated` (Java) via `a2c_artifact_paths` |
+| `generated_nfr_tests` | `tests/test_nfr_contract.py` (Python) |
 | `generated_iac` | `infra/main.tf` |
 | `generated_cicd` | `.github/workflows/a2c-ci.yml` |
 
@@ -582,7 +583,7 @@ Runtime-configuration policy (`approved_clouds`) stays in `_apply_policy`, becau
 
 | Module | Contract |
 |---|---|
-| `a2c_provenance` | `resolve_developer(git, author, env) → Developer` (refuses with `ProvenanceError`); `start_run(project_dir, kind, change_parts, branch, author, env, reuse_branch) → Run` checks developer, repository, clean tree and branch before anything is written; `finish_run(run, subject, body, model, files, ...)` bumps the version, adds the changelog entry, marks origins, writes the change record, commits with `commit_message(...)` and emits the audit event; `abandon_run(run, model, outcome, reason)` returns to the starting branch, removes the run's branch and emits the event |
+| `a2c_provenance` | `resolve_developer(git, author, env) → Developer` (refuses with `ProvenanceError`); `start_run(project_dir, kind, change_parts, branch, author, env, reuse_branch) → Run` checks developer, repository, clean tree and branch before anything is written; `finish_run(run, subject, body, model, files, ...)` bumps the version, adds the changelog entry, marks origins, writes the change record, commits with `commit_message(...)` and emits the audit event; `abandon_run(run, model, outcome, reason)` returns to the starting branch, removes the run's branch and emits the event. With `take_over`, `start_run` clears away what an interrupted run left (v1.21.0) |
 | `a2c_change` | `CodeIndex(project)` (regions, owned methods, `candidates(prompt)`); `make_plan`, `check_plan`; `Edit` and `check_edit(edit, plan, index, allow_infra)`; `apply_edits(project, edits, originals)` keeps the bytes of each file in `originals`, which the caller owns, so `restore` can undo a half attempt too; `verify(project, changed, baseline_conformance, test_cmd)`; `change(args)` runs the steps; `main()` is the `aidlc-change` command |
 | `a2c_change_java` | `mask`, `parse(text) → [JavaType]` with members and line ranges; `locate(text, region)`; `java_defined_names(code)`; `fragment(code, owner)` reads an edit, `insert` adds a member, `outline(text)` compares a file before and after; `e2a_java_owned(project) → {class: final methods}` through `javap`; `JAVA_CRITIC`. `a2c_change.JavaIndex` and `index_for(project)` choose the index by language |
 | `a2c_signed_push` | `recreate(repo, owner_repo, branch, base, http) → [sha]`: creates the branch at the base, then one signed `createCommitOnBranch` per local commit, the developer as `Co-authored-by`; `python -m a2c_signed_push --branch <b> --base <sha>` in the workflows with `signed: true` |
@@ -616,7 +617,7 @@ On the `simulated` profile a case's `simulated` answers, keyed by agent, stand i
 | `a2c_allowance` (v1.20.0) | `PullRequest(http, repository, number, head).allows(label, maintainers, sole) → (bool, why)`, from GitHub's REST API with a token that only reads; raises `AllowanceError` when an answer is missing. The command writes the allowances for the next step |
 | `a2c_handoff` (v1.20.0) | `pack`, `rebuild` and the steps `pack`, `apply`, `test`, `commit` of `aidlc-change.yml`: the commit of the job `propose` is made again from its patch, and must have the same SHA-256, tree, base and author. `commit --scaffold` does the same for `aidlc-scaffold.yml`, whose job `generate` cannot write and whose job `push` runs nothing of the service (v1.21.0) |
 | `a2c_change.verify` | `run_code=False` starts nothing of the project, so Maven neither (v1.21.0). Conformance findings are compared through `_finding_key` (without line numbers) |
-| CI | `.github/workflows/aidlc-verify.yml` (`workflow_call`: `project`, `a2c_ref`, `allow_infra`, `allow_regeneration`, `allow_fewer_tests`, optional `install_command`, `test_command`), with the jobs `project-code` and `verify` (v1.21.0). A2C installs in its own virtual environment, so its E2A pin never meets the project's. `ci-templates/aidlc-verify.gitlab-ci.yml` does the same for merge requests and reads the labels from `CI_MERGE_REQUEST_LABELS`, without knowing who set them |
+| CI | `.github/workflows/aidlc-verify.yml` (`workflow_call`: `project`, `a2c_ref`, `allow_infra`, `allow_regeneration`, `allow_fewer_tests`, optional `install_command`, `test_command`), with the jobs `project-code` and `verify` (v1.21.0). A2C installs in its own virtual environment, so its E2A pin never meets the project's. `ci-templates/aidlc-verify.gitlab-ci.yml` runs the gate for merge requests, in one job: Maven and the test command, which run code of the merge request, run beside the gate. It reads the labels from `CI_MERGE_REQUEST_LABELS`, without knowing who set them |
 
 ## 9. Dynamic Behaviour
 
@@ -662,7 +663,7 @@ The critic reads only code. Since v1.15.0 the chain therefore checks the specifi
 | Correctness of output | Mandatory NFR injection; critic ≥ 0.75 on comment-free code; writes only after review. |
 | Latency | 30 s per agent call SLO (`NFRViolationError` on breach, from `BaseAgent`). |
 | Cost | Token budgets; cheaper critic model; deterministic pattern check. |
-| Security | Validation and entitlement before the workflow; no credentials in agents; OIDC required in generated pipelines; literal secrets in Terraform lower the IaC score; declared secrets are references to the cloud's secret store, never values. |
+| Security | Validation and entitlement before the workflow; no credentials in agents; OIDC required in generated pipelines; literal secrets in Terraform lower the IaC score; declared secrets are references to the cloud's secret store, never values. The generated API on AWS checks a token on every route (v1.20.0), the service on Azure has no address on the internet unless `public_without_login` is set (v1.21.0), and Cloud Run asks for an IAM login. |
 | Maintainability (v1.2) | Declarations instead of patches; the manifest and `--upgrade` bring fixes to existing scaffolds. |
 | Auditability | `correlation_id`, `generation_key`, `critic_report`, `agent_scores`, artifact hashes. |
 
@@ -670,7 +671,7 @@ The critic reads only code. Since v1.15.0 the chain therefore checks the specifi
 
 | # | Rule |
 |---|---|
-| 1 | Set `agent_name`; add it to `approved_agents` when that list is used. |
+| 1 | Set `agent_name`. |
 | 2 | Add `_validate_<agent_name>` to the validation service; never a `_validate_state` hook. |
 | 3 | Override `_apply_policy` (call `super()` first in team subclasses), `_system_prompt` or `_build_messages`, `_evaluate_output`, `_fallback`, `_handle_error`. |
 | 4 | Never override `run()` or `execute()`. |
@@ -683,8 +684,8 @@ TEAM_NFRS = ['DoubleEntryLedgerInvariant', 'SagaCompensation']
 class FinancialSettlementSDLCAgent(SDLCAssistantAgent):
     agent_name = 'FinancialSettlementSDLCAgent'
 
-    def _apply_policy(self, state, config=None, **kwargs) -> None:
-        super()._apply_policy(state, config, **kwargs)        # mandatory NFRs, cloud, key
+    def _apply_policy(self, state, ctx) -> None:
+        super()._apply_policy(state, ctx)        # mandatory NFRs, cloud, key
         for nfr in TEAM_NFRS:
             if nfr not in state['mandatory_nfrs']:
                 state['mandatory_nfrs'].append(nfr)
@@ -732,7 +733,7 @@ At the earlier baseline no A2C code existed: `BootstrapAndGenerateWorkflow`'s A2
 | O-2 | Resolved in v1.6.0 (E2A v1.9.1): `GovernanceViolationError` declares `retryable = False`, and E2A settles it `FAILED_FINAL`. | A redelivery is answered `FAILED_FINAL` without running again. | None. |
 | O-3 | Three business keys coexist: P0 `scaffold_key`, G2C `generator_key`, A2C `generation_key` (no runtime). | Python and Java variants of one project share an A2C key. | Add `language` to `generation_key`, or document one project per key. |
 | O-4 | `BaseWorkflow` restores only `response` on replay. | Top-level `generated_*` fields are absent on a replayed result; callers read `response`. | Read artifacts from `response`, or extend E2A's replay contract. |
-| O-5 | The AI-DLC orchestrator passes its `dev_request` object straight to `execute()`, which enriches it in place. | The orchestrator's `result['dev_request']` shows generated content. | Pass a copy in AI-DLC (E2A change). |
+| O-5 | Resolved in v1.18.0: the chain works on a copy, so the caller's `dev_request` stays unchanged. | The generated content is in what `execute()` returns. | None. |
 | O-6 | Artifact paths default to `src/generated/…`; `aidlc-build` derives them from the P0 tree (`a2c_artifact_paths`). | Direct `SDLCWorkflow` callers outside `aidlc-build` still get the defaults. | Pass `a2c_artifact_paths`, or build through `aidlc-build`. |
 | O-7 | All tests use in-memory doubles. | Not validated against a live gateway, store or load. | Add adapter tests. |
 | O-8 | Resolved in A2C v1.2.2: A2C's own agents (`SDLCAssistantAgent` and the specialists) use E2A's v1.2 hook contract. | E2A v1.3 removed the v1.1 adapter; A2C runs on it. | None. |
@@ -741,7 +742,7 @@ At the earlier baseline no A2C code existed: `BootstrapAndGenerateWorkflow`'s A2
 | O-11 | Resolved in v1.5.1: `aidlc-change` covers Java (Maven, e2a-java). The Java reader is structural, not a full parser. | Unusual syntax may leave a member unindexed; Maven still checks the result. | Use `--target`, or a whole-type edit, if a member is not found. |
 | O-12 | The landscape has no model or cloud account, so the model's answers are always replayed (recorded and committed, `replay:<file>`); no live model has made a change. The first live run (order-to-cash, v1.5.3) ran the plan, edits, checks, tests and push for real, and showed that GitHub does not sign an API commit authored by someone else. | The model's own judgement is not exercised. A workflow commit is unsigned unless `signed: true`, which makes the bot its author and the developer `Co-authored-by`. | Bind a profile (`provider_profile`) if a model account is ever added; choose `signed: true` only where signed commits are required. |
 | O-13 | Locating the code ranks names and docstrings against the prompt. | A vague prompt can plan the wrong region; the plan shows it before any edit. | Use `--target` for an exact change. |
-| O-14 | The generated Dockerfile does not patch the base image's OS packages. | The image scan of a generated service (Trivy, HIGH severity, in the GenAI assistant's CI, 25 November 2026) failed on a library of the Debian base (`libzstd1`) that a newer package fixed. The assistant added `apt-get update && apt-get -y upgrade` to the runtime stage by hand. | Add that step to the generated Python and Java Dockerfiles (a v1.6.3 template change); until then add it by hand. |
+| O-14 | The generated Dockerfile does not patch the base image's OS packages. | The image scan of a generated service (Trivy, HIGH severity, in the GenAI assistant's CI, 25 November 2026) failed on a library of the Debian base (`libzstd1`) that a newer package fixed. The assistant added `apt-get update && apt-get -y upgrade` to the runtime stage by hand. | Add that step to the generated Python and Java Dockerfiles ; until then add it by hand. |
 | O-16 | The gate cannot tell a genuine `.a2c/` record from a hand-written one. | A pull request that forges a record and is given the regeneration label passes the path rule. | A label counts only from a maintainer who did not open the pull request (v1.20.0, GitHub); the change record names the run (`AIDLC-Run`), which a reviewer can check. |
 | O-17 | Outside the project folder the gate checks only pipeline files and files of coding agents (v1.20.0), and it runs the project's tests only when asked. It cannot protect the workflow that calls it. | A pull request can bring a workflow that does not call the gate; a change that breaks behaviour passes it. | `CODEOWNERS` and a ruleset for the pipeline files; the project's CI and review as required checks next to the gate. |
 | O-18 | The gate's conformance check uses the E2A version A2C pins, not the project's. | A rule added in a newer E2A is not applied until A2C moves its pin. | Move A2C's E2A pin with each E2A release; the project's own CI still runs its own conformance. |
@@ -769,17 +770,17 @@ At the earlier baseline no A2C code existed: `BootstrapAndGenerateWorkflow`'s A2
 
 | Goal / invariant | Element | Anchor (`a2c_base.py`) |
 |---|---|---|
-| G-1, INV-02/03 | `SDLCAssistantAgent._apply_policy` | L163 |
-| G-2 | `NFR_FIRST`, `TOPOLOGY`, `SDLCAgentChain.run` | L419, L421, L425 |
-| G-3, INV-07 | `CodeCriticAgent._evaluate_output`, `nfr_pattern_report` | L342, L130 |
-| G-4, INV-04 | `DevPlatformValidationService` | L576 |
-| G-5, INV-07 | `LocalArtifactWriter`, `SDLCAgentChain._write` | L368, L497 |
-| INV-01, INV-06 | `SDLCWorkflow` (inherits `execute`) | L529 |
+| G-1, INV-02/03 | `SDLCAssistantAgent._apply_policy` | L258 |
+| G-2 | `NFR_FIRST`, `TOPOLOGY`, `SDLCAgentChain.run` | L547, L549, L593 |
+| G-3, INV-07 | `CodeCriticAgent._evaluate_output`, `nfr_pattern_report` | L448, L194 |
+| G-4, INV-04 | `DevPlatformValidationService` | L777 |
+| G-5, INV-07 | `LocalArtifactWriter`, `SDLCAgentChain._write` | L486, L681 |
+| INV-01, INV-06 | `SDLCWorkflow` (inherits `execute`) | L725 |
 | Declarations, upgrades (v1.2) | `a2c_settings`, `a2c_contracts`, `a2c_layout`, `a2c_upgrade`; `a2c_cli._prepare` | modules |
 | Change mode and provenance (v1.5, AD-01) | `a2c_change`, `a2c_change_java`, `a2c_provenance`, `a2c_signed_push`; `a2c_cli --commit`; `a2c_upgrade` origins | modules |
 | Managed coding agents (v1.10.0, B-4) | `a2c_standing_context`, `a2c_verify`; `a2c_cli.build`; `a2c_upgrade.generated_files` | modules |
-| Configuration | A2C keys registered | L48–71 |
-| Tools | `CodeGenTool` … `TerraformValidateTool` | L612–670 |
+| Configuration | A2C keys registered | L57–73 |
+| Tools | `CodeGenTool` … `TerraformValidateTool` | L818–876 |
 
 ## Appendix C. Challenges handled: traceability
 

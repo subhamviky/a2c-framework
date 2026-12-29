@@ -288,7 +288,7 @@
         "source": "json",
         "runtime": "java",
         "runtime_version": "21",
-        "platform": "aws",
+        "platform": "gcp",
         "build_tool": "maven",
         "project_type": "spring_boot",
         "project_name": "FinancialSettlementPlatform",
@@ -318,7 +318,7 @@
           "Observability",
           "CircuitBreaker"
         ],
-        "target_cloud": "aws",
+        "target_cloud": "gcp",
         "context": "Java Spring Boot settlement platform with Kafka, Redis AOP idempotency, double-entry ledger"
       }
     }

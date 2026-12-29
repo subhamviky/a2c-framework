@@ -44,7 +44,7 @@ The P0 Framework fills this gap. It is a new abstract class alongside A2C — no
 | v1.2 | `settings` (from `a2c_sdlc.settings`) | One line per setting in `.env.example`; `src/<package>/settings.py` with `load_settings()` and `tests/test_settings.py` (Python), or an `app:` block with `${NAME[:default]}` placeholders in `application.yml` (Java). |
 | v1.2 | `contract_schemas` (from `a2c_sdlc.contracts`) | Pydantic models in `src/<package>/contracts/` and `tests/test_contracts.py` (Python); Java records in `<group>/contracts/`. |
 | v1.2 | `dependencies` with `group:artifact[:version][@scope]` | Maven coordinates in `pom.xml` (version from the Spring Boot BOM when omitted). |
-| v1.2 | E2A v1.2 agents | `aidlc-build` adds `e2a-framework` `v1.2.0` to the dependencies, because the agents G2C generates import `e2a`. |
+| v1.2 | E2A v1.2 agents | `aidlc-build` adds `e2a-framework` to the dependencies, at the version that A2C itself pins, because the agents G2C generates import `e2a`. |
 
 `aidlc-build` puts the v1.2 fields into the scaffold request; a direct `bootstrap()` caller sets them itself.
 
@@ -63,6 +63,7 @@ BaseProjectBootstrapper (ABC)  — abstract base, one public entry point
     +-- JavaGradleBootstrapper     — Java 21 + Gradle (Kotlin DSL)
     +-- NodeNpmBootstrapper        — Node.js + npm / package.json
     +-- GoModulesBootstrapper      — Go + go.mod
+    (implemented today: PythonPoetryBootstrapper and JavaMavenBootstrapper; the factory refuses the others)
 
 ProjectBootstrapperFactory  — resolves subclass from ScaffoldRequest
 BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
@@ -77,6 +78,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `source` | str | No | `'json'` \| `'prompt'` \| `'inline'` (default: inline) |
 | `config_path` | str | If source='json' | Path to scaffold-config.json |
 | `prompt` | str | If source='prompt' | Free-text description for LLM parsing. The model cannot set the tenant, the output folder, a field that P0 writes, or `e2a_java`, `release_gate` and `evaluation_harness`, which `aidlc-build` sets (v1.18.0) |
+| `tenant_id` | str | No | Scopes the claim; copied into `dev_request` |
 | `runtime` | str | Yes | `'python'` \| `'java'` \| `'node'` \| `'go'` |
 | `runtime_version` | str | No | `'3.12'` \| `'21'` \| `'20'` \| `'1.22'`. A version starts with a digit and has only letters, digits, `.`, `_` and `-`; anything else is refused, here and in `java_source_version`, `spring_boot_version` and `e2a_java` (v1.19.0). For Python it may name a variant of the base image, such as `'3.12-slim-bookworm'`: the Dockerfile uses it as it is, and every other file gets `3.12`. Without a variant the image is `-slim`. The generated Dockerfile needs a Debian image, not Alpine (v1.21.0) |
 | `platform` | str | Yes | `'aws'` \| `'gcp'` \| `'azure'` \| `'standalone'` |
@@ -85,13 +87,16 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `group_id` | str | Java only | `'com.company.domain'`; a line break or a space is refused, also in `artifact_id` (v1.19.0) |
 | `artifact_id` | str | Java only | kebab-case: `'settlement-engine'` |
 | `build_tool` | str | Yes | `'poetry'` \| `'pip'` \| `'maven'` \| `'gradle'` \| `'npm'` \| `'go_modules'` |
-| `project_type` | str | No | `'fastapi_microservice'` \| `'spring_boot'` \| `'lambda'` \| `'langgraph_agent'` \| `'library'`. A Python `library` has no Dockerfile and no `make run`; a `lambda` project gets the same application as a service, and its handler on AWS (v1.18.0) |
+| `project_type` | str | Java only | Python defaults to `fastapi_microservice`. `'fastapi_microservice'` \| `'spring_boot'` \| `'lambda'` \| `'langgraph_agent'` \| `'library'`. A Python `library` has no Dockerfile and no `make run`; a `lambda` project gets the same application as a service, and its handler on AWS (v1.18.0) |
 | `dependencies` | List[str] | No | Runtime deps: `['fastapi>=0.111', 'pydantic>=2.7']`. One line per entry |
-| `dev_dependencies` | List[str] | No | Dev/test deps: `['pytest>=8', 'ruff>=0.4']` |
+| `dev_dependencies` | List[str] | No | Dev/test deps: `['pytest>=8', 'ruff>=0.4']`. `pytest`, `pytest-cov`, `ruff` and `mypy` are added when they are missing |
+| `adaptive` | bool | No | Python 3.12 with Poetry only: the adaptive starter (`src/<package>/adaptive_runtime.py`, its test and the extra `adaptive`). Default: false |
+| `authors`, `port`, `include_paths` | | No | See Section 1.1 |
 | `spring_boot_version` | str | Java only | Default: `'3.3.0'` |
 | `java_source_version` | str | Java only | Default: `'21'` |
 | `output_path` | str | No | Base output dir (default: `'./'`) |
-| `license` | str | No | `'Apache-2.0'` \| `'MIT'` \| `'PROPRIETARY'` (default: Apache-2.0). Another one is refused |
+| `license` | str | No | `'Apache-2.0'` \| `'MIT'` \| `'PROPRIETARY'` (default: Apache-2.0). Another one is refused before anything is written (v1.21.0) |
+| `git_init` | bool | No | Generate the git files (default: true) |
 | `include_docker` | bool | No | Generate Dockerfile + .dockerignore (default: true) |
 | `include_makefile` | bool | No | Generate Makefile (default: true) |
 
@@ -108,6 +113,9 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | `trace_id` | str | UUID correlation ID for observability |
 | `latency_ms` | float | Total execution time in milliseconds |
 | `errors` | List[str] | Error messages if success=False |
+| `status` | str | `scaffolded` \| `replay` \| `in_progress` \| `conflict` \| `recovery_required` \| `failed_final` |
+| `replayed` | bool | True when a stored result or the existing project is returned |
+| `warnings` | List[str] | For example a replay of a project without a scaffold marker (v1.13.0) |
 | `dev_request` | dict \| None | A2C `DevRequest` — populated when `config['a2c']['enabled']=True` |
 
 ## 3. BaseProjectBootstrapper — Full Class Contract
@@ -129,7 +137,7 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 |:---|:---|:---|:---|:---|
 | PUBLIC | `bootstrap` | `(request, config, **kwargs)` | ScaffoldResult | Single entry point. Never override. Full 16-step sequence. |
 | ABSTRACT | `_validate_request` | `(request, config, **kwargs)` | bool | Check required fields, approved runtime/platform/build_tool. Return False to abort. |
-| ABSTRACT | `_resolve_config` | `(request, config, **kwargs)` | ScaffoldRequest | Load from JSON file or LLM prompt. Merge into request dict. |
+| PROTECTED | `_resolve_config` | `(request, config, **kwargs)` | ScaffoldRequest | Load from JSON file or LLM prompt; inline fields win. Override only to add a source. |
 | ABSTRACT | `_plan_scaffold` | `(request, config, **kwargs)` | List[dict] | Build [{step, file, description}] task list for observability. |
 | ABSTRACT | `_scaffold_structure` | `(request, config, root, **kwargs)` | None | Create all directories. Call `__create_directory()` per path. |
 | ABSTRACT | `_generate_build_manifest` | `(request, config, **kwargs)` | str | Return pom.xml \| pyproject.toml \| go.mod content as string. |
@@ -138,9 +146,10 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | ABSTRACT | `_generate_git_config` | `(request, config, **kwargs)` | Dict[str,str] | Return `{'.gitignore': content, '.gitattributes': content}`. |
 | ABSTRACT | `_generate_env_templates` | `(request, config, **kwargs)` | Dict[str,str] | Return `{relative_path: content}` for env files. |
 | ABSTRACT | `_generate_readme_scaffold` | `(request, config, **kwargs)` | str | Return README.md skeleton as string. |
-| PROTECTED | `_generate_license` | `(request, config, **kwargs)` | str\|None | Return LICENSE text. Default: Apache-2.0. None for PROPRIETARY. |
+| PROTECTED | `_generate_license` | `(request, config, **kwargs)` | str\|None | Return LICENSE text. Default: Apache-2.0. None for PROPRIETARY. Raises `ValueError` for an unknown licence; `bootstrap()` therefore also calls it in Step 2, before anything is written (v1.21.0). An override must work without `scaffold_key` and `scaffold_plan`. |
 | ABSTRACT | `_generate_docker_config` | `(request, config, **kwargs)` | Dict[str,str] | Return `{'Dockerfile': content, '.dockerignore': content}`. |
 | PROTECTED | `_generate_makefile` | `(request, config, **kwargs)` | str\|None | Return Makefile content. Default: None. Override per runtime. |
+| PROTECTED | `_generate_starter_files` | `(request, config, **kwargs)` | Dict[str,str] | Return the entry point, first tests, CI workflow, dev container and compose file. Default: none. Skipped when `include_starter` is False. |
 | PROTECTED | `_validate_output` | `(result, config, **kwargs)` | bool | Confirm required files created. Default: checks manifest + README. |
 | PROTECTED | `_handle_error` | `(error, request, result, config, **kwargs)` | ScaffoldResult | Log error, append to errors[], return safe result. |
 | PRIVATE | `__load_json_config` | `(config_path)` | ScaffoldRequest | Read scaffold-config.json['scaffold']. Never override. |
@@ -148,10 +157,10 @@ BootstrapAndGenerateWorkflow — orchestrates P0 -> A2C in sequence
 | PRIVATE | `__write_file` | `(root, relative_path, content)` | str | Write file + create parents. Returns absolute path. |
 | PRIVATE | `__create_directory` | `(path)` | None | mkdir -p. Idempotent. |
 | PRIVATE | `__generate_scaffold_key` | `(request)` | str | `name:runtime:build_tool:platform` — business idempotency key. |
-| PRIVATE | `__is_already_scaffolded` | `(key, config)` | bool | True if project dir exists and is non-empty. |
+| PRIVATE | `__is_already_scaffolded` | `(request, config)` | bool | True if project dir exists and is non-empty. |
 | PRIVATE | `__resolve_output_path` | `(request, config)` | str | request > config > env `BOOTSTRAP_OUTPUT_PATH` > `'./'` |
 | PRIVATE | `__write_build_manifest` | `(request, root, content)` | str | Write manifest to runtime-correct filename. |
-| PRIVATE | `__build_dev_request` | `(request, a2c_cfg)` | dict | Build A2C `DevRequest` for P0 -> A2C handoff. |
+| PRIVATE | `__build_dev_request` | `(request, a2c_cfg, config, project_root)` | dict | Build A2C `DevRequest` for P0 -> A2C handoff. |
 
 ## 4. Internal Execution Sequence — bootstrap()
 
@@ -160,7 +169,7 @@ The sequence below is fixed and enforced by the base class. Subclasses never mod
 | Step | Action | Calls | Condition |
 |:---|:---|:---|:---|
 | 1 | Resolve config from external source | `_resolve_config()` | Only if source = 'json' or 'prompt' |
-| 2 | Validate `ScaffoldRequest` | `_validate_request()`, `check_values()` | Always. A missing field or an unusable value -> ValueError abort, before the claim and the first file |
+| 2 | Validate `ScaffoldRequest` | `_validate_request()`, `check_values()`, `_generate_license()` | Always. A missing field, an unusable value or an unknown licence -> ValueError abort, before the claim and the first file |
 | 3 | Idempotency check | `__is_already_scaffolded()`, `__check_marker()` | Only if self.idempotency = True |
 | 4 | Build scaffold plan | `_plan_scaffold()` | Always. Result stored in `request['scaffold_plan']` |
 | 5 | Create directory tree | `_scaffold_structure()` | Always |
@@ -171,7 +180,7 @@ The sequence below is fixed and enforced by the base class. Subclasses never mod
 | 10 | Generate README | `_generate_readme_scaffold()` | Always |
 | 11 | Generate LICENSE | `_generate_license()` | Only if license != 'PROPRIETARY' |
 | 12 | Generate Docker config | `_generate_docker_config()` | Only if include_docker = True |
-| 13 | Generate Makefile | `_generate_makefile()` | Only if include_makefile = True |
+| 13 | Generate Makefile, then the starter files | `_generate_makefile()`, `_generate_starter_files()` | Only if include_makefile = True; only if include_starter is not False |
 | 14 | Validate output | `_validate_output()` | Always. Return False -> ValueError abort |
 | 15 | Latency SLO check | (internal) | Warn if > max_latency_ms (default 10,000 ms) |
 | 16 | Structured observability log + A2C handoff | (internal) | Always. A2C handoff only if `config['a2c']['enabled'] = True` |
@@ -210,7 +219,7 @@ P0 enforces Non-Functional Requirements structurally, not through prompts. Every
 | Observability — env-driven config | All model IDs, endpoints and NFR thresholds are central registry keys; .env.example is generated from them (`src/settings.py` + `e2a_base.py`) | env.example |
 | Portability — multi-cloud | .env.example includes platform-specific vars for AWS/GCP/Azure | env.example |
 | Clean Architecture — directory structure | `src/{pkg}/models/`, `services/`, `routers/`, `tools/` matches E2A layers | Directory tree |
-| CI/CD readiness | `.github/workflows/` directory created; Makefile targets match pipeline stages | Makefile + .github/ |
+| CI/CD readiness | `.github/workflows/ci.yml` installs and tests the project; Makefile targets match pipeline stages | Makefile + .github/ |
 | Idempotency — same project not re-created | `__is_already_scaffolded()` checks project dir, and `.a2c/scaffold.json` in it, before any file writes; under concurrent callers the atomic claim of `scaffold_key` is the authority (Section 4.1) | `bootstrap()` Step 3 |
 | Dev workflow — standard commands | Makefile: install, test, lint, build, run, docker-build, clean | Makefile |
 | Dependency pinning | pyproject.toml/pom.xml includes all declared deps with version ranges | Build manifest |
@@ -264,13 +273,13 @@ The JSON config file contains two top-level sections: `scaffold` (required, driv
 ```
 
 ```json
-# scaffold-config.json — Java/Maven example (Spring Boot on AWS)
+# scaffold-config.json — Java/Maven example (Spring Boot on Google Cloud; A2C has no Java template for AWS)
 {
   "scaffold": {
     "source": "json",
     "runtime": "java",
     "runtime_version": "21",
-    "platform": "aws",
+    "platform": "gcp",
     "build_tool": "maven",
     "project_type": "spring_boot",
     "project_name": "FinancialSettlementPlatform",
@@ -289,7 +298,7 @@ The JSON config file contains two top-level sections: `scaffold` (required, driv
     "enabled": true,
     "project_type": "Spring Boot",
     "mandatory_nfrs": ["Idempotency", "Observability", "CircuitBreaker"],
-    "target_cloud": "aws",
+    "target_cloud": "gcp",
     "context": "Java settlement platform: Saga, @Idempotent AOP, double-entry ledger"
   }
 }
@@ -302,19 +311,24 @@ The JSON config file contains two top-level sections: `scaffold` (required, driv
 ```text
 SettlementEngine/
   pyproject.toml          Poetry build manifest with all dependencies
-  .gitignore              Python-specific: __pycache__, .venv, .env, chroma_db, *.zip
+  .gitignore  .gitattributes   Python-specific: __pycache__, .venv, .env, chroma_db, *.zip
   .env.example            AWS/GCP/Azure env vars + E2A NFR config
   README.md               E2A spike framing + stack badges + structure tree
   LICENSE                 Apache-2.0
   Dockerfile              Multi-stage Python build, non-root UID 1001, HEALTHCHECK
   .dockerignore           .venv, __pycache__, .env, .git, tests
   Makefile                install, test, lint, build, run, docker-build, clean
+  docker-compose.yml      The service on its port
+  .devcontainer/          Dev container
+  .a2c/scaffold.json      Which request built the folder, and whether the run finished
+  .a2c/generated.json     What was generated
   .github/
-    workflows/            CI/CD workflow directory (A2C fills this in Phase 4)
+    workflows/ci.yml      Installs and tests the project (A2C adds the deployment workflow)
   src/
     settlement_engine/
       __init__.py
-      main.py             FastAPI app entry point placeholder
+      main.py             FastAPI app with /health
+      lambda_entry.py     Lambda handler (AWS only)
       config/             Configuration classes
         __init__.py
       models/             Pydantic BaseModel domain entities (E2A: AgentState equivalent)
@@ -326,8 +340,7 @@ SettlementEngine/
       tools/              MCP tool classes (E2A: BaseToolService subclasses)
         __init__.py
   tests/
-    __init__.py
-    conftest.py           Pytest fixtures
+    test_health.py        First test
 ```
 
 ### 7.2 Python LangGraph Agent (Poetry)
@@ -357,11 +370,13 @@ FinancialSettlementPlatform/
   Dockerfile              Multi-stage eclipse-temurin build, non-root, HEALTHCHECK
   .dockerignore           target/, .git, .idea, *.md
   Makefile                build, test, run, docker-build, clean
+  docker-compose.yml  .devcontainer/  .a2c/   as for Python
   .github/
-    workflows/            CI/CD directory (A2C fills in Phase 4)
+    workflows/ci.yml      mvn verify (A2C adds the deployment workflow)
   src/
     main/
       java/com/subhamviky/
+        Application.java  Spring Boot entry point
         config/           Spring @Configuration classes
         domain/           JPA @Entity classes (E2A: declarative entity equivalent)
         service/          @Service classes (E2A: behavior implementation equivalent)
@@ -373,10 +388,12 @@ FinancialSettlementPlatform/
         application-prod.yml  Prod profile (logging WARN)
     test/
       java/com/subhamviky/
-        FinancialSettlementPlatformApplicationTests.java
+        ApplicationTests.java
 ```
 
 ## 8. Concrete Implementations — Quick Reference
+
+Implemented today are `PythonPoetryBootstrapper` and `JavaMavenBootstrapper`. The other rows are the contract for whoever adds them.
 
 | Class | Runtime | Build Tool | Project Types Supported | Key Overrides |
 |:---|:---|:---|:---|:---|
@@ -425,10 +442,11 @@ BootstrapAndGenerateWorkflow.execute(scaffold_request, config)
     7  validate output
     8  build dev_request for A2C handoff
 
-  Step B — A2C Phase (SDLCAssistantAgent.run) — only if a2c.enabled=true
-    1  RequirementsAgent validates project_type, mandatory_nfrs
-    2  IaCAgent generates Terraform (ECS/EKS/Cloud Run)
-    3  CodeGenAgent generates Clean Architecture microservice code
+  Step B — A2C Phase (SDLCWorkflow.execute) — only if a2c.enabled=true
+    0  DevPlatformValidationService validates project_type, mandatory_nfrs, tenant_id
+    1  RequirementsAgent writes the specification
+    2  IaCAgent generates Terraform (Lambda, Cloud Run or Container Apps)
+    3  CodeGenAgent generates the observability and NFR modules
     4  CICDAgent generates GitHub Actions with OIDC, the release gate, Trivy
     5  CodeCriticAgent validates NFR completeness score >= 0.75
 
@@ -533,7 +551,8 @@ request = {
     'runtime': 'python',        # factory routing still needs these
     'build_tool': 'poetry',
 }
-config = { 'model_id': 'anthropic.claude-3-5-sonnet-20241022-v2:0' }
+config = { 'llm_service': llm_service,      # required: your BaseLLMAgentService
+           'model_id': 'anthropic.claude-3-5-sonnet-20241022-v2:0' }
 bootstrapper = PythonPoetryBootstrapper(config=config)
 result = bootstrapper.bootstrap(request, config)
 ```
@@ -547,7 +566,7 @@ Follow this checklist when adding a new runtime or build tool. All items are man
 | 1 | Define `bootstrapper_name` class attribute (e.g. `'NodeNpmBootstrapper'`) | Yes |
 | 2 | Call `ProjectBootstrapperFactory.register(runtime, build_tool, MyBootstrapper)` | Yes |
 | 3 | Override `_validate_request()`: check required fields for this runtime | Yes |
-| 4 | Override `_resolve_config()`: handle source='json' + source='prompt' loading | Yes |
+| 4 | Override `_resolve_config()` only to add a new source; JSON and prompt are handled by the base class | Optional |
 | 5 | Override `_plan_scaffold()`: return [{step, file, description}] task list | Yes |
 | 6 | Override `_scaffold_structure()`: call `__create_directory()` for every dir in the tree | Yes |
 | 7 | Override `_generate_build_manifest()`: return full file content as string | Yes |
@@ -558,7 +577,7 @@ Follow this checklist when adding a new runtime or build tool. All items are man
 | 12 | Override `_generate_dependency_config()` + `_dependency_file_name()` if deps not in manifest | If pip/yarn |
 | 13 | Override `_generate_makefile()`: standard targets (install, test, lint, build, run, docker-build, clean) | Recommended |
 | 14 | Override `_validate_output()`: add runtime-specific checks beyond manifest + README | Recommended |
-| 15 | Override `_generate_license()` only to add full license text; default Apache-2.0 is provided | Optional |
+| 15 | Override `_generate_license()` only to add another licence or full licence text; default Apache-2.0 is provided. It is also called in Step 2 | Optional |
 | 16 | Override `_handle_error()` to add alerting, cleanup, or partial-state recovery | Recommended |
 | 17 | DO NOT override `bootstrap()` — the 16-step sequence is enforced by the base class | Never |
 | 18 | DO NOT call any private method (`__write_file` etc.) from outside the class | Never |
@@ -566,13 +585,12 @@ Follow this checklist when adding a new runtime or build tool. All items are man
 
 ## 12. Environment Variable Reference
 
-Central configuration: every key in this document is defined once, in the `E2A_CONFIG` registry at the top of `e2a_base.py` (Implementation Playbook Section 5). Resolution order is call-time kwargs > config dict > environment variable > registered default, performed only by `resolve_config()`. Projects add their own keys with `register_config_key()` in `src/settings.py`. `.env.example` and the Playbook configuration table are generated from the registry (`env_example()`, `config_reference_markdown()`), so they cannot drift from the code. For P0, the scaffold it generates ships the registry (`e2a_base.py`) and a generated `.env.example`; the P0-specific variables below are registered by P0 through `register_config_key()`. The idempotency claim in Section 4.1 uses the framework's existing idempotency keys (for example `IDEMPOTENCY_STORE_URL` and `IDEMPOTENCY_LEASE_SECONDS`) rather than introducing P0-specific ones.
+Central configuration: every key in this document is defined once, in the `E2A_CONFIG` registry at the top of `e2a_base.py` (Implementation Playbook Section 5). Resolution order is call-time kwargs > config dict > environment variable > registered default, performed only by `resolve_config()`. Projects add their own keys with `register_config_key()` in `src/settings.py`. `.env.example` and the Playbook configuration table are generated from the registry (`env_example()`, `config_reference_markdown()`), so they cannot drift from the code. P0 does not import E2A: it reads the two `BOOTSTRAP_` variables below itself, in the same order (kwargs or request, config, environment, default). The claim in Section 4.1 takes its store from `config['scaffold_idempotency_store']` or `config['idempotency_store']` and its lease from `config['claim_lease_seconds']` (300). For a prompt, the model is `config['model_id']`. A generated project gets the registry from the installed `e2a` package.
 
 | Variable | Used in | Default | Controls |
 |:---|:---|:---|:---|
 | `BOOTSTRAP_OUTPUT_PATH` | `__resolve_output_path()` | `'./'` | Base directory for all generated projects |
 | `BOOTSTRAP_MAX_LATENCY_MS` | `bootstrap()` Step 15 | 10000 | Latency SLO threshold in milliseconds |
-| `LLM_MODEL_ID` | `__load_prompt_config()` | `'default'` | LLM model for prompt-based config resolution |
 | `TOOL_TIMEOUT` | `BaseToolService` (A2C) | 5.0 | HTTP timeout for A2C tool calls (inherited) |
 | `MIN_CONFIDENCE` | `BaseAgent` (A2C) | 0.85 | RAGAS groundedness gate (inherited from E2A) |
 
@@ -598,12 +616,13 @@ Developer has an idea for a new microservice
         |
         v
   [A2C] SDLCWorkflow.execute(dev_request, config)
-        RequirementsAgent -> CodeGenAgent -> IaCAgent -> CICDAgent -> CodeCriticAgent
+        RequirementsAgent -> IaCAgent -> CodeGenAgent -> CICDAgent -> CodeGenAgent -> CodeCriticAgent
         |
-        |  generates: service classes, RAG pipeline, Terraform, GitHub Actions
+        |  generates: observability and NFR modules, Terraform, GitHub Actions
+        |  (the agents and the workflow come from G2C)
         |
         v
-  [E2A] All generated agent/service code inherits BaseAgent, BaseRAGPipeline,
+  [E2A] The generated agents, workflow and tools inherit BaseAgent, BaseWorkflow,
         BaseToolService — NFRs enforced as structural contracts at runtime
 ```
 

@@ -13,13 +13,13 @@
 | Framework | P0 — Phase Zero Project Bootstrap (composable sibling of A2C within the E2A family) |
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
-| Source baseline | `subhamviky/a2c-framework` `v1.2.1` — `base_project_bootstrapper.py` (1 731 lines), `a2c_concurrency.py`, `a2c_settings.py`, `a2c_contracts.py` |
-| Date | 13 November 2026 (v1.2.1; v1.2.0 the same day; baseline 7 November 2026) |
-| Status | Aligned to A2C v1.2.1 and its smoke tests (includes the v1.1.2 fixes, wave C notes C-02 and C-04, and wave D note D-01) |
+| Source baseline | `subhamviky/a2c-framework` `v1.21.0` — `base_project_bootstrapper.py`, `a2c_concurrency.py`, `a2c_settings.py`, `a2c_contracts.py` |
+| Date | 28 December 2026 (v1.21.0; v1.2.1 on 13 November 2026; v1.2.0 the same day; baseline 7 November 2026) |
+| Status | Aligned to A2C v1.21.0 and its smoke tests |
 
 ## Current implementation and release context
 
-P0 remains the bootstrap capability in A2C v1.9.1. The standalone bootstrap path can create the project workspace from a declarative request. The optional A2C engineering-session host can inspect a repository and prepare an engineering request. A bootstrap operation still uses the existing scaffold boundary, with output paths selected by trusted application configuration. See the [P0 reference](../../P0_FRAMEWORK_REFERENCE.md) and [bootstrap implementation](../../../base_project_bootstrapper.py). The following sections retain the baseline detail for the bootstrap design.
+P0 remains the bootstrap capability in A2C v1.21.0. The standalone bootstrap path can create the project workspace from a declarative request. The optional A2C engineering-session host can inspect a repository and prepare an engineering request. A bootstrap operation still uses the existing scaffold boundary, with output paths selected by trusted application configuration. See the [P0 reference](../../P0_FRAMEWORK_REFERENCE.md) and [bootstrap implementation](../../../base_project_bootstrapper.py).
 
 ## 1. Introduction
 
@@ -27,7 +27,7 @@ P0 remains the bootstrap capability in A2C v1.9.1. The standalone bootstrap path
 
 Every service built on the E2A family starts from an empty directory. Before an agent can generate business logic (A2C) or a class generator can emit an inherited class (G2C), something has to decide the build tool, write the manifest, lay out the directory tree so that it mirrors the E2A tiers, exclude secrets from git, and produce a non-root, health-checked container. **P0** is that something. It is a small template-method framework with one public entry point, `BaseProjectBootstrapper.bootstrap()`, a fixed 16-step sequence, and a factory that selects the concrete bootstrapper from `(runtime, build_tool)`.
 
-P0 is deliberately narrow: it writes files that are the same for every service of a given runtime and project type. It never writes business logic, never calls cloud APIs and never generates Terraform or CI/CD workflow content — those belong to A2C. Its one outward contract beyond the workspace is the **A2C handoff**: when `config['a2c'].enabled` is true, `bootstrap()` returns a populated `dev_request` that A2C's `SDLCWorkflow` consumes unchanged, and `BootstrapAndGenerateWorkflow` runs that second phase.
+P0 is deliberately narrow: it writes files that are the same for every service of a given runtime and project type. It never writes business logic, never calls cloud APIs and never generates Terraform or the deployment workflow — those belong to A2C. The one workflow it writes, `ci.yml`, installs and tests the project. Its one outward contract beyond the workspace is the **A2C handoff**: when `config['a2c'].enabled` is true, `bootstrap()` returns a populated `dev_request` that A2C's `SDLCWorkflow` consumes unchanged, and `BootstrapAndGenerateWorkflow` runs that second phase.
 
 This document covers the problem and motivation (Section 2), use cases (Section 3), principles and invariants (Section 4), the HLD (Section 5), data contracts (Section 6), the LLD class model and contracts (Sections 7–8), dynamic behaviour (Section 9), concurrency and failure (Section 10), NFRs (Section 11), extension (Section 12), verification (Section 13) and the remaining gaps (Section 14).
 
@@ -136,7 +136,7 @@ A template repository solves drift for one runtime and one project type. P0 keep
 
 ### 3.3 Non-goals
 
-- Business logic, domain classes, Terraform, CI/CD workflow content (A2C).
+- Business logic, domain classes, Terraform, the deployment workflow (A2C and G2C).
 - Abstract or inherited class generation (G2C).
 - Cloud resource creation, dependency installation, `git init` execution.
 - Rollback of a partially written workspace (a subclass may add one in `_handle_error`; the claim parks it for reconciliation).
@@ -160,7 +160,7 @@ A template repository solves drift for one runtime and one project type. P0 keep
 | ID | Invariant |
 |---|---|
 | INV-01 | `bootstrap()` is never overridden; its 16 steps run in order. |
-| INV-02 | A request that fails `_validate_request()` writes no files. |
+| INV-02 | A request that fails Step 2 writes no files: a missing field, an unusable value or an unknown licence. |
 | INV-03 | With a store, exactly one caller per `(tenant, p0:scaffold_key)` reaches Step 5; others get a typed outcome. |
 | INV-04 | The idempotency check and Step 5 resolve the target directory with the same rule. |
 | INV-05 | `bootstrap()` never raises for a step failure; every exception becomes `success=False` with `errors`, and the claim is settled on every exit path. |
@@ -232,11 +232,13 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `runtime`, `runtime_version` | str | `python`, `java`, `node`, `go`; version string. |
 | `platform` | str | `aws`, `gcp`, `azure`, `standalone`. |
 | `build_tool` | str | Per runtime: `poetry`/`pip`, `maven`/`gradle`, `npm`/`yarn`, `go_modules`. |
+| `adaptive` | bool | Python 3.12 with Poetry only: the adaptive starter and the extra `adaptive`. Default false. |
 | `project_type` | str | Drives the tree. Required for Java; Python defaults to `fastapi_microservice` (logged). |
 | `project_name` | str | Directory name and first part of `scaffold_key`. |
 | `package_name` | str | Python package (required by Poetry). |
-| `group_id`, `artifact_id`, `packaging` | str | Java coordinates (required by Maven). |
-| `spring_boot_version`, `java_source_version`, `python_requires` | str | Toolchain versions. A version that does not start with a digit, or has other characters than letters, digits, `.`, `_` and `-`, is refused (v1.19.0). |
+| `group_id`, `artifact_id` | str | Java coordinates (required by Maven). |
+| `packaging`, `python_requires` | str | Accepted, without an effect on the generated files today. |
+| `spring_boot_version`, `java_source_version` | str | Toolchain versions. A version that does not start with a digit, or has other characters than letters, digits, `.`, `_` and `-`, is refused (v1.19.0). |
 | `dependencies`, `dev_dependencies` | List[str] | Declared dependencies. Java: a short name is a Spring Boot starter; `group:artifact[:version][@scope]` is a Maven coordinate (v1.2). Python: Poetry specs, including `name @ git+url@ref`. |
 | `authors` | List[str] | Written into `pyproject.toml`; empty by default (v1.1.2). |
 | `port` | int | The service port: Dockerfile `EXPOSE`, health check, server command, `docker-compose.yml` and A2C's Terraform (default 8000 Python, 8080 Java; v1.1.2). |
@@ -249,8 +251,8 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `release_gate` | bool | Set by `aidlc-build` for an E2A v1.2 Python service: the CI runs E2A's generic release gate (v1.2.1). |
 | `e2a_java` | str | The e2a-java version (v1.2.1, set by `aidlc-build` for a Java v1.2 request): the generated CI and Dockerfile install e2a-java from E2A's tag before the build. |
 | `output_path` | str | Parent directory of the project root (request › config › env › `./`). |
-| `license` | str | `Apache-2.0` (default), `MIT`, `PROPRIETARY` (no file). Another one is refused. |
-| `git_init`, `include_docker`, `include_makefile` | bool | Optional artifacts (default true). |
+| `license` | str | `Apache-2.0` (default), `MIT`, `PROPRIETARY` (no file). Another one is refused in Step 2, before anything is written (v1.21.0). |
+| `git_init`, `include_docker`, `include_makefile`, `include_starter` | bool | Optional artifacts (default true). |
 | `scaffold_key`, `scaffold_plan`, `scaffolded_files`, `errors` | — | Written on the internal copy of the request. |
 
 ### 6.2 ScaffoldResult
@@ -265,6 +267,7 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `scaffolded_files` | List[str] | Every file written, including package markers created by `_scaffold_structure()`. |
 | `build_manifest_path`, `readme_path` | str | Required outputs checked by Step 14. |
 | `trace_id`, `latency_ms`, `errors` | — | Observability. |
+| `warnings` | List[str] | For example a replay of a project without a marker (v1.13.0). |
 | `dev_request` | dict | A2C `DevRequest` (Section 6.3). |
 
 ### 6.3 The A2C handoff
@@ -362,12 +365,14 @@ A combined file carries a required `scaffold` section (the `ScaffoldRequest`) an
 | `_resolve_config` | default | `(request, config, **kw) → ScaffoldRequest` | `resolve_scaffold_request()`: JSON or prompt, inline fields win. |
 | `_generate_dependency_config` | default | `(request, config, **kw) → str or None` | Secondary dependency file; default `None`. |
 | `_dependency_file_name` | default | `(request) → str` | Default `requirements.txt`. |
-| `_generate_license` | default | `(request, config, **kw) → str or None` | Apache-2.0 (default), MIT, or `None` for `PROPRIETARY`; refuses an unknown licence. |
+| `_generate_license` | default | `(request, config, **kw) → str or None` | Apache-2.0 (default), MIT, or `None` for `PROPRIETARY`; refuses an unknown licence. Also called in Step 2, so an override must work without `scaffold_key` and `scaffold_plan`. |
 | `_generate_makefile` | default | `(request, config, **kw) → str or None` | Targets `install, test, lint, build, run, docker-build, clean`. |
+| `_generate_starter_files` | default | `(request, config, **kw) → Dict[path, str]` | Entry point, first tests, CI workflow, dev container, compose file. Default none; skipped when `include_starter` is false. |
 | `_validate_output` | default | `(result, config, **kw) → bool` | Manifest and README paths are in `scaffolded_files`. `False` → claim settled final. |
 | `_handle_error` | default | `(error, request, result, config, **kw) → ScaffoldResult` | Log, append error, `success=False`. Override for alerting or cleanup. |
 | `__generate_scaffold_key` | private | `(request) → str` | `project_name:runtime:build_tool:platform`. |
-| `__not_owner` | private | `(claim, key, result) → ScaffoldResult` | Typed outcome for a non-owner: stored result on `REPLAY`; `in_progress`, `conflict`, `recovery_required`, `failed_final` otherwise. |
+| `__check_names` | private | `(request, config)` | v1.12.3: `project_name` and `package_name` are names, never paths; the project folder stays inside the output folder. |
+| `__not_owner` | private | `(claim, key, result, built_from) → ScaffoldResult` | Typed outcome for a non-owner: stored result on `REPLAY`; `in_progress`, `conflict`, `recovery_required`, `failed_final` otherwise. |
 | `__output_base` / `__project_dir` | private | `(request, config) → str / Path` | One resolution rule: request › config › env › `./`, joined with `project_name`. |
 | `__is_already_scaffolded` | private | `(request, config) → bool` | Fast path after the claim: the Step 5 directory exists and is non-empty. |
 | `__write_marker`, `__check_marker` | private | `(root, state, key, built_from) → None`; `(root, key, built_from) → (refusal, warning)` | v1.13.0: `.a2c/scaffold.json` says which request built the folder and whether that run finished. Same request → replay; another → `conflict`; unfinished → `recovery_required`; no marker → replay with a warning. |
@@ -391,7 +396,7 @@ Module functions: `resolve_scaffold_request(request, config) → dict`, `_load_j
 | Manifest | `pyproject.toml` (Poetry) | `pom.xml` (Spring Boot parent) |
 | Env templates | `.env.example` (AWS/GCP/Azure + E2A NFR keys; v1.2: one line per declared setting, secrets as a comment) | `application.yml` (v1.2: an `app:` block with one `${NAME[:default]}` placeholder per setting), `-dev`, `-prod` |
 | Starter files (v1.1.2, v1.2) | `main.py` with `/health`, and `lambda_entry.py` (Mangum) on AWS, for every type except `library`; a first test; `settings.py` and `tests/test_settings.py` when settings are declared; `contracts/<schema>.py` and `tests/test_contracts.py` when contracts are declared | `Application.java`, health test; `<group>/contracts/<Model>.java` records when contracts are declared |
-| Dependencies (v1.2) | Poetry specs; `aidlc-build` adds `e2a-framework` `v1.2.0` for E2A v1.2 agents | `maven_dependency()`: starter or coordinate |
+| Dependencies (v1.2) | Poetry specs; `aidlc-build` adds `e2a-framework`, at the version A2C pins, for E2A v1.2 agents | `maven_dependency()`: starter or coordinate |
 | Docker | Multi-stage Python, UID 1001, HEALTHCHECK `/health`; none for a `library` (v1.18.0) | Multi-stage Temurin, non-root, HEALTHCHECK `/actuator/health` |
 | Makefile | Poetry commands; the tools of `make test` and `make lint` are dev dependencies (v1.18.0) | Maven commands |
 
@@ -401,8 +406,10 @@ Python layout (UC-1; the tree mirrors the E2A tiers):
 SettlementEngine/
   pyproject.toml  .gitignore  .gitattributes  .env.example  README.md
   LICENSE  Dockerfile  .dockerignore  Makefile  docker-compose.yml
-  .github/workflows/            CI/CD directory (content from A2C; root workflows in a monorepo)
+  .devcontainer/devcontainer.json
+  .github/workflows/ci.yml      installs and tests the project (A2C adds the deployment workflow; root workflows in a monorepo)
   .a2c/manifest.json            written by aidlc-build (v1.2), the basis of --upgrade
+  .a2c/generated.json           what was generated, with a hash per file
   .a2c/scaffold.json            v1.13.0: which request built the folder, and whether that run finished
   src/settlement_engine/
     __init__.py  main.py  lambda_entry.py (AWS)  settings.py (v1.2, with settings)
@@ -410,6 +417,7 @@ SettlementEngine/
     contracts/                  (v1.2, with contracts)
     agents/  rag/  workflows/   (langgraph_agent only)
   tests/  test_health.py  test_settings.py  test_contracts.py
+  src/<pkg>/adaptive_runtime.py, tests/test_adaptive_scaffold.py, evals/adaptive.example.json   (adaptive only)
 ```
 
 **Table 6 — Reference-contract bootstrappers**
@@ -448,7 +456,7 @@ The A2C phase needs `a2c_base.py` and `e2a_base.py` importable; if they are not,
 | Step | Action | Condition |
 |---|---|---|
 | 1 | `_resolve_config()` | `source` is `json` or `prompt` |
-| 2 | `_validate_request()`; names; `check_values()` (v1.18.0: port, settings, dependencies, contracts, evaluation; v1.19.0: versions, `include_paths`, Maven names) | Always; a refusal → abort before the claim, nothing on disk |
+| 2 | `_validate_request()`; names; `check_values()` (v1.18.0: port, settings, dependencies, contracts, evaluation; v1.19.0: versions, `include_paths`, Maven names); `_generate_license()` for the licence (v1.21.0) | Always; a refusal → abort before the claim, nothing on disk |
 | 3 | Key; claim `p0:<key>`; then directory fast path | Claim if a store is set; fast path if `idempotency=True` |
 | 4 | `_plan_scaffold()` | Always |
 | 5 | `__resolve_output_path()` + `_scaffold_structure()` | Always; first side effect |
@@ -459,7 +467,7 @@ The A2C phase needs `a2c_base.py` and `e2a_base.py` importable; if they are not,
 | 10 | README | Always |
 | 11 | LICENSE | Not `PROPRIETARY` |
 | 12 | Docker | `include_docker` (default true) |
-| 13 | Makefile | `include_makefile` (default true) |
+| 13 | Makefile; then the starter files | `include_makefile`, `include_starter` (default true) |
 | 14 | Record structure files; `_validate_output()` | Always; `False` → abort, claim final |
 | 15 | Latency SLO | Warn above `max_latency_ms` |
 | 16 | Log; `dev_request`; settle claim | `dev_request` when `config['a2c'].enabled` |
@@ -516,7 +524,7 @@ Any exception in Steps 1–16 goes to `_handle_error()`, which returns `success=
 | Env-driven config | Model IDs, endpoints, thresholds as registry keys | `.env.example` |
 | Multi-cloud portability | Platform-specific variables for AWS/GCP/Azure | `.env.example` |
 | Tier alignment | `models/ services/ routers/ tools/` mirror E2A layers | Tree |
-| CI/CD readiness | `.github/workflows/`; Makefile targets match pipeline stages | Makefile |
+| CI/CD readiness | `ci.yml` installs and tests; Makefile targets match pipeline stages | `ci.yml`, Makefile |
 | Idempotency under concurrency | Atomic claim; directory fast path | `bootstrap()` Step 3 |
 | Latency | 10 s SLO warning | Step 15 |
 | Observability | Structured log: bootstrapper, key, trace_id, latency, file count, root | Step 16 |
@@ -531,7 +539,7 @@ Security: P0 holds no credentials; prompt resolution goes through the inference 
 | 2 | `ProjectBootstrapperFactory.register(runtime, build_tool, cls)`. | Yes |
 | 3 | Override the eight abstract hooks. | Yes |
 | 4 | Override `_generate_dependency_config` + `_dependency_file_name` when dependencies are not in the manifest. | If pip/yarn |
-| 5 | Override `_generate_makefile`, `_validate_output`, `_handle_error`. | Recommended |
+| 5 | Override `_generate_makefile`, `_generate_starter_files`, `_validate_output`, `_handle_error`. | Recommended |
 | 6 | Override `_resolve_config` only to add a new source. | Optional |
 | 7 | Never override `bootstrap()` or call private methods from outside. | Never |
 | 8 | Keep claim and settlement in the base class. | Never |
@@ -564,7 +572,7 @@ ProjectBootstrapperFactory.register('node', 'npm', NodeNpmBootstrapper)
 
 ## 13. Verification
 
-**Table 8 — Evidence at the baseline**
+**Table 8 — Evidence**
 
 | Suite / check | Result |
 |---|---|
@@ -574,6 +582,9 @@ ProjectBootstrapperFactory.register('node', 'npm', NodeNpmBootstrapper)
 | `smoke_test_aidlc_integration.py` | AI-DLC build over the real modules: P0's claim does not collide with the orchestrator's claim; build reaches `E2A_VERIFIED`. |
 | `smoke_test_template_mode.py` (31 checks, v1.1.2) | Authors from the request; one port; include paths in the image; Lambda entry and handler default; GCP max instances variable. |
 | `smoke_test_declarations.py` (32 checks, v1.2) | Settings module and its refusals; contract models (examples, closed objects, present-only-when, refusal by name, Java records); Maven coordinates. |
+| `smoke_test_p0_fixes.py` (v1.18.0 to v1.21.0) | Orders through several doors; wrong values, versions, clouds and licences refused before anything is written; image variants. |
+| `smoke_test_adaptive_scaffolds.py` | The adaptive starter, its pins and its replay. |
+| `smoke_test_project_commands.py` (own CI step with Poetry) | A new project of every type installs; its CI commands, `make test` and `make lint` pass. |
 | CI jobs `images` and `declarations` (v1.2) | The Python and Java images build and start (the Java one with a contract, a setting, Flyway and H2); generated settings and contract tests pass on three clouds. |
 | Probe: JSON request with no inline runtime/build_tool | Factory resolves it; 15 files scaffolded. |
 | Probe: prompt request | Resolved through the gateway double; success. |
@@ -596,6 +607,7 @@ The defects recorded against the earlier baseline are fixed on this branch: the 
 | O-5 | Without a store the guarantee is single-process. | Two processes can interleave writes. | Configure a claim store in multi-process deployments. |
 | O-6 | All tests use in-memory doubles. | Not validated against a live store, gateway or load. | Add an adapter test against a managed store. |
 | O-7 | Settings and contracts reach P0 through `aidlc-build` (`a2c_sdlc` → `context`). | A direct `bootstrap()` caller must set `settings` / `contract_schemas` itself. | Use `aidlc-build`, or pass the normalised fields. |
+| O-9 | `packaging` and `python_requires` are accepted and have no effect. | `packaging: war` still gives a jar. | Write them into the manifest, or refuse them. |
 | O-8 | Java records carry the contract's shape, not its constraints (patterns, lengths). | Validation stays with the producer of the event. | Add Bean Validation annotations if a Java consumer needs them. |
 
 ## Appendix A. Glossary
@@ -614,15 +626,15 @@ The defects recorded against the earlier baseline are fixed on this branch: the 
 
 | Goal / invariant | Element | Anchor (`base_project_bootstrapper.py`) |
 |---|---|---|
-| G-1, INV-01 | `bootstrap()` | L263–495 |
-| G-3 | `resolve_scaffold_request`, `_resolve_config` | L173, L499 |
-| INV-02 | Step 2 | L308 |
-| G-4, INV-03 | Step 3 claim (`p0:` key) and fast path | L316–348 |
-| INV-04 | `__output_base`, `__project_dir`, `__is_already_scaffolded` | L732–760 |
-| INV-06 | `_validate_output` | L649 |
-| G-5, INV-07 | `__build_dev_request`; skip result | L772 |
-| Typed outcomes | `__not_owner` | L706 |
-| G-6 | `ProjectBootstrapperFactory` | L1573 |
-| Declarations (v1.2) | `maven_dependency`; settings and contracts in the starter files | L806; L1192–1201; `a2c_settings.py`, `a2c_contracts.py` |
-| Composition | `BootstrapAndGenerateWorkflow` | L1635–1731 |
-| Claim mechanics | `a2c_concurrency.ClaimGuard` | `a2c_concurrency.py` L150–220 |
+| G-1, INV-01 | `bootstrap()` | L359 |
+| G-3 | `resolve_scaffold_request`, `_resolve_config` | L220, L629 |
+| INV-02 | Step 2; `check_values` | L404, L241 |
+| G-4, INV-03 | Step 3 claim (`p0:` key) and fast path | L422 |
+| INV-04 | `__output_base`, `__project_dir`, `__is_already_scaffolded` | L885, L891, L908 |
+| INV-06 | `_validate_output` | L796 |
+| G-5, INV-07 | `__build_dev_request`; skip result | L966 |
+| Typed outcomes | `__not_owner` | L853 |
+| G-6 | `ProjectBootstrapperFactory` | L1877 |
+| Declarations (v1.2) | `maven_dependency`; settings and contracts in the starter files | L1001; L1479; `a2c_settings.py`, `a2c_contracts.py` |
+| Composition | `BootstrapAndGenerateWorkflow` | L1939 |
+| Claim mechanics | `a2c_concurrency.ClaimGuard` | `a2c_concurrency.py` L167 |
