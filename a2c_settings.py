@@ -183,6 +183,7 @@ naming every missing required setting. A secret is read from NAME, or on AWS Lam
 the secret store through NAME_SECRET_ARN.
 """
 import os
+from collections.abc import Mapping
 
 DECLARED: dict[str, str | None] = {{
     {spec}
@@ -199,10 +200,10 @@ def _secret_from_arn(name: str) -> str | None:
     if not arn:
         return None
     import boto3  # only on AWS
-    return boto3.client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"]
+    return str(boto3.client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"])
 
 
-def load_settings(environ=None) -> dict[str, str]:
+def load_settings(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     environ = os.environ if environ is None else environ
     values, missing = {{}}, []
     for name, default in DECLARED.items():

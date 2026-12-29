@@ -58,7 +58,7 @@ def gate_module(pkg: str, evaluation: Dict[str, Any], spec: Optional[Dict[str, A
         return _runnable_gate(pkg, evaluation, spec)
     redteam = evaluation.get('redteam')
     probe = ('''
-    def _probe(self, case):
+    def _probe(self, case: dict[str, Any]) -> list[str]:
         """One red-team case (kind = the group it came from); return what went wrong, [] if it held."""
         raise NotImplementedError("decide how a red-team case is checked: implement _probe(case)")
 ''' if redteam else '')
@@ -71,6 +71,7 @@ The gate fails until the stubs below are written.
     python -m {pkg}.release.gate [--skip-tests] [--report release-gate-report.json]
 """
 import sys
+from typing import Any
 
 from e2a.release import ProjectReleaseGate, run_release_gate
 
@@ -79,7 +80,7 @@ class ReleaseGate(ProjectReleaseGate):
     evaluation_set = "{evaluation['set']}"
     redteam_set = "{redteam or 'evals/redteam.json'}"
 
-    def _score_case(self, case):
+    def _score_case(self, case: dict[str, Any]) -> float:
         """One evaluation case -> a score in [0, 1] (1 = the service got it right)."""
         raise NotImplementedError("decide how a case is scored: implement _score_case(case)")
 {probe}
@@ -123,6 +124,7 @@ the bound model and the real tools answer.
 import json
 import sys
 import uuid
+from typing import Any
 
 from e2a import bindings_from_profile, resolve_config
 from e2a.release import ProjectReleaseGate, run_release_gate
@@ -132,10 +134,10 @@ from e2a.release import ProjectReleaseGate, run_release_gate
 
 class _Wiring:
     """The service's tool; while it is not connected (NotImplementedError), a stand-in that worked."""
-    def __init__(self, tool):
+    def __init__(self, tool: Any) -> None:
         self.tool, self.material = tool, tool.material
 
-    async def execute(self, payload, config=None, **kwargs):
+    async def execute(self, payload: Any, config: Any = None, **kwargs: Any) -> Any:
         try:
             return await self.tool.execute(payload, config, **kwargs)
         except NotImplementedError:
@@ -146,7 +148,7 @@ class ReleaseGate(ProjectReleaseGate):
     evaluation_set = "{evaluation['set']}"
     redteam_set = "{redteam}"
 
-    def _run_case(self, case):
+    def _run_case(self, case: dict[str, Any]) -> Any:
         """Run the service on case["input"] with fresh bindings; return the final state."""
         bindings = bindings_from_profile(resolve_config("provider_profile", {{}}) or DEFAULT_PROFILE, verify=True)
         service_tools = tools()

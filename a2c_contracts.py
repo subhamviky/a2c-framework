@@ -477,7 +477,7 @@ def python(contract: Contract) -> str:
         if model.present_when:
             prop, value, field = model.present_when
             lines += ['', f'    @{use("model_validator")}(mode="after")',
-                      '    def _present_when(self):',
+                      f'    def _present_when(self) -> "{model.name}":',
                       f'        if (self.{attrs[prop]} == {value!r}) != (self.{attrs[field]} is not None):',
                       f'            raise ValueError("{field} is present exactly when {prop} is {value}")',
                       '        return self']

@@ -1,20 +1,24 @@
 """Optional adaptive entry point. The application owns identity and evidence policy."""
+from collections.abc import Callable
+from typing import Any
+
 from e2a.conversation import InMemoryConversationStore
 
 MAX_TOKENS = 6000
 
 
-def route(text, known_operation):
+def route(text: str, known_operation: Callable[[str], str | None]) -> str:
     """Resolve registered operations before invoking the read-only agent."""
     return known_operation(text) or "adaptive_read"
 
 
-def conversations(redact):
+def conversations(redact: Callable[[str], str]) -> InMemoryConversationStore:
     """Create an opt-in, process-local store. Supply a trusted redactor."""
     return InMemoryConversationStore(retention_seconds=1800, redact=redact)
 
 
-def investigate(question, *, identity, config, reads, authorize, redact, evaluate, prices):
+def investigate(question: str, *, identity: Any, config: dict[str, Any], reads: dict[str, Any], authorize: Any,
+                redact: Callable[[str], str], evaluate: Any, prices: Any) -> Any:
     """Use application-registered reads and require authorization and output evaluation."""
     from e2a_orchestration.adaptive.agents import AdaptiveEvidenceAgent
     from e2a_orchestration.tools.governed_tools import LogicalRead, Read

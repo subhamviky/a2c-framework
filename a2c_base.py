@@ -36,7 +36,7 @@ import logging
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TypedDict
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 from e2a_base import (BaseAgent, BaseToolService, BaseValidationService, BaseWorkflow,
                       ConfigKey, Deadline, NFRViolationError, PhysicalOutcome, ValidationResult,
@@ -47,7 +47,7 @@ MANDATORY_NFRS = ['Idempotency', 'Observability', 'CircuitBreaker',
 APPROVED_CLOUDS = ['aws', 'gcp', 'azure', 'standalone']
 PROJECT_NAME = r'^[A-Za-z][A-Za-z0-9_-]*$'      # P0's rule: a project name becomes a folder and part of the key
 
-def _to_bool(v):
+def _to_bool(v: Any) -> bool:
     return str(v).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
@@ -82,7 +82,7 @@ class ConfigurationError(ValueError):
     retryable = True
 
 
-def a2c_settings(config=None) -> Dict[str, Any]:
+def a2c_settings(config: Any = None) -> Dict[str, Any]:
     settings = {}
     numbers = {'a2c_min_confidence': float, 'a2c_max_latency': float, 'a2c_max_tokens': int, 'a2c_max_regenerations': int}
     for k in A2C_KEYS:
@@ -212,7 +212,7 @@ def nfr_pattern_report(code: str, nfrs: List[str], language: Optional[str] = Non
             'not_checked': not_checked}
 
 
-def _text(response) -> str:
+def _text(response: Any) -> str:
     if isinstance(response, dict):
         return str(response.get('text') or response.get('response') or '')
     return str(response or '')
@@ -234,7 +234,7 @@ _LITERAL_SECRET = re.compile(
     rf'|variable\s+"\w*{_SECRET_KEY}"\s*\{{[^}}]*?\bdefault\s*=\s*"[^"$]{{4,}}"')
 
 
-def literal_secrets(text: str) -> List[str]:
+def literal_secrets(text: Optional[str]) -> List[str]:
     """Kinds of secret written as text in a generated artifact; never the value."""
     from e2a.release import SECRET_PATTERNS
     # E2A's 'literal secret' also matches a reference by name; _LITERAL_SECRET covers the values
@@ -243,7 +243,7 @@ def literal_secrets(text: str) -> List[str]:
 
 
 # ═══════════════════════════════════════════════════════════════════ agents
-def _standalone(state) -> bool:
+def _standalone(state: Dict[str, Any]) -> bool:
     """No cloud, so no Terraform (A2C-060)."""
     return str(state.get('target_cloud', '')).lower() == 'standalone'
 
@@ -255,7 +255,7 @@ class SDLCAssistantAgent(BaseAgent):
     agent_name = 'SDLCAssistantAgent'
     artifact_field = 'generated_code'
 
-    def _apply_policy(self, state, ctx) -> None:
+    def _apply_policy(self, state: Dict[str, Any], ctx: Any) -> None:
         # 1. inject missing mandatory NFRs
         nfrs = state.get('mandatory_nfrs') or []
         injected = [n for n in MANDATORY_NFRS if n not in nfrs]
@@ -272,7 +272,7 @@ class SDLCAssistantAgent(BaseAgent):
         state['generation_key'] = (f"{state.get('project_name')}:{state.get('project_type')}"
                                    f":{state.get('target_cloud')}")
 
-    def _system_prompt(self, state) -> str:
+    def _system_prompt(self, state: Dict[str, Any]) -> str:
         lang, cloud = state.get('language', 'python'), state.get('target_cloud', 'aws')
         return (f'You are a Principal Cloud Architect generating production-ready {lang} code. '
                 f'Generate a {state.get("project_type")} named {state.get("project_name")} for {cloud}. '
@@ -287,13 +287,13 @@ class SDLCAssistantAgent(BaseAgent):
                 'or provider SDK.\nReturn only source code.')
 
     @staticmethod
-    def _declared(state) -> str:
+    def _declared(state: Dict[str, Any]) -> str:
         """What the request declares, on one line of its own: never mixed with the user's text (A2C-058)."""
         return 'Declared facts: ' + json.dumps({
             'project': state.get('project_name'), 'cloud': state.get('target_cloud'),
             'mandatory_nfrs': list(state.get('mandatory_nfrs', []))})
 
-    def _build_messages(self, state, ctx) -> list:
+    def _build_messages(self, state: Dict[str, Any], ctx: Any) -> List[Any]:
         user = f'Project context: {state.get("context") or "standard microservice"}'
         if state.get('spec'):
             user += f'\n\nSpecification:\n{state["spec"]}'
@@ -302,28 +302,28 @@ class SDLCAssistantAgent(BaseAgent):
         return [{'role': 'system', 'content': self._system_prompt(state)},
                 {'role': 'user', 'content': user}]
 
-    def _evaluate_output(self, response, state, ctx) -> float:
+    def _evaluate_output(self, response: Any, state: Dict[str, Any], ctx: Any) -> float:
         text = _strip_fences(_text(response))
         state[self.artifact_field] = text
         report = nfr_pattern_report(text, state.get('mandatory_nfrs', MANDATORY_NFRS),
                                     state.get('language', 'python'))
         state['nfr_check_detail'] = report
         state.setdefault('agent_scores', {})[self.agent_name] = report['score']
-        return report['score']
+        return float(report['score'])
 
-    def _score(self, state, checks: Dict[str, Any]) -> float:
+    def _score(self, state: Dict[str, Any], checks: Dict[str, Any]) -> float:
         """The share of checks that pass. The chain repeats the step with the names of the others."""
         score = sum(map(bool, checks.values())) / len(checks)
         state.setdefault('agent_scores', {})[self.agent_name] = score
         state.setdefault('agent_gaps', {})[self.agent_name] = [name for name, ok in checks.items() if not ok]
         return score
 
-    def _fallback(self, state, ctx):
+    def _fallback(self, state: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
         missing = (state.get('nfr_check_detail') or {}).get('missing', [])
         return {'text': state.get(self.artifact_field, ''), 'degraded': True,
                 'note': f'quality gate below threshold; missing NFR patterns: {missing}'}
 
-    def _handle_error(self, error, state, ctx):
+    def _handle_error(self, error: Exception, state: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
         logging.error(f'[{self.agent_name}][{state.get("project_name", "?")}] {error}')
         state.setdefault('errors', []).append(f'{self.agent_name}: {error}')
         return state
@@ -333,14 +333,14 @@ class RequirementsAgent(SDLCAssistantAgent):
     agent_name = 'RequirementsAgent'
     artifact_field = 'spec'
 
-    def _system_prompt(self, state) -> str:
+    def _system_prompt(self, state: Dict[str, Any]) -> str:
         return ('You are a requirements architect. Produce the project specification: the '
                 'TypedDict/DTO schema, the NFR list with the enforcing mechanism for each, the '
                 'Clean Architecture layer map and the E2A class mapping. Return Markdown.\n'
                 f'Name every one of these NFRs: {", ".join(state.get("mandatory_nfrs", []))}.\n'
                 + self._declared(state))
 
-    def _evaluate_output(self, response, state, ctx) -> float:
+    def _evaluate_output(self, response: Any, state: Dict[str, Any], ctx: Any) -> float:
         text = _strip_fences(_text(response))
         state['spec'] = text
         absent = [n for n in state.get('mandatory_nfrs', []) if n.lower() not in text.lower()]
@@ -363,13 +363,13 @@ class CodeGenAgent(SDLCAssistantAgent):
              'business': ('generated_code', None, 'Generate the business-logic service on top of '
                           'the observability and NFR modules.')}
 
-    def _mode(self, state):
+    def _mode(self, state: Dict[str, Any]) -> Tuple[Any, ...]:
         return self.MODES.get(state.get('codegen_mode') or 'business', self.MODES['business'])
 
-    def _system_prompt(self, state) -> str:
-        return super()._system_prompt(state) + '\n' + self._mode(state)[2]
+    def _system_prompt(self, state: Dict[str, Any]) -> str:
+        return str(super()._system_prompt(state) + '\n' + self._mode(state)[2])
 
-    def _evaluate_output(self, response, state, ctx) -> float:
+    def _evaluate_output(self, response: Any, state: Dict[str, Any], ctx: Any) -> float:
         field, nfrs, _ = self._mode(state)
         text = _strip_fences(_text(response))
         state[field] = text
@@ -377,14 +377,14 @@ class CodeGenAgent(SDLCAssistantAgent):
                                     state.get('language', 'python'))
         state['nfr_check_detail'] = report
         state.setdefault('agent_scores', {})[f'{self.agent_name}:{state.get("codegen_mode") or "business"}'] = report['score']
-        return report['score']
+        return float(report['score'])
 
 
 class IaCAgent(SDLCAssistantAgent):
     agent_name = 'IaCAgent'
     artifact_field = 'generated_iac'
 
-    def _system_prompt(self, state) -> str:
+    def _system_prompt(self, state: Dict[str, Any]) -> str:
         return (f'You are a cloud infrastructure engineer. Generate Terraform for '
                 f'{state.get("project_name")} on {state.get("target_cloud")}: container compute, '
                 'load balancer, queue with a dead-letter queue, secrets, network. Variables for '
@@ -395,7 +395,7 @@ class IaCAgent(SDLCAssistantAgent):
                    if state.get('package_name') and state.get('language', 'python') == 'python' else '')
                 + (f'\nApp settings: {json.dumps(state["settings"])}' if state.get('settings') else ''))
 
-    def _evaluate_output(self, response, state, ctx) -> float:
+    def _evaluate_output(self, response: Any, state: Dict[str, Any], ctx: Any) -> float:
         text = _strip_fences(_text(response))
         state['generated_iac'] = text
         return self._score(state, {
@@ -409,14 +409,14 @@ class CICDAgent(SDLCAssistantAgent):
     agent_name = 'CICDAgent'
     artifact_field = 'generated_cicd'
 
-    def _system_prompt(self, state) -> str:
+    def _system_prompt(self, state: Dict[str, Any]) -> str:
         return ('You are a CI/CD engineer. Generate a GitHub Actions workflow: OIDC cloud auth '
                 '(id-token: write), build, tests, evaluation gate, image scan (Trivy), deploy and '
                 'automatic rollback. Return only YAML.'
                 + (' There is no Terraform in this project.' if _standalone(state) else '')
                 + '\n' + self._declared(state))
 
-    def _evaluate_output(self, response, state, ctx) -> float:
+    def _evaluate_output(self, response: Any, state: Dict[str, Any], ctx: Any) -> float:
         text = _strip_fences(_text(response))
         state['generated_cicd'] = text
         return self._score(state, {
@@ -435,7 +435,7 @@ class CodeCriticAgent(BaseAgent):
     Validation: _validate_code_critic_agent on the validation service."""
     agent_name = 'CodeCriticAgent'
 
-    def _build_messages(self, state, ctx) -> list:
+    def _build_messages(self, state: Dict[str, Any], ctx: Any) -> List[Any]:
         code = '\n\n'.join(state.get(k, '') for k in
                            ('generated_observability', 'generated_nfr_module', 'generated_code'))
         return [{'role': 'system', 'content':
@@ -445,7 +445,7 @@ class CodeCriticAgent(BaseAgent):
                 {'role': 'user', 'content':
                  f'Required NFRs: {", ".join(state.get("mandatory_nfrs", []))}\n\nCode:\n{code}'}]
 
-    def _evaluate_output(self, response, state, ctx) -> float:
+    def _evaluate_output(self, response: Any, state: Dict[str, Any], ctx: Any) -> float:
         gaps = []
         try:
             review = json.loads(_strip_fences(_text(response)) or '{}')
@@ -473,10 +473,10 @@ class CodeCriticAgent(BaseAgent):
                                   'broken': list(broken)}
         return score
 
-    def _fallback(self, state, ctx):
+    def _fallback(self, state: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
         return {'text': 'Code review failed. Regenerating with stricter NFR prompt.', 'degraded': True}
 
-    def _handle_error(self, error, state, ctx):
+    def _handle_error(self, error: Exception, state: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
         logging.error(f'[CodeCriticAgent] {error}')
         state.setdefault('errors', []).append(f'CodeCriticAgent: {error}')
         return state
@@ -537,7 +537,7 @@ def nfr_contract_tests(project_name: str, nfr_module_path: str) -> str:
     rendered from a template, never from a model. `nfr_module_path` is relative to the repo root."""
     from a2c_assets import read_template
     text = read_template('code/python/test_nfr_contract.py.tmpl')
-    return text.replace('{{project}}', project_name).replace('{{nfr_module_path}}', nfr_module_path)
+    return str(text.replace('{{project}}', project_name).replace('{{nfr_module_path}}', nfr_module_path))
 
 
 # ═══════════════════════════════════════════════════════════════ workflow
@@ -553,7 +553,7 @@ TOPOLOGY = [('RequirementsAgent', None), ('CodeGenAgent', 'nfr'), ('IaCAgent', N
 SEQUENCES = {'nfr_first': NFR_FIRST, 'topology': TOPOLOGY}
 
 
-def _sequence(name) -> list:
+def _sequence(name: str) -> List[Any]:
     """The declared order. A misspelled name is refused, never read as the other order (A2C-046)."""
     if not isinstance(name, str) or name not in SEQUENCES:
         raise ConfigurationError(f"a2c_sequence {name!r} is not known: use 'nfr_first' or 'topology'")
@@ -578,11 +578,11 @@ class SDLCAgentChain:
 
     OUTCOME = ('errors', 'status', 'response', 'outcome', 'failure', 'replayed', 'idempotency_status')
 
-    def __init__(self, agents: Dict[str, BaseAgent], writer: LocalArtifactWriter = None):
+    def __init__(self, agents: Dict[str, BaseAgent], writer: Optional[LocalArtifactWriter] = None) -> None:
         self.agents, self.writer = agents, writer or LocalArtifactWriter()
 
     @staticmethod
-    def _gaps(name, state, threshold) -> Optional[str]:
+    def _gaps(name: str, state: Dict[str, Any], threshold: float) -> Optional[str]:
         """Why the step's own check did not pass, or None."""
         score = state.get('agent_scores', {}).get(name)
         if score is None:                        # no check ran: only a fallback says that there is no answer
@@ -590,7 +590,7 @@ class SDLCAgentChain:
         gaps = state.get('agent_gaps', {}).get(name) or 'its own check'
         return None if score >= threshold else f'score {score:.2f} below {threshold}; missing: {gaps}'
 
-    def run(self, state, config=None, **kw):
+    def run(self, state: Dict[str, Any], config: Any = None, **kw: Any) -> Dict[str, Any]:
         config = config or {}
         cfg = a2c_settings(config)
         # v1.18.0 (A2C-039): without the outcome that an earlier call left in the same request
@@ -611,7 +611,7 @@ class SDLCAgentChain:
             versions = {f: LocalArtifactWriter.read_version(root, rel)
                         for f, rel in artifact_paths(state, config).items()}
 
-        def step(name, mode):
+        def step(name: str, mode: Optional[str]) -> Tuple[Dict[str, Any], bool]:
             if deadline:
                 deadline.check(f'{name}')
             state['codegen_mode'] = mode
@@ -678,7 +678,8 @@ class SDLCAgentChain:
         state['response'] = self._summary(state)
         return state
 
-    def _write(self, state, config, root, versions, failed_keys, base_key):
+    def _write(self, state: Dict[str, Any], config: Any, root: Any, versions: Dict[str, Any],
+               failed_keys: List[str], base_key: str) -> None:
         state['artifacts'], committed = {}, 0
         for field, rel in artifact_paths(state, config).items():
             if not state.get(field):
@@ -696,7 +697,7 @@ class SDLCAgentChain:
         state['outcome'] = PhysicalOutcome.COMMITTED.value if committed else None
 
     @staticmethod
-    def _remember(root, rel):
+    def _remember(root: Any, rel: str) -> None:
         """A2C-018: record each file as it is written, so that a build that never finishes still knows
         its own files. Without a2c_generated (this file copied into a project) there is no such record."""
         try:
@@ -707,7 +708,7 @@ class SDLCAgentChain:
             record_outputs(root, [rel])
 
     @staticmethod
-    def _fail(state, failed_keys, key, status):
+    def _fail(state: Dict[str, Any], failed_keys: List[str], key: str, status: str) -> Dict[str, Any]:
         state['status'] = status
         if key not in failed_keys:
             failed_keys.append(key)
@@ -715,7 +716,7 @@ class SDLCAgentChain:
         return state
 
     @staticmethod
-    def _summary(state):
+    def _summary(state: Dict[str, Any]) -> Dict[str, Any]:
         keys = ('generation_key', 'mandatory_nfrs', 'spec', 'generated_observability',
                 'generated_nfr_module', 'generated_nfr_tests', 'generated_code', 'generated_iac',
                 'generated_cicd', 'critic_report', 'artifacts', 'agent_scores', 'status', 'errors')
@@ -733,41 +734,41 @@ class SDLCWorkflow(BaseWorkflow):
 
     REQUIRED_NODES = ('RequirementsAgent', 'CodeGenAgent', 'IaCAgent', 'CICDAgent', 'CodeCriticAgent')
 
-    def __init__(self, config: Dict[str, Any] = None, agents: Dict[str, BaseAgent] = None,
-                 writer: LocalArtifactWriter = None):
+    def __init__(self, config: Optional[Dict[str, Any]] = None, agents: Optional[Dict[str, BaseAgent]] = None,
+                 writer: Optional[LocalArtifactWriter] = None) -> None:
         self.config = config or {}
         self.agents = agents or {'RequirementsAgent': RequirementsAgent(),
                                  'CodeGenAgent': CodeGenAgent(), 'IaCAgent': IaCAgent(),
                                  'CICDAgent': CICDAgent(), 'CodeCriticAgent': CodeCriticAgent()}
         self.writer = writer
 
-    def _build_workflow(self, config=None, **kwargs):
+    def _build_workflow(self, config: Any = None, **kwargs: Any) -> Any:
         seq = _sequence(resolve_config('a2c_sequence', config, kwargs))
         return {'nodes': list(self.agents), 'sequence': seq}
 
-    def _validate_workflow(self, workflow, config=None, **kwargs):
+    def _validate_workflow(self, workflow: Any, config: Any = None, **kwargs: Any) -> bool:
         return all(n in workflow['nodes'] for n in self.REQUIRED_NODES)
 
-    def _get_agent(self, intent, config=None, **kwargs):
+    def _get_agent(self, intent: str, config: Any = None, **kwargs: Any) -> 'SDLCAgentChain':
         return SDLCAgentChain(self.agents, self.writer)
 
-    def _generate_idempotency_key(self, state, config=None, **kwargs) -> str:
+    def _generate_idempotency_key(self, state: Dict[str, Any], config: Any = None, **kwargs: Any) -> str:
         return (f"a2c:{state.get('project_name')}:{state.get('project_type')}"
                 f":{state.get('target_cloud')}")
 
-    def _request_fingerprint(self, state, config=None, **kwargs) -> str:
+    def _request_fingerprint(self, state: Dict[str, Any], config: Any = None, **kwargs: Any) -> str:
         """The same request object may come again: what an earlier call left in it is not part of the request."""
-        return super()._request_fingerprint(
-            {k: v for k, v in state.items() if not (v and k in SDLCAgentChain.OUTCOME)}, config, **kwargs)
+        return str(super()._request_fingerprint(
+            {k: v for k, v in state.items() if not (v and k in SDLCAgentChain.OUTCOME)}, config, **kwargs))
 
-    def _replayable_result(self, state, config=None, **kwargs) -> Dict[str, Any]:
+    def _replayable_result(self, state: Dict[str, Any], config: Any = None, **kwargs: Any) -> Dict[str, Any]:
         return {'response': state.get('response'), 'outcome': state.get('outcome')}
 
-    def _physical_outcome(self, state, config=None, **kwargs):
+    def _physical_outcome(self, state: Dict[str, Any], config: Any = None, **kwargs: Any) -> Any:
         o = state.get('outcome')
         return PhysicalOutcome(o) if o else None
 
-    def _handle_error(self, error, state, config=None, **kwargs):
+    def _handle_error(self, error: Exception, state: Dict[str, Any], config: Any = None, **kwargs: Any) -> Dict[str, Any]:
         logging.error(f"[SDLCWorkflow][{state.get('project_name', '?')}] {error}")
         state.setdefault('errors', []).append(f'SDLCWorkflow: {error}')
         return state
@@ -778,7 +779,7 @@ class DevPlatformValidationService(BaseValidationService):
     """Runs before the workflow (validation tier). One _validate_<agent_name>
     per agent; failure is a ValidationResult, not an exception."""
 
-    def __init__(self, entitlement_policy=None):
+    def __init__(self, entitlement_policy: Any = None) -> None:
         self.entitlement_policy = entitlement_policy
         self.validator_registry = {
             'SDLCAssistantAgent': self._validate_sdlc_assistant_agent,
@@ -786,7 +787,8 @@ class DevPlatformValidationService(BaseValidationService):
             'CodeCriticAgent': self._validate_code_critic_agent,
         }
 
-    def _validate_sdlc_assistant_agent(self, state, config=None, **kwargs):
+    def _validate_sdlc_assistant_agent(self, state: Dict[str, Any], config: Any = None,
+                                       **kwargs: Any) -> Tuple[bool, List[str]]:
         required = ['project_name', 'project_type', 'mandatory_nfrs', 'target_cloud', 'tenant_id']
         errors = [f'missing field: {k}' for k in required if k not in state]
         name, kind = state.get('project_name'), state.get('project_type')     # both are part of the business key
@@ -798,11 +800,13 @@ class DevPlatformValidationService(BaseValidationService):
             errors.append('mandatory_nfrs must be a list')
         return (not errors, errors)
 
-    def _validate_code_critic_agent(self, state, config=None, **kwargs):
+    def _validate_code_critic_agent(self, state: Dict[str, Any], config: Any = None,
+                                    **kwargs: Any) -> Tuple[bool, List[str]]:
         errors = [f'missing field: {k}' for k in ('generated_nfr_module', 'mandatory_nfrs') if k not in state]
         return (not errors, errors)
 
-    def _enforce_entitlement_gate(self, agent_name, state, config=None, **kwargs):
+    def _enforce_entitlement_gate(self, agent_name: str, state: Dict[str, Any], config: Any = None,
+                                  **kwargs: Any) -> ValidationResult:
         """ABAC hook. Default: allow, unless an entitlement_policy callable
         (agent_name, state, config) -> (bool, reason) denies."""
         cid = state.get('correlation_id')
@@ -819,16 +823,16 @@ class CodeGenTool(BaseToolService):
     """Remote write of a generated file. Idempotency key: project + path."""
     tool_name = 'code_gen'
 
-    def _get_endpoint(self, config=None, tenant_id=None, **kwargs):
-        return resolve_config('tool_base_url', config, kwargs) + '/codegen/write'
+    def _get_endpoint(self, config: Any = None, tenant_id: Optional[str] = None, **kwargs: Any) -> str:
+        return str(resolve_config('tool_base_url', config, kwargs) + '/codegen/write')
 
-    def _build_payload(self, payload, config=None, **kwargs):
+    def _build_payload(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> Dict[str, Any]:
         return {'project_name': payload['project_name'], 'file_path': payload['file_path'],
                 'content': payload['content'], 'language': payload.get('language', 'python'),
                 'expected_version': payload.get('expected_version'),
                 'idempotency_key': f"{payload['project_name']}:{payload['file_path']}"}
 
-    def _validate_input(self, payload, config=None, **kwargs):
+    def _validate_input(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> bool:
         return all(k in payload for k in ('project_name', 'file_path', 'content'))
 
 
@@ -836,13 +840,13 @@ class IaCGenTool(BaseToolService):
     """Remote write of Terraform. Idempotency key: project + resource_type."""
     tool_name = 'iac_gen'
 
-    def _get_endpoint(self, config=None, tenant_id=None, **kwargs):
-        return resolve_config('tool_base_url', config, kwargs) + '/iac/write'
+    def _get_endpoint(self, config: Any = None, tenant_id: Optional[str] = None, **kwargs: Any) -> str:
+        return str(resolve_config('tool_base_url', config, kwargs) + '/iac/write')
 
-    def _build_payload(self, payload, config=None, **kwargs):
+    def _build_payload(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> Dict[str, Any]:
         return {**payload, 'idempotency_key': f"{payload.get('project_name')}:{payload.get('resource_type', 'main')}"}
 
-    def _validate_input(self, payload, config=None, **kwargs):
+    def _validate_input(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> bool:
         return 'terraform_hcl' in payload and len(payload['terraform_hcl']) > 100
 
 
@@ -850,13 +854,13 @@ class CICDGenTool(BaseToolService):
     """Remote write of a workflow. Idempotency key: project + workflow_name."""
     tool_name = 'cicd_gen'
 
-    def _get_endpoint(self, config=None, tenant_id=None, **kwargs):
-        return resolve_config('tool_base_url', config, kwargs) + '/cicd/write'
+    def _get_endpoint(self, config: Any = None, tenant_id: Optional[str] = None, **kwargs: Any) -> str:
+        return str(resolve_config('tool_base_url', config, kwargs) + '/cicd/write')
 
-    def _build_payload(self, payload, config=None, **kwargs):
+    def _build_payload(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> Dict[str, Any]:
         return {**payload, 'idempotency_key': f"{payload.get('project_name')}:{payload.get('workflow_name', 'ci')}"}
 
-    def _validate_input(self, payload, config=None, **kwargs):
+    def _validate_input(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> bool:
         y = payload.get('workflow_yaml', '')
         return 'id-token: write' in y and 'jobs:' in y and bool(re.search(r'deploy', y, re.I))
 
@@ -866,11 +870,11 @@ class TerraformValidateTool(BaseToolService):
     tool_name = 'terraform_validate'
     idempotency = False
 
-    def _get_endpoint(self, config=None, tenant_id=None, **kwargs):
-        return resolve_config('tool_base_url', config, kwargs) + '/terraform/validate'
+    def _get_endpoint(self, config: Any = None, tenant_id: Optional[str] = None, **kwargs: Any) -> str:
+        return str(resolve_config('tool_base_url', config, kwargs) + '/terraform/validate')
 
-    def _build_payload(self, payload, config=None, **kwargs):
+    def _build_payload(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> Dict[str, Any]:
         return {'terraform_hcl': payload['terraform_hcl']}
 
-    def _validate_input(self, payload, config=None, **kwargs):
+    def _validate_input(self, payload: Dict[str, Any], config: Any = None, **kwargs: Any) -> bool:
         return bool(payload.get('terraform_hcl'))

@@ -717,7 +717,7 @@ workflow = SDLCWorkflow(config=config, agents=agents)
 | `smoke_test_workflow_jobs.py` (v1.21.0) | The two jobs of `aidlc-verify.yml` and of `aidlc-scaffold.yml`, each in its own clone: code of a pull request that replaces the gate, or has the name of one of its modules, changes nothing; `verify` fails when the other job failed or did not run; Java; the pushed scaffold is the generated one. |
 | `smoke_test_critic_fixes.py` (v1.18.0) | Requirements that are not checked, scores outside 0 to 1, Python that does not compile, an unknown order, the generated log. |
 | `smoke_test_p0_fixes.py`, `smoke_test_contract_fixes.py`, `smoke_test_g2c_fixes.py` (v1.18.0 to v1.21.0) | P0 orders, wrong values and settings, clouds, monorepo workflows; contracts and settings; G2C keys, answers, foundation files and declarations. |
-| `smoke_test_project_commands.py` (v1.18.0, own CI step with Poetry) | A new Python project of every type installs, and the commands of its CI, `make test` and `make lint` pass. What A2C and G2C generate on top passes `ruff`; `mypy` does not pass there, because the generated E2A hooks have no type annotations. |
+| `smoke_test_project_commands.py` (v1.18.0, own CI step with Poetry) | A new Python project of every type installs, and the commands of its CI, `make test` and `make lint` pass. What A2C and G2C generate on top passes `make lint` too, with `mypy --strict` (v1.21.0). |
 | Field trial (v1.10.0) | Section 5.10: three pull requests on payment-reconciliation-engine, run by GitHub CI. |
 | `smoke_test_change.py` (39 checks) | On a generated service, with recorded model answers: the index and E2A's owned methods; edit refusals (owned method, outside the plan, records, versions, infrastructure without `--allow-infra`); a committed change (branch, author, trailers, files, record, origins, changelog, audit); branch reuse; a retry after a failing test; a failed verification (nothing committed, sources restored, patch and report); a declaration change refused with the way to declare it; an unknown target; a dirty tree; a declined plan; tests already red on the base commit. |
 
@@ -773,14 +773,14 @@ At the earlier baseline no A2C code existed: `BootstrapAndGenerateWorkflow`'s A2
 | G-1, INV-02/03 | `SDLCAssistantAgent._apply_policy` | L258 |
 | G-2 | `NFR_FIRST`, `TOPOLOGY`, `SDLCAgentChain.run` | L547, L549, L593 |
 | G-3, INV-07 | `CodeCriticAgent._evaluate_output`, `nfr_pattern_report` | L448, L194 |
-| G-4, INV-04 | `DevPlatformValidationService` | L777 |
+| G-4, INV-04 | `DevPlatformValidationService` | L778 |
 | G-5, INV-07 | `LocalArtifactWriter`, `SDLCAgentChain._write` | L486, L681 |
-| INV-01, INV-06 | `SDLCWorkflow` (inherits `execute`) | L725 |
+| INV-01, INV-06 | `SDLCWorkflow` (inherits `execute`) | L726 |
 | Declarations, upgrades (v1.2) | `a2c_settings`, `a2c_contracts`, `a2c_layout`, `a2c_upgrade`; `a2c_cli._prepare` | modules |
 | Change mode and provenance (v1.5, AD-01) | `a2c_change`, `a2c_change_java`, `a2c_provenance`, `a2c_signed_push`; `a2c_cli --commit`; `a2c_upgrade` origins | modules |
 | Managed coding agents (v1.10.0, B-4) | `a2c_standing_context`, `a2c_verify`; `a2c_cli.build`; `a2c_upgrade.generated_files` | modules |
 | Configuration | A2C keys registered | L57–73 |
-| Tools | `CodeGenTool` … `TerraformValidateTool` | L818–876 |
+| Tools | `CodeGenTool` … `TerraformValidateTool` | L822–876 |
 
 ## Appendix C. Challenges handled: traceability
 

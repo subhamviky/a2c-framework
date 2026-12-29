@@ -1070,7 +1070,7 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 |:---|:---|
 | `agents/<Agent>.java` | extends `com.subhamviky.e2a.agent.BaseAgent`; `buildMessages` (`null` for a deterministic agent), `evaluateOutput` checking the output schema and keeping only its declared fields (v1.14.5), `fallback`, `prepare` for reads, `act` for writes |
 | `workflow/<Workflow>.java` | `Steps.of(Step…, Route….materialStep())`; a step with a writing agent is always material (v1.14.5) |
-| `governance/ServiceGovernance.java` | the stages (`capacity`, `firewall`, `approval`; others refused) and each agent's tools. Since e2a-java 1.25.0 the firewall searches every text of the request; name exceptions in its fourth argument, for example `List.of("policy_text")` |
+| `governance/ServiceGovernance.java` | the stages (`capacity`, `firewall`, `approval`; others refused) and each agent's tools. Since e2a-java 1.28.0 the firewall searches every text of the request; name exceptions in its fourth argument, for example `List.of("policy_text")` |
 | `tools/<Tool>Tool.java` | `ToolService` stubs, `material()` for writes |
 | `<Agent>ContractTest.java` | an `AgentContract` (e2a-test) per agent |
 

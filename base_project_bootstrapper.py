@@ -46,10 +46,6 @@ _FORMS = {
 }
 _LINE_OR_CONTROL = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029]')
 
-# The tag of e2a-framework that holds a version of e2a-java, where the two numbers differ. The workflows aidlc-verify.yml
-# and aidlc-change.yml and the GitLab template have the same rule
-E2A_JAVA_TAGS = {'1.25.0': '1.28.0'}
-
 # v1.13.0: which request built this folder, and whether that run finished (A2C-001, A2C-002)
 SCAFFOLD_MARKER = Path('.a2c') / 'scaffold.json'
 # v1.18.0 (A2C-006): how an order arrived. The same order through another door is the same order
@@ -1037,6 +1033,20 @@ _WEB_TYPES = ('fastapi_microservice', 'langgraph_agent', 'lambda')     # a progr
 _DEV_TOOLS = ['pytest>=8.2', 'pytest-cov>=5.0', 'ruff>=0.5', 'mypy>=1.10']     # what make test and make lint run
 
 
+def _untyped_packages(request, deps) -> str:
+    """mypy for the installed libraries that have no types (A2C-097). `strict` stays on for the project's own code; a
+    class of E2A is `Any` for mypy, so extending one cannot be an error."""
+    own = any(re.sub(r'[-_.]+', '-', _dependency_name(d)) == 'e2a-framework' for d in deps)
+    untyped = (['e2a', 'e2a.*', 'e2a_base', 'e2a_simulated_llm'] if own else []) + (
+        ['e2a_orchestration.*'] if request.get('adaptive') else []) + (['boto3'] if request.get('settings') else []) + (
+        ['a2c_assets', 'a2c_generated'] if own and 'common' in (request.get('include_paths') or []) else [])     # used by a2c_base.py
+    if not untyped:
+        return ''
+    return (('disallow_subclassing_any = false      # E2A has no type information yet\n' if own else '')
+            + '\n[[tool.mypy.overrides]]             # libraries without type information\n'
+            f'module = {json.dumps(untyped)}\nignore_missing_imports = true\n')
+
+
 def _python_version(request) -> Tuple[str, str]:
     """(the number, the tag of the image) of runtime_version: 3.12 gives 3.12-slim, and a variant of the image
     that the request names is kept (3.12-slim, 3.12-slim-bookworm). Only the image knows variants (A2C-094)."""
@@ -1215,7 +1225,7 @@ target-version = "py{version.replace('.', '')}"
 [tool.mypy]
 python_version = "{version}"
 strict = true
-'''
+{_untyped_packages(request, deps)}'''
 
     def _generate_git_config(self, request, config=None, **kwargs) -> Dict[str, str]:
         return {
@@ -1744,7 +1754,6 @@ mvn test
         jv   = request.get('java_source_version', '21')
         port = int(request.get('port', 8080))
         e2a = request.get('e2a_java')      # D-01: e2a-java, built from E2A's tag (no package registry)
-        e2a = E2A_JAVA_TAGS.get(e2a, e2a)
         build = (f'''RUN apk add --no-cache maven git \\
  && git clone -q --depth 1 --branch v{e2a} https://github.com/subhamviky/e2a-framework.git /e2a \\
  && mvn -B -q -f /e2a/java/pom.xml install -DskipTests
@@ -1814,7 +1823,7 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
                 f'          java-version: "{jv}"\n          cache: maven\n'
                 + (f'      - name: Install e2a-java {request["e2a_java"]} (built from E2A\'s tag; no package registry)\n'
                    f'        run: |\n'
-                   f'          git clone -q --depth 1 --branch v{E2A_JAVA_TAGS.get(request["e2a_java"], request["e2a_java"])} '
+                   f'          git clone -q --depth 1 --branch v{request["e2a_java"]} '
                    f'https://github.com/subhamviky/e2a-framework.git "$RUNNER_TEMP/e2a"\n'
                    f'          mvn -B -q -f "$RUNNER_TEMP/e2a/java/pom.xml" install -DskipTests\n'
                    if request.get('e2a_java') else '')

@@ -341,6 +341,8 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                     f"Agent declaration: {json.dumps(spec)}\n"
                     f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
                     "Return only the source file.")
+        types = ('Annotate every parameter and return value: the project runs mypy --strict.\n'
+                 if request.get('runtime', 'python') == 'python' else '')
         if self._v12(request):
             spec = next(a for a in g2c_v12.normalize(request)['agents'] if a['name'] == request['agent_name'])
             return (f"Generate class {request['agent_name']} extending the E2A v1.2 BaseAgent (from e2a import "
@@ -350,14 +352,14 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                     "_act(state, ctx, io_modify), _handle_error(error, state, ctx).\n"
                     f"Agent declaration: {json.dumps(spec)}\n"
                     f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
-                    "Return only the source file.")
+                    f"{types}Return only the source file.")
         package = (f"Java package: {request['java_package']}\n"
                    if request.get('java_package') else '')
         return (f"Generate class {request['agent_name']} extending {base} for runtime "
                 f"{request['runtime']}. Import line: {self._import(request)}\n{package}"
                 f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
                 f"Mandatory NFRs: {request.get('mandatory_nfrs', [])}\n"
-                "Return only the source file.")
+                f"{types}Return only the source file.")
 
     def _evaluate_output(self, response, request, config=None, **kwargs):
         return self._critic_review(response, request, config)

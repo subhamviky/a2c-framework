@@ -23,7 +23,6 @@ from a2c_cli import E2A_REF, build
 from a2c_concurrency import InMemoryArtifactRegistry, InMemoryClaimStore, fingerprint_of
 from a2c_generated import changed_since_build
 from a2c_upgrade import upgrade
-from base_project_bootstrapper import E2A_JAVA_TAGS
 from base_generator_agent import SEMANTIC_REVIEW_PROMPT, _strip_fences
 from developer_platform_workflow import DeveloperPlatformWorkflow
 from e2a_abstract_class_generator import E2AAbstractClassGenerator
@@ -142,7 +141,7 @@ def a2c_015_dependencies():
     pom, v = (root / 'pom.xml').read_text(), g2c_java12.E2A_JAVA_VERSION
     check('A2C-015: Java gets e2a-core and e2a-test, and its CI and Dockerfile install e2a-java',
           all(f'<artifactId>{a}</artifactId>' in pom for a in ('e2a-core', 'e2a-test')) and f'<version>{v}</version>' in pom
-          and all(f'--branch v{E2A_JAVA_TAGS.get(v, v)} ' in (root / f).read_text() for f in ('Dockerfile', '.github/workflows/ci.yml')), pom)
+          and all(f'--branch v{v} ' in (root / f).read_text() for f in ('Dockerfile', '.github/workflows/ci.yml')), pom)
 
 
 def a2c_015_earlier_project():
