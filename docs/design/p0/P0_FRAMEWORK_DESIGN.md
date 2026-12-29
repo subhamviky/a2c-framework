@@ -249,7 +249,7 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `evaluation` | dict | `{set, redteam, threshold}` (from `a2c_sdlc.evaluation`; v1.2.1, Python on E2A v1.2): a generated `release/gate.py`, the evaluation files and a CI step. |
 | `evaluation_harness` | dict | v1.6.0: the declared agents and workflow (set by `aidlc-build`). With it the generated gate implements `_run_case` and the sets hold one runnable case per agent with an `expect` block (A2C design document, Section 8.10); without it the gate keeps the stubs that fail until written. |
 | `release_gate` | bool | Set by `aidlc-build` for an E2A v1.2 Python service: the CI runs E2A's generic release gate (v1.2.1). |
-| `e2a_java` | str | The e2a-java version (v1.2.1, set by `aidlc-build` for a Java v1.2 request): the generated CI and Dockerfile install e2a-java from E2A's tag before the build. |
+| `e2a_java` | str | The e2a-java version (v1.2.1, set by `aidlc-build` for a Java v1.2 request): the generated CI and Dockerfile install e2a-java from E2A's tag before the build. `E2A_JAVA_TAGS` names the tag where its number differs: e2a-java 1.25.0 is in `v1.28.0` (v1.21.0). |
 | `output_path` | str | Parent directory of the project root (request › config › env › `./`). |
 | `license` | str | `Apache-2.0` (default), `MIT`, `PROPRIETARY` (no file). Another one is refused in Step 2, before anything is written (v1.21.0). |
 | `git_init`, `include_docker`, `include_makefile`, `include_starter` | bool | Optional artifacts (default true). |
@@ -626,15 +626,15 @@ The defects recorded against the earlier baseline are fixed: the missing `a2c_co
 
 | Goal / invariant | Element | Anchor (`base_project_bootstrapper.py`) |
 |---|---|---|
-| G-1, INV-01 | `bootstrap()` | L359 |
-| G-3 | `resolve_scaffold_request`, `_resolve_config` | L220, L629 |
-| INV-02 | Step 2; `check_values` | L404, L241 |
-| G-4, INV-03 | Step 3 claim (`p0:` key) and fast path | L422 |
-| INV-04 | `__output_base`, `__project_dir`, `__is_already_scaffolded` | L885, L891, L908 |
-| INV-06 | `_validate_output` | L796 |
-| G-5, INV-07 | `__build_dev_request`; skip result | L966 |
-| Typed outcomes | `__not_owner` | L853 |
-| G-6 | `ProjectBootstrapperFactory` | L1877 |
-| Declarations (v1.2) | `maven_dependency`; settings and contracts in the starter files | L1001; L1479; `a2c_settings.py`, `a2c_contracts.py` |
-| Composition | `BootstrapAndGenerateWorkflow` | L1939 |
+| G-1, INV-01 | `bootstrap()` | L363 |
+| G-3 | `resolve_scaffold_request`, `_resolve_config` | L224, L633 |
+| INV-02 | Step 2; `check_values` | L408, L245 |
+| G-4, INV-03 | Step 3 claim (`p0:` key) and fast path | L426 |
+| INV-04 | `__output_base`, `__project_dir`, `__is_already_scaffolded` | L889, L895, L912 |
+| INV-06 | `_validate_output` | L800 |
+| G-5, INV-07 | `__build_dev_request`; skip result | L970 |
+| Typed outcomes | `__not_owner` | L857 |
+| G-6 | `ProjectBootstrapperFactory` | L1882 |
+| Declarations (v1.2) | `maven_dependency`; settings and contracts in the starter files | L1005; L1483; `a2c_settings.py`, `a2c_contracts.py` |
+| Composition | `BootstrapAndGenerateWorkflow` | L1944 |
 | Claim mechanics | `a2c_concurrency.ClaimGuard` | `a2c_concurrency.py` L167 |

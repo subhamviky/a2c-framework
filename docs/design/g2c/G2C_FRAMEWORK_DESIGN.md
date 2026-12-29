@@ -273,7 +273,7 @@ The `approved_agents` check of v1.1 skeletons is no longer generated: E2A v1.2's
 
 ### 5.7 Java on e2a-java (v1.2.1)
 
-Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C generates Java code against it, from the same declaration as Python (`harness.agents`, `workflow`, `governance`). Since v1.3 this is the only form of a Java `e2a_inherited` request; before, it had to ask for `"e2a_contract": "1.2"`. New services use e2a-java 1.25.0.
+Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C generates Java code against it, from the same declaration as Python (`harness.agents`, `workflow`, `governance`). Since v1.3 this is the only form of a Java `e2a_inherited` request; before, it had to ask for `"e2a_contract": "1.2"`. New services use e2a-java 1.25.0, from E2A's tag `v1.28.0`.
 
 **Table 4 — What a Java v1.2 request generates (`g2c_java12.py`)**
 
@@ -650,7 +650,7 @@ GeneratorFactory.register('e2a_tool', E2AToolServiceGenerator)
 | `smoke_test_g2c_contract.py` (55 checks; mostly `a2c_inherited`, the abstract-class path) | Template mode writes critic-passing files for all four runtimes; a structurally bad model reply is regenerated twice then fails final with nothing written; inherited generation with P0 inline (manifest, class inside the scaffold, base in `common/`, `dev_request` handoff, fresh flag); second project shares the base (two references, one creator) and compensation keeps it; `a2c_inherited` chain; package source; Java placement; P0 failure typed; factory config/register/unknown; runtime and NFR policy; JSON source; deadline interop; router endpoints and HTTP 400. |
 | `smoke_test_aidlc_integration.py` (18 checks) | E2A's AI-DLC orchestrator calls `DeveloperPlatformWorkflow(config=...)` on the real module and reaches `E2A_VERIFIED`. |
 | `smoke_test_g2c_v12.py` (29 checks) | Refusals (kind, unknown agent, stage, schema on a deterministic agent, a model agent that writes behind an approval); a three-agent request builds with the critic at 1.0; v1.2 hooks; deterministic agent without a model step, writes through `io_modify`; output schema validated; material tools; no application service; generated tests; strict conformance; one request through the generated workflow routes to the right agent; the E2A dependency; a single-agent request defaults to v1.2. |
-| `smoke_test_java12.py` (23 checks without Maven) | The Java files from the same declaration; refusals; more than ten agents and routes; field names with a quote or a backslash; in CI also `mvn verify` of the generated projects. |
+| `smoke_test_java12.py` (24 checks without Maven) | The Java files from the same declaration; refusals; more than ten agents and routes; field names with a quote or a backslash; in CI also `mvn verify` of the generated projects. |
 | `smoke_test_g2c_fixes.py` (248 checks, v1.18.0 to v1.21.0) | Keys and fingerprints, one order through several doors, old claims; declarations and routes; answers; foundation files; a class without its base; fields that would have no effect. |
 | `smoke_test_regenerate.py` | Files that somebody changed are never overwritten. |
 | CI job `declarations` (gcp) | The three-agent example passes its own generated tests. |
