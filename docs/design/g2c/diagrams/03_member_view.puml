@@ -18,6 +18,7 @@ abstract class BaseGeneratorAgent {
   #_apply_policy(request, config, **kw)
   #_existing_output(request, config) : List[str] | None
   #_changed_output(response, request, config) : List[str]
+  #_ignored_by_template(request)
   #_order(request) : dict
   #_project_name(request) : str
   #_prepare(request, config, **kw) : dict
@@ -26,6 +27,8 @@ abstract class BaseGeneratorAgent {
   #_fallback(request, config, **kw) : str
   #_handle_error(error, request, result, config, status) : GeneratorResult
   #_critic_review(response, request, config) : float
+  #_semantic_review(response, request, config, structural) : dict | None
+  #_generate_with_critic(...)
   #_write_file(root, path, content) : str
   #_infer(system, user, request, config, deadline, key, tenant, trace) : str
   ..private — framework-owned..

@@ -4,17 +4,19 @@ digraph G {
   edge [color="#2E4A6B", fontname="DejaVu Sans", fontsize=9.5];
   in [label="DevRequest (validated, tenant_id)", shape=note, fillcolor="#FFFFFF"];
   r [label="1 RequirementsAgent → spec"];
-  i [label="2 IaCAgent → generated_iac"];
+  i [label="2 IaCAgent → generated_iac  (not for standalone)"];
   o [label="3 CodeGenAgent (observability) → generated_observability"];
   d [label="4 CICDAgent → generated_cicd"];
   n [label="5 CodeGenAgent (nfr) → generated_nfr_module"];
   k [label="6 CodeCriticAgent → critic_report\nmin(model score, NFR pattern score)", fillcolor="#E6F4F5", color="#0F7C8C"];
   q [label="score ≥ 0.75 ?", shape=diamond, fillcolor="#FFFFFF", width=1.8];
+  c [label="after steps 1, 2 and 4: the step's own score and a secret scan\nbelow 0.75 → step again (≤ 2), then QUALITY_THRESHOLD_NOT_MET\npassword or key as text → SECRET_IN_ARTIFACT\nnothing written", fillcolor="#FFF8E1", color="#D4A017", width=4.6];
   w [label="LocalArtifactWriter → project_root\nconditional on the version read at start", fillcolor="#DCE8F5"];
   ok [label="status GENERATED · outcome COMMITTED", fillcolor="#E3F1E3", color="#3B7D3B"];
   f [label="CRITIC_THRESHOLD_NOT_MET\nnothing written", fillcolor="#FBE9E7", color="#C0504D", width=2.6];
   in->r->i->o->d->n->k->q; q->w [label="yes"]; w->ok;
-  q->n [style=dashed, label=" no, ≤ 2 regenerations\n of the NFR module\n with critic findings", constraint=false];
+  q->n [style=dashed, label=" no, ≤ 2 regenerations\n of the NFR module (and of the\n observability module when it\n does not compile)\n with critic findings", constraint=false];
   q->f [label="no, after 2"];
   {rank=same; q; f}
+  {rank=same; i; c} i -> c [style=dashed, arrowhead=none];
 }

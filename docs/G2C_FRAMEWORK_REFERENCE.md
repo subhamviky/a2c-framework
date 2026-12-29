@@ -18,9 +18,9 @@ Author: Subham Gupta, Staff Architect & AI Architect
 
 The G2C (Generate-to-Class) Framework is the top layer of the framework stack. It provides a set of agentic AI generator classes that use LLM calls to generate E2A abstract classes, A2C abstract classes, and their concrete inherited implementations. Every generator class is written in Python. Every generated output is runtime-agnostic — Python, Java, Node, or Go — determined entirely by the `runtime` parameter in the request.
 
-A developer who needs a new E2A agent, an A2C SDLC workflow, or a complete scaffolded project provides a single JSON config or natural-language prompt. G2C resolves or generates the abstract class, scaffolds the project structure via P0, generates the business logic via LLM, validates the output through a `GeneratorCriticAgent` quality gate, and writes all files. One call. One result.
+A developer who needs a new E2A agent, an A2C SDLC workflow, or a complete scaffolded project provides a single JSON config or natural-language prompt. G2C resolves or generates the abstract class, scaffolds the project structure via P0, generates the class via LLM (or from templates), validates the output through a `GeneratorCriticAgent` quality gate, and writes all files. One call. One result.
 
-> **The Self-Referential Design Principle.** All G2C generator classes are themselves E2A-governed agents. Every generator inherits from `BaseGeneratorAgent`, which follows the same Template Method Pattern as E2A's `BaseAgent`: one PUBLIC entry point (`generate()`), PROTECTED domain hooks, and PRIVATE infrastructure methods (`__write_file`, `__ensure_idempotency`) and a model call delegated to a `BaseLLMAgentService`. The agent is governed by E2A. The output follows E2A. The framework stack is self-generating.
+> **The Self-Referential Design Principle.** All G2C generator classes are themselves E2A-governed agents. Every generator inherits from `BaseGeneratorAgent`, which follows the same Template Method Pattern as E2A's `BaseAgent`: one PUBLIC entry point (`generate()`), PROTECTED domain hooks, PRIVATE infrastructure methods (`__write_file`, `__generate_key`) and a model call delegated to a `BaseLLMAgentService`. The agent is governed by E2A. The output follows E2A. The framework stack is self-generating.
 
 | Layer | Framework | Entry Point | What it produces | Built on |
 |:---|:---|:---|:---|:---|
@@ -39,8 +39,8 @@ G2C provides four generator classes, each with a single responsibility:
 |:---|:---|:---|:---|
 | `E2AAbstractClassGenerator` | `'e2a_abstract'` | `e2a_base.py` or `E2ABase.java` — the E2A abstract class foundation | No — standalone file only |
 | `A2CAbstractClassGenerator` | `'a2c_abstract'` | `a2c_base.py` — `SDLCAssistantAgent`, `DevRequest`, `SDLCWorkflow` | No — standalone file only |
-| `E2AInheritedClassGenerator` | `'e2a_inherited'` | Abstract class (if needed) + P0 project scaffold + inherited agent/workflow class | Yes |
-| `A2CInheritedClassGenerator` | `'a2c_inherited'` | E2A + A2C abstract classes (if needed) + P0 scaffold + `SDLCAssistantAgent` subclass | Yes |
+| `E2AInheritedClassGenerator` | `'e2a_inherited'` | Agents on the installed E2A library, with their workflow, governance, tools and tests (Python, Java) + P0 project scaffold | Yes, when `scaffold` is given |
+| `A2CInheritedClassGenerator` | `'a2c_inherited'` | E2A + A2C abstract classes (if needed) + P0 scaffold + `SDLCAssistantAgent` subclass | Yes, when `scaffold` is given |
 
 ### 2.2 BaseGeneratorAgent — Shared Base
 
@@ -48,18 +48,18 @@ All four generators inherit from `BaseGeneratorAgent(ABC)`. Cross-cutting concer
 
 ### 2.3 Runtime Agnosticism
 
-The generator class is written in Python. The generated output is runtime-agnostic. The same `E2AAbstractClassGenerator` instance generates a Python abstract class or a Java abstract class based solely on `request['runtime']`. The generator never executes, compiles, or imports the code it generates. The `_write_output()` method writes the LLM response string to a file with the runtime-correct extension.
+The generator class is written in Python. The generated output is runtime-agnostic. The same `E2AAbstractClassGenerator` instance generates a Python abstract class or a Java abstract class based solely on `request['runtime']`. The generator never executes or imports the code it generates; the critic only checks its syntax, and compiles Java that needs nothing but its base. The `_write_output()` method writes the LLM response string to a file with the runtime-correct extension.
 
 | request['runtime'] | Output file | Language pattern | Import style in generated code |
 |:---|:---|:---|:---|
-| `'python'` | `e2a_base.py` | Python 3.x ABC with `@abstractmethod` decorators | `from common.e2a_base import BaseAgent` |
+| `'python'` | `e2a_base.py` | Python 3.x ABC with `@abstractmethod` decorators | `from common.e2a_base import BaseAgent`; `from e2a import BaseAgent` in an `e2a_inherited` class |
 | `'java'` | `E2ABase.java` | Java 21 abstract class with final template methods | `import com.company.common.E2ABase.BaseAgent` |
 | `'node'` | `e2aBase.ts` | TypeScript abstract class with abstract methods | `import { BaseAgent } from './e2aBase'` |
 | `'go'` | `e2a_base.go` | Go interface + struct with embedded base methods | `import 'github.com/org/e2a'` |
 
 ### 2.4 Abstract Class Source — Three Modes
 
-For inherited class generators, the abstract class can come from three sources. If `abstract_class_source` is not provided, it defaults to `'generate'` — the abstract class is created automatically before the inherited class generation begins.
+For `a2c_inherited`, the abstract class can come from three sources. An `e2a_inherited` class always takes it from the installed library (`package`, with `e2a` in Python and `com.subhamviky.e2a` in Java); another value has no effect (since v1.3.0). If `abstract_class_source` is not provided, it defaults to `'generate'` — the abstract class is created automatically before the inherited class generation begins.
 
 | Source mode | When to use | abstract_class_source value |
 |:---|:---|:---|
@@ -69,19 +69,19 @@ For inherited class generators, the abstract class can come from three sources. 
 
 ### 2.5 System Prompt Auto-Build
 
-The system prompt encoding E2A NFR guardrails, governance, and reliability patterns is always auto-built from versioned prompt files stored in `prompts/`. Whether or not `system_prompt_additions` is provided by the developer, the full E2A framework specification is always present in the system prompt. `system_prompt_additions` only adds domain/team-specific rules on top of the mandatory base.
+The system prompt encoding E2A NFR guardrails, governance, and reliability patterns is always auto-built from versioned prompt files stored in `a2c_assets/prompts/`. Whether or not `system_prompt_additions` is provided by the developer, the full E2A framework specification is always present in the system prompt. `system_prompt_additions` only adds domain/team-specific rules on top of the mandatory base.
 
 ### 2.6 Abstract Class Distribution — Standalone vs Library
 
 Abstract classes can be distributed as standalone files or as published packages. G2C supports both distribution modes through the `abstract_class_source` field. Publishing as a library is a separate CI/CD concern outside the generator scope.
 
-| Aspect | Standalone file (current) | Library package (design supported) |
+| Aspect | Standalone file | Library package |
 |:---|:---|:---|
 | abstract_class_source | `'generate'` or `'path'` | `'package'` |
 | Location | `common/` directory in project repo | Installed pip/Maven dependency |
-| Import style | `from common.e2a_base import BaseAgent` | `from e2a_framework import BaseAgent` |
+| Import style | `from common.e2a_base import BaseAgent` | `from e2a import BaseAgent` |
 | Multi-team sharing | Copy `common/` file to each repo | All teams install same package version |
-| G2C support | Fully implemented | Design supported via `'package'` source mode; publishing out of scope now |
+| G2C support | `a2c_inherited` | Both inherited types, through the `'package'` source mode; publishing is out of scope |
 
 ### 2.7 Quality Gate on All Paths
 
@@ -98,7 +98,7 @@ class GeneratorRequest(TypedDict, total=False):
     # ── Universal (all generators) ─────────────────────────────────────────
     generator_type: str        # 'e2a_abstract' | 'a2c_abstract'
                                # | 'e2a_inherited' | 'a2c_inherited'
-    source: str                # 'json' | 'prompt' | 'inline' (default: 'inline')
+    source: str                # 'json' | 'inline' (default: 'inline'); free text goes in user_prompt
     config_path: str           # path to generator-config.json (if source='json')
     runtime: str               # 'python' | 'java' | 'node' | 'go'
     runtime_version: str       # '3.12' | '21' | '20' | '1.22'
@@ -109,6 +109,8 @@ class GeneratorRequest(TypedDict, total=False):
     team: str                  # team name for governance scoping
     company: str               # company name for governance scoping
     output_path: str           # base output directory
+    tenant_id: str             # scopes the claim; required with config['llm_service']
+    deadline_ms: int           # remaining budget; caps every wait
     # ── Prompt customisation ───────────────────────────────────────────────
     system_prompt_additions: str  # domain NFRs, governance rules to add to base prompt
     user_prompt: str           # developer natural-language requirement
@@ -126,8 +128,8 @@ class GeneratorRequest(TypedDict, total=False):
     package_name: str          # if abstract_class_source='package'
     scaffold: dict             # ScaffoldRequest from P0 Framework
     # ── LLM config ─────────────────────────────────────────────────────────
-    model_id: str              # main model (default: claude-3-5-sonnet)
-    critic_model_id: str       # quality gate (default: claude-3-haiku)
+    model_id: str              # main model (default: the one of config['llm_service'])
+    critic_model_id: str       # turns on the semantic review of the critic (default: none)
     # ── Written by generator (do not supply) ───────────────────────────────
     generator_key: str         # idempotency key: name:type:runtime:platform[:project]
     generated_files: List[str] # absolute paths of all created files
@@ -168,7 +170,7 @@ Based on default behaviour rules: if `abstract_class_source` is not provided it 
 |:---|:---|:---|
 | `E2AAbstractClassGenerator` | generator_type, runtime, output_path | idempotency=True, async_mode=True, system prompt from versioned file |
 | `A2CAbstractClassGenerator` | generator_type, runtime, output_path | Same as above + E2A abstract class resolved automatically |
-| `E2AInheritedClassGenerator` | generator_type, runtime, agent_name, output_path | abstract_class_source='generate', P0 scaffold from defaults, system prompt from file |
+| `E2AInheritedClassGenerator` | generator_type, runtime, agent_name, output_path | The installed E2A library as base, system prompt from file; without `scaffold` only the class |
 | `A2CInheritedClassGenerator` | generator_type, runtime, agent_name, output_path | Same + E2A and A2C abstract classes generated if not provided |
 
 ## 4. BaseGeneratorAgent — Abstract Base Class
@@ -181,7 +183,7 @@ Based on default behaviour rules: if `abstract_class_source` is not provided it 
 | `idempotency` | bool | True | Same generator_key = skip. Set False to regenerate an existing output. |
 | `APPROVED_RUNTIMES` | List[str] | `['python','java','node','go']` | Validated against `request['runtime']` at Step 3 |
 | `APPROVED_GENERATOR_TYPES` | List[str] | `['e2a_abstract','a2c_abstract','e2a_inherited','a2c_inherited']` | Governance allow-list |
-| `PROMPT_DIR` | str | `'prompts/'` | Base directory for versioned system prompt files |
+| `PROMPT_DIR` | str | `'prompts/'` | Base directory for versioned system prompt files; without such a folder, the ones in the package (`a2c_assets/prompts/`) |
 
 ### 4.2 Method Contract Table
 
@@ -189,7 +191,7 @@ Based on default behaviour rules: if `abstract_class_source` is not provided it 
 |:---|:---|:---|:---|
 | PUBLIC | `generate(request, config, **kwargs)` | GeneratorResult | Single entry point. Fixed 12-step sequence. Never override in subclasses. |
 | ABSTRACT | `_validate_request(request, config, **kwargs)` | bool | Check required fields for this generator type. Return False to abort. |
-| PROTECTED | `_resolve_config(request, config, **kwargs)` | GeneratorRequest | Load from JSON file or LLM prompt if source != inline. |
+| PROTECTED | `_resolve_config(request, config, **kwargs)` | GeneratorRequest | Load from a JSON file if source is `json`; `prompt` is refused (free text goes in `user_prompt`). |
 | PROTECTED | `_build_system_prompt(request, config, **kwargs)` | str | Load versioned base prompt + merge system_prompt_additions. |
 | ABSTRACT | `_build_user_prompt(request, config, **kwargs)` | str | Construct developer-facing user prompt from request fields. |
 | PROTECTED | `_apply_policy(request, config, **kwargs)` | None | Governance: approved runtime, approved generator type, NFR allow-lists. |
@@ -200,7 +202,6 @@ Based on default behaviour rules: if `abstract_class_source` is not provided it 
 | PROTECTED | `_prepare(request, config, **kwargs)` | dict | Inherited generators only: resolve the abstract class and run P0 after the claim (steps 5-8 of Section 7.2). The base default does nothing. |
 | PROTECTED | `_handle_error(error, request, result, config, **kwargs)` | GeneratorResult | Log error, append to errors[], return safe result. |
 | PROTECTED (base-owned) | `_infer(system_prompt, user_prompt, request, config, deadline, idempotency_key, tenant_id, trace_id)` | str | The only model call. Delegates to `config['llm_service']` (a `BaseLLMAgentService`) with the tenant, deadline and an attempt-scoped idempotency key; a rejected or failed call raises the retryable `InferenceRejected`. No provider routing or SDK code in the generator. In template mode it returns `_template_output()`. |
-| PRIVATE | `__ensure_idempotency(request)` | str | Returns generator_key. Skip `generate()` if already generated. |
 | PRIVATE | `__track_tokens(messages)` | int | FinOps token count for budget enforcement. |
 | PROTECTED (base-owned) | `_write_file(root, path, content)` | str | Idempotent file writer. Returns absolute path. |
 | PRIVATE | `__generate_key(request)` | str | Business idempotency key: name:type:runtime:platform, plus :project with a scaffold |
@@ -210,7 +211,7 @@ Based on default behaviour rules: if `abstract_class_source` is not provided it 
 
 | Step | Action | Condition |
 |:---|:---|:---|
-| 1 | Resolve config from source (JSON/prompt/inline) | If source != 'inline' |
+| 1 | Resolve config from source (JSON) | If source = 'json' |
 | 2 | Validate `GeneratorRequest` via `_validate_request()` | Always — False aborts with ValueError |
 | 3 | Governance approval check (runtime, generator_type in approved lists) | Always |
 | 4 | Atomic idempotency claim on `g2c:<generator_key>` (tenant-scoped); a replay returns the stored result | Only if self.idempotency = True |
@@ -288,15 +289,15 @@ Generates the E2A base abstract class file — the foundation layer of a new E2A
 | generator_type (request field) | `'e2a_abstract'` |
 | Output — Python | `e2a_base.py` containing `BaseAgent`, `BaseWorkflow`, `BaseRAGPipeline`, `BaseToolService`, `BaseLLMAgentService`, and four Foundation interfaces |
 | Output — Java | `E2ABase.java` with abstract classes and final template methods |
-| System prompt file | `prompts/e2aabstractclassgenerator_system_v1.txt` |
-| Critic validates | All 9 abstract classes present; governed entry points only (`run()` / `execute()` not overridden); all access modifiers correct; NFR matrix complete in base class |
+| System prompt file | `a2c_assets/prompts/e2aabstractclassgenerator_system_v1.txt` |
+| Critic validates | All 9 abstract classes present, abstract hooks marked, the source parses (Section 9.2) |
 
 ### 5.2 System Prompt — E2A Abstract Generator
 
 The system prompt encodes the complete E2A framework specification. It is loaded from the versioned file and formatted with runtime-specific values. Even if `system_prompt_additions` is empty, the full E2A specification is always present.
 
 ```text
-# prompts/e2aabstractclassgenerator_system_v1.txt (structure -- full content in repo)
+# a2c_assets/prompts/e2aabstractclassgenerator_system_v1.txt (structure -- full content in repo)
 You are a Principal Cloud Architect generating production-grade {runtime} code.
 Generate the E2A Architecture Framework base abstract class file.
 
@@ -338,33 +339,26 @@ ADDITIONAL NFRs: {system_prompt_additions}
 ### 5.3 Key Method Overrides
 
 ```python
-class E2AAbstractClassGenerator(BaseGeneratorAgent):
+class E2AAbstractClassGenerator(BaseGeneratorAgent):          # shortened
     generator_name = 'E2AAbstractClassGenerator'
+    generator_type = critic_type = 'e2a_abstract'
 
     def _validate_request(self, request, config=None, **kwargs) -> bool:
-        return all(k in request for k in ['runtime', 'output_path'])
-
-    def _resolve_config(self, request, config=None, **kwargs) -> GeneratorRequest:
-        if request.get('source') == 'json':
-            loaded = self._BaseGeneratorAgent__load_json_config(request['config_path'])
-            request.update(loaded)
-        return request
+        return all(k in request for k in ('runtime', 'output_path'))
 
     def _evaluate_output(self, response, request, config=None, **kwargs) -> float:
-        critic = GeneratorCriticAgent(config={'critic_type': 'e2a_abstract'})
-        return critic.score(response, request)
+        return self._critic_review(response, request, config)      # GeneratorCriticAgent
 
     def _write_output(self, response, request, config=None, **kwargs) -> List[str]:
-        filemap = {'python': 'e2a_base.py', 'java': 'E2ABase.java',
-                   'node': 'e2aBase.ts', 'go': 'e2a_base.go'}
-        fname = filemap.get(request.get('runtime','python'), 'e2a_base.py')
-        path = self._BaseGeneratorAgent__write_file(
-            request['output_path'], fname, response
-        )
-        return [path]
+        # python: e2a_base.py, java: E2ABase.java, node: e2aBase.ts, go: e2a_base.go
+        fname = T.ABSTRACT_FILES['e2a_abstract'][request['runtime']]
+        return [self._write_file(request['output_path'], fname, response)]
 
-    # _build_system_prompt and _build_user_prompt use base class helpers
-    # run() is NOT overridden -- inherits 12-step sequence from BaseGeneratorAgent
+    def _template_output(self, request, config=None, **kwargs) -> str:
+        return T.e2a_abstract(request.get('runtime', 'python'))    # template mode
+
+    # _resolve_config and _build_system_prompt are inherited
+    # generate() is NOT overridden -- inherits the 12-step sequence from BaseGeneratorAgent
 ```
 
 ## 6. A2CAbstractClassGenerator
@@ -378,50 +372,33 @@ Generates the A2C base abstract class file — `SDLCAssistantAgent`, `DevRequest
 | generator_name | `'A2CAbstractClassGenerator'` |
 | generator_type | `'a2c_abstract'` |
 | Output — Python | `a2c_base.py` containing `SDLCAssistantAgent`, `DevRequest` TypedDict, `SDLCWorkflow`, `CodeCriticAgent` |
-| System prompt file | `prompts/a2cabstractclassgenerator_system_v1.txt` |
+| System prompt file | `a2c_assets/prompts/a2cabstractclassgenerator_system_v1.txt` |
 | Requires | E2A abstract class content as LLM context — `abstract_class_source` applies |
-| Critic validates | `SDLCAssistantAgent` present, `DevRequest` TypedDict correct, `_apply_policy()` injects mandatory NFRs, `CodeCriticAgent` scores >= 0.75, `SDLCWorkflow` chains all 5 agents |
+| Critic validates | `SDLCAssistantAgent`, `DevRequest`, `SDLCWorkflow`, `CodeCriticAgent` and `_apply_policy` present, mandatory NFRs named (Section 9.2) |
 
 ### 6.2 Key Difference — Requires E2A Context
 
-`A2CAbstractClassGenerator` always includes the full `e2a_base.py` content in the system prompt so the LLM generates A2C classes that correctly extend `BaseAgent`. The `abstract_class_source` field determines how `e2a_base.py` is obtained. If a path is given and there is no file, the request is refused. If not provided, `E2AAbstractClassGenerator` is called first and the result is injected automatically.
+`A2CAbstractClassGenerator` includes the content of `e2a_base.py` (at most its first 20 000 characters) in the system prompt so the LLM generates A2C classes that correctly extend `BaseAgent`. The `abstract_class_source` field determines how `e2a_base.py` is obtained. If a path is given and there is no file, the request is refused. If not provided, `E2AAbstractClassGenerator` is called first and the result is injected automatically.
 
 ```python
-    def _build_system_prompt(self, request, config=None, **kwargs) -> str:
-        base = self.__load_prompt_file('a2cabstractclassgenerator_system_v1.txt')
-        # Load E2A abstract class content for LLM context
-        e2a_content = self.__resolve_abstract_class_content(request, config)
-        additions = request.get('system_prompt_additions', '')
-        return base.format(
-            runtime=request.get('runtime','python'),
-            runtime_patterns=RUNTIME_PATTERNS.get(request.get('runtime','python')),
-            e2a_abstract_class=e2a_content,   # full e2a_base.py injected
-            idempotency=request.get('idempotency', True),
-            async_mode=request.get('async_mode', True),
-            system_prompt_additions=additions
-        )
-
-    def __resolve_abstract_class_content(self, request, config) -> str:
-        src = request.get('abstract_class_source', 'generate')  # default: generate
-        if src == 'path':
-            with open(request['abstract_class_path']) as f: return f.read()
-        elif src == 'package':
-            return f'# Package: {request["package_name"]} -- import from installed lib'
-        else:  # 'generate'
+    # shortened: _prepare() runs after the claim, _abstract_context() fills {abstract_class_content}
+    def _prepare(self, request, config=None, **kwargs) -> dict:
+        if request.get('abstract_class_source', 'generate') == 'generate':
             result = E2AAbstractClassGenerator(config=config).generate(
-                {**request.get('abstract_class_config',{}),
-                 'generator_type':'e2a_abstract',
-                 'output_path': request.get('output_path','./') + 'common/'},
-                config
-            )
-            with open(result['generated_files'][0]) as f: return f.read()
+                {'generator_type': 'e2a_abstract', 'runtime': request['runtime'],
+                 'output_path': request['output_path'], ...}, config)
+            request['abstract_class_path'] = result['generated_files'][0]
+        return {}
+
+    def _abstract_context(self, request) -> str:
+        return Path(request['abstract_class_path']).read_text(encoding='utf-8')[:20000]
 ```
 
 ## 7. E2AInheritedClassGenerator
 
 ### 7.1 Purpose and Output
 
-Generates a complete E2A inherited class project in a single call: resolves or generates the abstract class, runs P0 scaffolding to create the project structure, then generates the concrete inherited agent/workflow/RAG/tool class implementing the developer's business logic.
+Generates a complete E2A project in a single call: runs P0 scaffolding to create the project structure, when `scaffold` is given, then generates the agents and what surrounds them on the installed E2A library.
 
 > **v1.2.** For Python, the default `e2a_contract` is `"1.2"`: the abstract class is not generated (the project depends on the `e2a` package, `e2a-framework` at the version that A2C pins), and `harness.agents`, `harness.workflow` and `harness.governance` generate several agents, a declared workflow, a governance service, validation stubs, tool stubs and contract tests in one call (Section 18). `"e2a_contract": "1.1"` kept the output described here until A2C v1.3.0, which removes it (E2A v1.3 refuses the v1.1 hooks). Since v1.3.0 Java defaults to `"1.2"` too, against e2a-java. The abstract-class chain described here remains for `a2c_inherited` (E2A base, A2C base, SDLC subclass) and for the standalone `e2a_abstract` generator.
 
@@ -429,32 +406,35 @@ Generates a complete E2A inherited class project in a single call: resolves or g
 |:---|:---|
 | generator_name | `'E2AInheritedClassGenerator'` |
 | generator_type | `'e2a_inherited'` |
-| Output | Abstract class file in `common/` + full P0 project scaffold + inherited class file(s) |
-| System prompt file | `prompts/e2ainheritedclassgenerator_system_v1.txt` |
-| Critic validates | Inherits from correct base, all required protected methods overridden, `run()` NOT overridden, NFRs in code not comments, no direct `__private` calls |
+| Output | Full P0 project scaffold + agent, workflow, governance, validation, tool and test files (Section 18.2); no abstract class file |
+| System prompt file | `a2c_assets/prompts/e2ainheritedclassgenerator_system_v1.txt` |
+| Critic validates | Has a base class, required hooks overridden, `run()` NOT overridden, no direct `__private` calls, no R1 finding (Section 9.2) |
 
 ### 7.2 Internal Execution Phases
 
 | Phase | Steps | What happens |
 |:---|:---|:---|
 | Setup | 1–4 | Resolve config, validate, governance check, idempotency |
-| Abstract class resolution | 5–6 | Resolve `e2a_base.py` via generate/path/package; place in project's `common/` directory |
-| P0 scaffold | 7–8 | Call `ProjectBootstrapperFactory.create(request['scaffold']).bootstrap()`; creates pyproject.toml/pom.xml, directories, Dockerfile, Makefile |
+| Abstract class resolution | 5–6 | `a2c_inherited`: resolve the base files via generate/path/package. `e2a_inherited`: nothing to do, the library is the base |
+| P0 scaffold | 7–8 | Call `ProjectBootstrapperFactory.create(request['scaffold']).bootstrap()`; creates pyproject.toml/pom.xml, directories, Dockerfile, Makefile; then the base files are copied to the project's `common/` |
 | Logic generation | 9–11 | Build system prompt (E2A rules + abstract class content + domain context); build user prompt; call `_infer()` |
 | Quality gate | 12 | `GeneratorCriticAgent` validates inherited class structure; fallback if score < 0.75 |
 | Output | 13–14 | Write inherited class file into scaffolded project; latency SLO + observability log |
 
 ### 7.3 Abstract Class Directory Placement
 
-When the abstract class is generated (`source='generate'`) or loaded from a path, it is placed in the project's `common/` directory. The generated inherited class uses the correct import pattern for the runtime:
+This holds for `a2c_inherited`. When the abstract classes are generated (`source='generate'`) or loaded from a path, they are placed in the project's `common/` directory, in Java in the Maven source tree. The generated inherited class uses the correct import pattern for the runtime:
 
 ```python
-# Python -- abstract class at {project_root}/common/e2a_base.py
-from common.e2a_base import BaseAgent, AgentState
+# Python, a2c_inherited -- abstract class at {project_root}/common/a2c_base.py
+from common.a2c_base import SDLCAssistantAgent
 
-class SettlementAgent(BaseAgent):
-    agent_name = 'SettlementAgent'
+class SettlementSDLCAgent(SDLCAssistantAgent):
+    agent_name = 'SettlementSDLCAgent'
     ...
+
+# Python, e2a_inherited -- the installed library
+from e2a import BaseAgent
 ```
 
 ```java
@@ -470,7 +450,7 @@ public class SettlementAgent extends BaseAgent {
 ### 7.4 System Prompt Design — Inherited Class
 
 ```text
-# prompts/e2ainheritedclassgenerator_system_v1.txt (structure)
+# a2c_assets/prompts/e2ainheritedclassgenerator_system_v1.txt (structure)
 You are a Principal Cloud Architect generating a production-grade {runtime}
 inherited class that extends the E2A abstract class below.
 
@@ -501,9 +481,9 @@ Generates a complete A2C inherited class project: resolves or generates both the
 | generator_name | `'A2CInheritedClassGenerator'` |
 | generator_type | `'a2c_inherited'` |
 | Output | E2A abstract class + A2C abstract class + P0 scaffold + `SDLCAssistantAgent` subclass |
-| System prompt file | `prompts/a2cinheritedclassgenerator_system_v1.txt` |
+| System prompt file | `a2c_assets/prompts/a2cinheritedclassgenerator_system_v1.txt` |
 | Requires | Both e2a_base and a2c_base as LLM context — both resolved via `abstract_class_source` |
-| Critic validates | Extends `SDLCAssistantAgent`, `_apply_policy()` injects team-specific NFRs, `DevRequest` fields correct, `run()` not overridden |
+| Critic validates | Extends `SDLCAssistantAgent`, `_build_messages` and `_evaluate_output` overridden, `run()` not overridden |
 
 ### 8.2 Key Difference — Requires Both E2A and A2C Context
 
@@ -511,21 +491,21 @@ The system prompt for `A2CInheritedClassGenerator` includes both `e2a_base.py` a
 
 ```python
 # Generated A2C inherited class (Python example):
-from a2c_base import SDLCAssistantAgent
+from common.a2c_base import SDLCAssistantAgent
 
 class FinancialSettlementSDLCAgent(SDLCAssistantAgent):
     agent_name = 'FinancialSettlementSDLCAgent'
 
-    def _apply_policy(self, state, config=None, **kwargs) -> None:
+    def _apply_policy(self, state, ctx) -> None:
         # Call parent to inject A2C mandatory NFRs first
-        super()._apply_policy(state, config, **kwargs)
+        super()._apply_policy(state, ctx)
         # Add team-specific NFRs on top
         team_nfrs = ['DoubleEntryLedgerInvariant', 'SagaCompensation', 'AuditTrail']
         for nfr in team_nfrs:
             if nfr not in state.get('mandatory_nfrs', []):
                 state['mandatory_nfrs'].append(nfr)
 
-    def _build_messages(self, state, config=None, **kwargs) -> list:
+    def _build_messages(self, state, ctx) -> list:
         # Domain-specific generation context
         return [
             {'role':'system','content': f'Generate a transportation financial settlement '
@@ -538,31 +518,28 @@ class FinancialSettlementSDLCAgent(SDLCAssistantAgent):
 
 ### 9.1 Purpose
 
-`GeneratorCriticAgent` validates the structural correctness of every generated class. It is called at Step 9 of every generator's sequence. A score below 0.75 triggers `_fallback()` and regeneration. The critic is itself an E2A-governed agent inheriting from `BaseAgent`, using a cheaper model (e.g. claude-3-haiku) for cost efficiency. Since v1.14.1 one broken gateway rule (an agent-level `_validate_state`, an own semaphore or rate limiter, a provider SDK import or a direct provider call) also triggers it, whatever the score; comments and docstrings do not count. Python is checked on its syntax tree, so an alias hides nothing and a word in a text costs nothing; the vendor modules are the lists `VENDOR_MODULES` and `CLOUD_MODULES` in `generator_critic_agent.py`. A semantic review whose score is not from 0 to 1 counts as unreadable and scores 0.0.
+`GeneratorCriticAgent` validates the structural correctness of every generated class. It is called at Step 9 of every generator's sequence. A score below 0.75 triggers `_fallback()` and regeneration. Its rules are deterministic, so it needs no model. When a critic model is named (`critic_model_id` in the request or the config, or `GENERATOR_CRITIC_MODEL_ID`) and `config['llm_service']` is bound, that model reviews the class too, and the lower score counts (v1.6.0). Since v1.14.1 one broken gateway rule (an agent-level `_validate_state`, an own semaphore or rate limiter, a provider SDK import or a direct provider call) also triggers it, whatever the score; comments and docstrings do not count. Python is checked on its syntax tree, so an alias hides nothing and a word in a text costs nothing; the vendor modules are the lists `VENDOR_MODULES` and `CLOUD_MODULES` in `generator_critic_agent.py`. A semantic review whose score is not from 0 to 1 counts as unreadable and scores 0.0.
 
 ### 9.2 Critic Types and Validation Rules
 
 | critic_type | Validates | Scoring |
 |:---|:---|:---|
-| `'e2a_abstract'` | All 9 abstract classes present; single public entry point per class; PROTECTED methods single-underscore; PRIVATE methods double-underscore; NFR enforcement in base class code, not comments; Foundation classes are interfaces with no shared implementation | Deduct 0.15 per missing class; 0.10 per access modifier violation |
-| `'a2c_abstract'` | `SDLCAssistantAgent` present; `DevRequest` TypedDict fields correct; `_apply_policy()` injects mandatory NFRs; `CodeCriticAgent` integration present; `SDLCWorkflow` chains all 5 agents | Same deduction model |
-| `'e2a_inherited'` | **v1.2 (contract 1.2):** the generated `src/` must pass `e2a.conformance --strict` (rules R1–R3, D1); the rules below apply to contract 1.1. Inherits from correct base; all required protected methods overridden; `run()` NOT overridden; no direct `__private` calls; NFR patterns in code | Deduct 0.25 if `run()` overridden; 0.15 per missing required override. A missing base class fails the gate by itself (A2C-102) |
-| `'a2c_inherited'` | Extends `SDLCAssistantAgent`; `_apply_policy()` injects team-specific NFRs without removing A2C mandatory ones; `DevRequest` fields appropriate to domain | Same as e2a_inherited |
+| `'e2a_abstract'` | All 9 abstract classes present; abstract hooks marked; the source parses (Java compiles when a JDK is there). The access rules and NFRs of Section 5.2 are asked for in the prompt, not checked here | Deduct 0.10 per missing class; 0.15 without `@abstractmethod` hooks (Python) |
+| `'a2c_abstract'` | `SDLCAssistantAgent`, `DevRequest`, `SDLCWorkflow`, `CodeCriticAgent` and `_apply_policy` present; mandatory NFRs named | Deduct 0.15 per missing element |
+| `'e2a_inherited'` | The class exists and has a base; `_build_messages` overridden, and with a model step `_evaluate_output` and `_fallback`; `run()`, `execute()` and `retrieve()` NOT overridden; no direct `__private` calls; no R1 finding of `e2a.conformance`. The generated project then runs `e2a.conformance --strict` over `src/` in its own tests | Deduct 0.15 per missing override, overridden entry point or finding; 0.5 without the class. A missing base class fails the gate by itself (A2C-102) |
+| `'a2c_inherited'` | As e2a_inherited, and extends `SDLCAssistantAgent`; `_build_messages` and `_evaluate_output` overridden | Same as e2a_inherited |
 
 ### 9.3 Critic Response Format and Score Routing
 
 ```python
-# GeneratorCriticAgent is prompted to return ONLY valid JSON:
-# {"score": 0.85, "passed": ["inherits BaseAgent", "run() not overridden"],
-#  "missing": ["_fallback not overridden"], "regenerate": false}
+# review() returns the report, score() only its number:
+# {"score": 0.85, "critic_type": "e2a_inherited", "passed": ["parses", "extends a base", ...],
+#  "missing": ["override _fallback"], "findings": []}
 
-# Score routing in generate() Step 9-10:
-critic = GeneratorCriticAgent(config={'critic_type': critic_type,
-                                      'model_id': config.get('critic_model_id',
-                                      'anthropic.claude-3-haiku-20240307-v1:0')})
-score, report = critic.score(response, request)
+# Score routing in generate() Step 9-10 (shortened):
+report = GeneratorCriticAgent(config={'critic_type': critic_type}).review(response, request)
 request['critic_report'] = report
-if score >= 0.75:
+if report['score'] >= 0.75 and not report['findings']:
     # Proceed to _write_output()
     pass
 elif retry_count < 2:
@@ -572,7 +549,7 @@ elif retry_count < 2:
 else:
     return self._handle_error(
         NFRViolationError(f'Critic threshold 0.75 not met after 2 retries. '
-                          f'Score: {score}. Missing: {report["missing"]}'),
+                          f'Score: {report["score"]}. Missing: {report["missing"]}'),
         request, result, config
     )
 ```
@@ -615,7 +592,7 @@ class GeneratorFactory:
 
 ### 10.2 DeveloperPlatformWorkflow
 
-The top-level orchestrator. A developer passes a single `GeneratorRequest` and the workflow chains the correct generators automatically. The key chain: if `generator_type='e2a_inherited'` and `abstract_class_source` is not provided (defaults to `'generate'`), it calls `E2AAbstractClassGenerator` first, injects the result as `abstract_class_path`, then calls `E2AInheritedClassGenerator`.
+The top-level orchestrator. A developer passes a single `GeneratorRequest` and the workflow chains the correct generators automatically. The key chain: if `generator_type='a2c_inherited'` and `abstract_class_source` is not provided (defaults to `'generate'`), the generator calls `E2AAbstractClassGenerator` and `A2CAbstractClassGenerator` first, uses the results as its base files, then generates the class. For `e2a_inherited` there is nothing to generate first.
 
 ```python
 class DeveloperPlatformWorkflow:
@@ -733,8 +710,6 @@ A developer can drive the full pipeline from a single JSON config file. The scaf
     "team": "settlement-team",
     "company": "acme-corp",
     "agent_name": "SettlementAgent",
-    "abstract_class_source": "generate",
-    "abstract_class_config": { "base_class_name": "BaseSettlementAgent" },
     "user_prompt": "Transportation charge-to-settlement reconciliation agent",
     "system_prompt_additions": "Additional NFR: double-entry ledger invariant",
     "output_path": "./generated/",
@@ -763,34 +738,24 @@ Developer provides generator-config.json
         |
         v
 DeveloperPlatformWorkflow.generate(request, config)
-  abstract_class_source defaults to 'generate' (not specified)
-        |
-        +-- Step A: E2AAbstractClassGenerator.generate()
-        |     12-step sequence: LLM generates BaseSettlementAgent
-        |     GeneratorCriticAgent: all 9 classes present, access modifiers correct
-        |     Output: ./generated/common/e2a_base.py
-        |     Injects abstract_class_path into main request
         |
         v
 E2AInheritedClassGenerator.generate()
   Steps 1-4:   validate, governance, idempotency
-  Steps 5-6:   load e2a_base.py from common/
+  Steps 5-6:   nothing to generate: the base is the installed e2a package
   Steps 7-8:   P0 bootstrap -> pyproject.toml, dirs, Dockerfile, Makefile
-               + copies e2a_base.py to project/common/
-  Steps 9-11:  LLM generates SettlementAgent(BaseSettlementAgent)
-  Step 12:     GeneratorCriticAgent: inherits base, methods overridden, run() intact
-  Steps 13-14: Write SettlementAgent.py + observability log
+  Steps 9-11:  LLM generates SettlementAgent(BaseAgent)
+  Step 12:     GeneratorCriticAgent: has a base, hooks overridden, run() intact
+  Steps 13-14: Write settlement_agent.py and the files around it + observability log
         |
         v
 GeneratorResult {
   success: True,
   generated_files: [
-    './generated/common/e2a_base.py',
-    './generated/SettlementEngine/pyproject.toml',
-    './generated/SettlementEngine/Dockerfile',
-    './generated/SettlementEngine/Makefile',
-    './generated/SettlementEngine/src/settlement_engine/agents/settlement_agent.py'
+    './generated/SettlementEngine/src/settlement_engine/agents/settlement_agent.py',
+    ...                                        # what G2C wrote, absolute paths
   ],
+  scaffold_result: {scaffolded_files: [...]},   # what P0 wrote
   critic_report: {score: 0.92, passed: [...], missing: []}
 }
 ```
@@ -799,11 +764,10 @@ GeneratorResult {
 
 | Scenario | generator_type | abstract_class_source | What G2C produces |
 |:---|:---|:---|:---|
-| New E2A app, no base class exists | `'e2a_inherited'` | `'generate'` (default) | E2A abstract class + P0 scaffold + inherited agent class |
-| New E2A app, team has existing base class | `'e2a_inherited'` | `'path'` | P0 scaffold + inherited agent class (base used as LLM context) |
-| New E2A app, base class as pip package | `'e2a_inherited'` | `'package'` | P0 scaffold + inherited agent class (correct package imports) |
+| New E2A app (Python, Java) | `'e2a_inherited'` | always `'package'`: the E2A library | P0 scaffold + agents, workflow, governance, tools, tests |
 | Just the abstract base class file | `'e2a_abstract'` | N/A | Single e2a_base.py / E2ABase.java — no scaffold |
 | A2C workflow with custom SDLC logic | `'a2c_inherited'` | `'generate'` | E2A + A2C abstract files + P0 scaffold + `SDLCAssistantAgent` subclass |
+| The same, bases in the repository or in a package | `'a2c_inherited'` | `'path'` or `'package'` | P0 scaffold + `SDLCAssistantAgent` subclass |
 
 ## 13. Complete Class Relationship Map
 
@@ -820,7 +784,7 @@ BaseGeneratorAgent(ABC)                               [G2C Base]
   generate()              -- fixed 12-step sequence
   _infer()                -- delegates to BaseLLMAgentService
   __write_file()          -- idempotent file writer
-  __ensure_idempotency()  __track_tokens()
+  __track_tokens()        claim of g2c:<generator_key>
   __load_prompt_file()    __generate_key()
         |
         +----------+-----------+-----------+
@@ -831,9 +795,9 @@ ClassGen     ClassGen     ClassGen      ClassGen
         |          |           | P0        | P0
         v          v           v           v
 [e2a_base   [a2c_base   [E2A project  [A2C project
- .py/.java]  .py/.java]  common/       common/
+ .py/.java]  .py/.java]  e2a library   common/
                          + scaffold    + scaffold
-                         + agent.py]   + sdlc.py]
+                         + agents]     + sdlc.py]
 
 All four generators routed by:
   GeneratorFactory.create(request)
@@ -878,8 +842,10 @@ a2c-framework/                               # G2C files live alongside A2C
   generator_api_router.py                    FastAPI endpoints
   typedicts.py                               GeneratorRequest, GeneratorResult
 
+  g2c_v12.py · g2c_java12.py                 Generation for the E2A v1.2 contract (Python, Java)
+
   # ── Versioned System Prompts ───────────────────────────────────────────
-  prompts/
+  a2c_assets/prompts/
     e2aabstractclassgenerator_system_v1.txt
     a2cabstractclassgenerator_system_v1.txt
     e2ainheritedclassgenerator_system_v1.txt
@@ -889,7 +855,7 @@ a2c-framework/                               # G2C files live alongside A2C
   # ── JSON Schemas ───────────────────────────────────────────────────────
   schemas/
     generator-config-schema.json             JSON Schema for generator-config.json
-    scaffold-config-schema.json              From P0 Framework (reused here)
+  scaffold-config-schema.json                From P0 Framework (reused here)
 
   # ── Examples ──────────────────────────────────────────────────────────
   examples/
@@ -903,19 +869,20 @@ a2c-framework/                               # G2C files live alongside A2C
 
 ## 15. Environment Variable Reference
 
-Central configuration: every key in this document is defined once, in the `E2A_CONFIG` registry at the top of `e2a_base.py` (Implementation Playbook Section 5). Resolution order is call-time kwargs > config dict > environment variable > registered default, performed only by `resolve_config()`. Projects add their own keys with `register_config_key()` in `src/settings.py`. `.env.example` and the Playbook configuration table are generated from the registry (`env_example()`, `config_reference_markdown()`), so they cannot drift from the code. The generator variables below (`GENERATOR_*`, `CRITIC_MODEL_ID`) are registered through `register_config_key()` in the generator's settings module alongside the framework keys, and the projects G2C generates inherit the same registry rather than defining their own environment handling.
+The generators read the `GENERATOR_*` variables below themselves, in the order config dict > environment variable > default. The `LLM_*` keys belong to E2A: they are defined once, in the `E2A_CONFIG` registry of the installed `e2a` package (Implementation Playbook Section 5), and resolved by `resolve_config()`. A project that G2C generates gets that registry from the package.
 
 | Variable | Used in | Default | Controls |
 |:---|:---|:---|:---|
-| `LLM_MODEL_ID` | `BaseLLMAgentService` (model_id, via `config["llm_service"]`) | `'anthropic.claude-3-5-sonnet-20241022-v2:0'` | Main LLM for all generation calls |
+| `LLM_MODEL_ID` | `BaseLLMAgentService` (model_id, via `config["llm_service"]`) | `'default'`: the service's own model | Main LLM for all generation calls |
 | `LLM_POD_CONCURRENCY` / `LLM_MAX_RPM` / `LLM_MAX_TPM` / `LLM_REPLICA_COUNT` | `BaseLLMAgentService` | 32 / 600 / 300000 / 1 | Capacity governance of generation calls; full key list in the Implementation Playbook, Section 5 |
-| `CRITIC_MODEL_ID` | `GeneratorCriticAgent` | `'anthropic.claude-3-haiku-20240307-v1:0'` | Cheaper model for quality gate (FinOps) |
+| `GENERATOR_CRITIC_MODEL_ID` | Step 9, the optional semantic review | none | The model of the review; without it the critic uses its structural rules only. The request or the config can name it too (`critic_model_id`) |
 | `GENERATOR_MAX_LATENCY_MS` | `generate()` Step 12 | 60000 | Latency SLO — code generation takes longer than agent calls |
 | `GENERATOR_MAX_TOKENS` | `generate()` Step 7 | 32000 | Token budget for class generation |
 | `GENERATOR_MIN_CRITIC_SCORE` | `generate()` Step 9 | 0.75 | Quality gate threshold — regenerate if below. A broken gateway rule fails the gate whatever this is (v1.14.1) |
-| `GENERATOR_PROMPT_DIR` | `BaseGeneratorAgent.__load_prompt_file()` | `'prompts/'` | Base directory for versioned system prompt files |
+| `GENERATOR_PROMPT_DIR` | `BaseGeneratorAgent.__load_prompt_file()` | `'prompts/'`, then `a2c_assets/prompts/` | Base directory for versioned system prompt files |
 | `BOOTSTRAP_OUTPUT_PATH` | P0 `BaseProjectBootstrapper` | `'./'` | Default output directory for P0 scaffold |
-| `GENERATOR_IDEMPOTENCY_STORE` | `BaseGeneratorAgent.__ensure_idempotency()` | `'local'` | `'local'` checks directory; `'dynamodb'` for distributed (see Section 17 for what a distributed store must guarantee) |
+
+The claim store is an object, not a variable: `config['idempotency_store']`. Without one, the existing output file is the check, which holds for one process only (Section 17).
 
 ## 16. Implementation Checklist
 
@@ -925,7 +892,7 @@ Central configuration: every key in this document is defined once, in the `E2A_C
 - Define `generator_name` class attribute — governance key, used in all log entries
 - Add `generator_type` to `GeneratorFactory._REGISTRY`
 - Override `_validate_request()`: check all required `GeneratorRequest` fields for this generator
-- Override `_resolve_config()`: handle `source='json'` and `source='prompt'`
+- `_resolve_config()` handles `source='json'` in the base class; override it only to add a source
 - Override `_build_system_prompt()`: call `__load_prompt_file()` + inject runtime patterns + merge additions
 - Override `_build_user_prompt()`: construct developer-facing prompt from request fields
 - Override `_evaluate_output()`: call `GeneratorCriticAgent` with correct `critic_type`
@@ -941,7 +908,7 @@ Central configuration: every key in this document is defined once, in the `E2A_C
 
 **New Prompt File**
 
-- Name: `prompts/{generator_class_name_lowercase}_system_v{N}.txt`
+- Name: `a2c_assets/prompts/{generator_class_name_lowercase}_system_v{N}.txt`
 - Include: Template Method Pattern rules, access modifier specification, mandatory NFRs, runtime pattern placeholders (`{runtime_patterns}`)
 - Use `{placeholders}` for runtime, runtime_version, idempotency, async_mode, domain, system_prompt_additions
 - Test: verify generated output passes `GeneratorCriticAgent` at score >= 0.75 before committing
@@ -962,7 +929,7 @@ Everything above describes one `generate()` call. In a shared environment severa
 
 ### 17.1 One owner per `generator_key`
 
-`__ensure_idempotency()` as described in Section 4 returns the `generator_key` and skips generation when the output already exists. With `GENERATOR_IDEMPOTENCY_STORE='local'` that is a check of the output directory, which is correct for one process and is not mutually exclusive across processes: two runs can each find nothing and then both write. A distributed store must therefore provide an **atomic claim** rather than a read followed by a write:
+Step 4 of Section 4.3 claims the `generator_key`. Without `config['idempotency_store']` it only looks whether the output already exists, which is correct for one process and is not mutually exclusive across processes: two runs can each find nothing and then both write. A distributed store must therefore provide an **atomic claim** rather than a read followed by a write:
 
 | Outcome of the claim | Meaning | What `generate()` does |
 |:---|:---|:---|
@@ -1083,7 +1050,7 @@ P0 no longer generates `generated/service.py` or `…ServiceService.java`; no pr
 - **A failed read stops the agent (v1.16.0).** `facts(...)` throws when a read has an `error`, so the model is not asked and nothing is written. The Python agents do the same with `_facts(...)`. The facts that were read are part of the prompt.
 - **Governance is connected (v1.16.0).** `governance/ServiceConfig.build(llm, store)` returns the config with `ServiceGovernance` and the tools; pass it to `execute()`. In Python, `services/bindings.py` does this in `service_config()`, and `handle(state)` checks the request and runs the workflow. A generated test shows that a tool outside the allow-list is refused.
 
-**Approvals:** when the `approval` stage pauses a step, run the request again with the same key and `ctx.withApproval(new Approval(step, approvedBy, requestedBy))`. See [e2a-java](https://github.com/subhamviky/e2a-framework/blob/v1.21.0/java/README.md).
+**Approvals:** when the `approval` stage pauses a step, run the request again with the same key and `ctx.withApproval(new Approval(step, approvedBy, requestedBy))`. See [e2a-java](https://github.com/subhamviky/e2a-framework/blob/v1.28.0/java/README.md).
 
 **Tests:** `smoke_test_java12.py` (with `mvn verify` of the generated projects in CI). Design: wave D note D-01.
 

@@ -4,7 +4,7 @@
 **Documentation:** [Enterprise-to-Agentic (E2A) Framework Documentation](https://subhamviky.github.io/e2a-docs/) · [Build a service (AI-DLC, P0, G2C, A2C)](https://subhamviky.github.io/e2a-docs/build/) · [Build manual (PDF)](https://github.com/subhamviky/e2a-docs/blob/main/pdf/E2A_Build_Manual.pdf)
 <!-- /e2a-docs-link -->
 
-Detailed HLD and LLD documents for the frameworks in this repository. Each folder holds the document as Markdown, its diagrams (PNG images plus PlantUML and Graphviz sources) and a PDF copy. The Markdown is current (v1.21.0). The PDFs still show v1.20.x and will be rebuilt later.
+Detailed HLD and LLD documents for the frameworks in this repository. Each folder holds the document as Markdown, its diagrams (PNG images plus PlantUML and Graphviz sources) and a PDF copy. They describe v1.21.0.
 
 | Folder | Framework | Read it for |
 |---|---|---|
@@ -15,6 +15,14 @@ Detailed HLD and LLD documents for the frameworks in this repository. Each folde
 The family-level document that ties these together with E2A and AI-DLC is in the `e2a-framework` repository under `docs/design/system/`.
 
 The Python files remain the reference for line-level detail.
+
+## PDF copies and diagrams
+
+The images and PDFs are built from the present sources and Markdown with `tools/build_docs.py` of [e2a-framework](https://github.com/subhamviky/e2a-framework); [`docs/pdfs.json`](../pdfs.json) lists the PDFs. After a change, from a checkout of e2a-framework:
+
+```bash
+python tools/build_docs.py ../a2c-framework          # --check says whether a PDF lacks text of its Markdown
+```
 
 ## Current developer consumption
 

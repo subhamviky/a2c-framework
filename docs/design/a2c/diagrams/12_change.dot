@@ -6,23 +6,23 @@ digraph change {
 
   dev [label="Developer\n(prompt, CLI or\nworkflow dispatch)", shape=box, fillcolor="#FFF2CC", color="#BF9000"];
   who [label="0. Identify\ndeveloper = author\n(git config / triggering actor)\nrefuse if unknown"];
-  subgraph cluster_new { label="New (exists today)"; style=dashed; color="#999999"; fontname="Helvetica"; fontsize=10;
+  subgraph cluster_new { label="New project, or --upgrade"; style=dashed; color="#999999"; fontname="Helvetica"; fontsize=10;
     build [label="aidlc-build\nP0 + G2C + A2C"]; }
-  subgraph cluster_chg { label="Change (new: aidlc-change)"; style=dashed; color="#999999"; fontname="Helvetica"; fontsize=10;
+  subgraph cluster_chg { label="Existing code: aidlc-change"; style=dashed; color="#999999"; fontname="Helvetica"; fontsize=10;
     locate [label="1. Locate\nfiles, classes, hooks\n(manifest + code index)"];
     plan [label="2. Plan\nedits, kind, version bump\ndeveloper confirms"];
     edit [label="3. Edit\ndeveloper-owned hooks,\ntests, new files only"];
-    decl [label="Declaration change?\nupdate request,\nregenerate (C-02)"]; }
-  verify [label="4. Verify (bounded loop)\ncompile, conformance,\ntests, critic, release gate", fillcolor="#E2EFDA", color="#38761D"];
+    decl [label="Declaration change?\nrefused: change the request,\nthen aidlc-build --upgrade"]; }
+  verify [label="4. Verify\ncompile, conformance,\nsecret scan, critic, tests", fillcolor="#E2EFDA", color="#38761D"];
   record [label="5. Record\nchange record, CHANGELOG,\nversion, manifest"];
   commit [label="6. Commit on a branch\nAuthor: developer\nCommitter: developer or bot\nTrailers: Assisted-by, Change-Id\n(Signed-off-by only by the developer)", fillcolor="#E2EFDA", color="#38761D"];
   pr [label="7. Pull request\nhuman review, CI,\nbranch protection", shape=box, fillcolor="#FFF2CC", color="#BF9000"];
   stop [label="No commit:\npatch + report\nhanded to the developer", fillcolor="#F4CCCC", color="#990000"];
 
   dev -> who; who -> build; who -> locate;
-  locate -> plan -> edit -> verify; plan -> decl [style=dashed]; decl -> edit [style=dashed];
+  locate -> plan -> edit -> verify; plan -> decl [style=dashed]; decl -> build [style=dashed, constraint=false];
   build -> verify;
-  verify -> record [label="pass"]; verify -> stop [label="fails after N tries"];
+  verify -> record [label="pass"]; verify -> stop [label="fails (aidlc-change:\nafter 3 attempts)"];
   verify -> edit [label="feedback", style=dashed, constraint=false];
   record -> commit -> pr;
 }

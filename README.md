@@ -46,8 +46,8 @@ A2C operationalizes the core architectural thesis established in [Context, Harne
                                                  ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 1. CONTEXT COMPILATION (G2C & P0)                                                               │
-│    • G2C: Compiles declarative OpenAPI/OData specifications into type-safe Pydantic contracts   │
-│    • P0: Analyzes repository ASTs to project bounded, tenant-scoped workspace manifests         │
+│    • G2C: Turns the declared agents, workflow and governance into typed E2A classes             │
+│    • P0: Lays out the project: build manifest, source tree, settings, contract models           │
 └────────────────────────────────┬────────────────────────────────────────────────────────────────┘
                                  │ Bounded, Typed Read-Model Context
                                  ▼
@@ -92,7 +92,7 @@ The AI-DLC pipeline (P0 + G2C + A2C, composed by the [E2A AI-DLC profile](https:
 
 The first three repositories form one Order-to-Cash landscape. Building them together led to A2C v1.1.2, "Fixes from the Order-to-Cash projects": no hard-coded author, one service port across the Dockerfile and Terraform, an AWS Lambda entry point, and a GCP instance limit.
 
-**After the build (v1.10.0):** every one of these services now carries generated standing context for coding agents and runs the `aidlc-verify` gate on every pull request, pinned to this release. Each was brought there by `aidlc-build --upgrade`; what the upgrades left out, and why, is in each repository's design document (Section 13.1).
+**After the build (v1.10.0):** every one of these services now carries generated standing context for coding agents and runs the `aidlc-verify` gate on every pull request, pinned to a release tag. Each was brought there by `aidlc-build --upgrade`; what the upgrades left out, and why, is in each repository's design document (Section 13.1).
 
 **Evidence level:** these are independent projects on synthetic data, built and verified by their own CI; they are not team or production adoption of the framework.
 
@@ -154,7 +154,7 @@ These are checks on generated scaffolds with synthetic requests, not a claim tha
 | :--- | :--- | :--- |
 | **Chief Architect & VP of Eng** | Architectural entropy & framework sprawl | **Clean Architecture by Construction:** Generated services automatically inherit strict interface contracts, ports, and adapters without developer shortcuts. |
 | **CISO & Enterprise Risk** | Ungoverned AI code generation & secret leakage | **Deterministic gates on every pull request:** `aidlc-verify` fails a committed key, a direct provider SDK import, an override of a framework-owned method or an unallowed infrastructure edit, whoever wrote the change. |
-| **FinOps & Cloud Economics** | Context window bloat & runaway generation costs | **AST Context Pruning (`P0`):** Strips syntactic noise and compiles minimal dependency closures (`scaffold-config.json`), optimizing LLM token budgets. |
+| **FinOps & Cloud Economics** | Context window bloat & runaway generation costs | **Bounded model calls:** each agent has a token budget and a deadline, regeneration is limited to two repeats, with an idempotency store a repeated request returns the stored result without a model call, and template mode generates without a model. |
 | **SRE & Platform Operations** | Broken deployments & orphaned build artifacts | **Fail closed, then compensate:** nothing is written when the critic fails; a failure after writing began is parked `UNKNOWN` for reconciliation; `compensate()` removes only what that request generated. |
 | **Product Leadership** | Slow sprint velocity due to manual scaffolding | **A scaffold in one request:** structure, contracts, Terraform, CI and the release gate are generated together; the domain logic is completed afterwards. |
 
@@ -214,7 +214,7 @@ RequirementsAgent   ──▶ Validates project_type, schema parameters, target 
 CodeGenAgent        ──▶ Generates Clean Architecture microservice code & domain models
       │
       ▼
-IaCAgent            ──▶ Generates modular Terraform (VPC, private subnets, ECS/Cloud Run/ACA)
+IaCAgent            ──▶ Generates Terraform (Lambda, Cloud Run or Container Apps, queue + DLQ, secrets, remote state)
       │
       ▼
 CICDAgent           ──▶ Generates GitHub Actions with OIDC, Trivy, the release gate and a rollback step
@@ -304,20 +304,22 @@ result = workflow.execute(request, config)
 
 ### Four Generator Classes, One Unified Entry Point:
 
-`E2AAbstractClassGenerator` emits the full E2A abstract set — now nine classes including `BaseLLMAgentService` — so generated agents get `config['llm_service']` delegation by construction. A repository that already holds an older `e2a_base.py` (no `BaseLLMAgentService`) should be treated as stale and regenerated before reuse; see [`docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md`](docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md).
+`E2AAbstractClassGenerator` emits the full E2A abstract set: nine classes including `BaseLLMAgentService`, so generated agents get `config['llm_service']` delegation by construction. Agents for the E2A v1.2 contract (`e2a_inherited`, Python and Java) do not need it: they import the installed E2A library. A repository that already holds an older `e2a_base.py` (no `BaseLLMAgentService`) should be treated as stale and regenerated before reuse; see [`docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md`](docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md).
 
 
 | Generator Class | Output Generated | P0 Scaffold Included? |
 | :--- | :--- | :--- |
 | `E2AAbstractClassGenerator` | `e2a_base.py` or `E2ABase.java` | No |
 | `A2CAbstractClassGenerator` | `a2c_base.py` | No |
-| `E2AInheritedClassGenerator` | Abstract class + project scaffold + concrete agent class | Yes |
-| `A2CInheritedClassGenerator` | E2A + A2C abstract classes + scaffold + SDLC subclass | Yes |
+| `E2AInheritedClassGenerator` | Agents on the installed E2A library, their workflow, governance, tools and tests (Python, Java) | Yes, when `scaffold` is given |
+| `A2CInheritedClassGenerator` | E2A + A2C abstract classes + scaffold + SDLC subclass | Yes, when `scaffold` is given |
 
 ### One Call, Complete Output:
 
 ```python
-# DeveloperPlatformWorkflow chains all generators automatically
+from developer_platform_workflow import DeveloperPlatformWorkflow
+
+config = {}                    # no config['llm_service']: template mode
 workflow = DeveloperPlatformWorkflow(config=config)
 result = workflow.generate({
     'generator_type': 'e2a_inherited',
@@ -328,14 +330,15 @@ result = workflow.generate({
 }, config)
 
 # One call:
-# 1. E2A base abstract class generated (abstract_class_source defaults to 'generate')
-# 2. P0 scaffold, when request['scaffold'] is given (inline, inside the generator)
-# 3. SettlementAgent class extending BaseAgent, written into the scaffold
+# 1. P0 scaffold, when request['scaffold'] is given (inline, inside the generator)
+# 2. SettlementAgent, extending BaseAgent of the installed e2a package, written into the scaffold
+#    (without a scaffold: ./settlement_agent.py)
+# 'a2c_inherited' first generates the E2A and A2C base classes (abstract_class_source: 'generate').
 # Every output passes GeneratorCriticAgent (score >= 0.75) before any file is written.
 # Without config['llm_service'] the generators run in template mode (deterministic skeletons).
 ```
 
-**Runtime-Agnostic Compilation:** Generator classes are written in Python; generated output is Python, Java 21, Node.js, or Go based on `request['runtime']`. Zero generator code modifications are needed per runtime target.
+**Runtime-Agnostic Compilation:** Generator classes are written in Python; generated output is Python, Java 21, Node.js, or Go based on `request['runtime']`. `e2a_inherited` writes Python and Java only, because there is no E2A library for Node.js and Go; P0 scaffolds Python (Poetry) and Java (Maven).
 
 *See [`docs/G2C_FRAMEWORK_REFERENCE.md`](docs/G2C_FRAMEWORK_REFERENCE.md) for the full specification and [`docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md`](docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md) for which phases to run or skip for a given repository state.*
 
@@ -346,8 +349,9 @@ result = workflow.generate({
 ```
 a2c-framework/
 ├── README.md · LICENSE
-├── docs/                          A2C, G2C, G2C phase-trigger and P0 reference documents (.md, with PDF copies)
-│   └── design/                    HLD and LLD design documents with diagrams (p0/, g2c/, a2c/)
+├── docs/                          A2C, G2C, G2C phase-trigger and P0 reference documents (Markdown)
+│   ├── design/                    HLD and LLD design documents with diagrams and PDF copies (p0/, g2c/, a2c/)
+│   └── engineering/               ADRs, security, testing, operations, with one PDF copy
 ├── a2c_base.py                    A2C — DevRequest, SDLCAssistantAgent and specialists,
 │                                  CodeCriticAgent, SDLCWorkflow, validation service, tools
 ├── base_project_bootstrapper.py   P0 — project bootstrap, BootstrapAndGenerateWorkflow
@@ -365,17 +369,23 @@ a2c-framework/
 ├── schemas/                       generator-config-schema.json
 ├── a2c_assets/                    prompts/ (versioned generator prompts) and templates/ (template mode)
 ├── a2c_template_llm.py · a2c_cli.py   A2C template mode and the `aidlc-build` command
+├── g2c_v12.py · g2c_java12.py     G2C for the E2A v1.2 contract (Python, Java)
+├── a2c_change.py · a2c_verify.py  the `aidlc-change` and `aidlc-verify` commands
+├── a2c_request_schema.py · schema/    the request schema
+├── .github/workflows/             CI, and the reusable aidlc-scaffold, aidlc-change and aidlc-verify
+├── ci-templates/                  the gate for GitLab
+├── skills/                        two advisory agent skills
 └── examples/                      scaffold and generator config examples
 ```
 
-Run the tests (the A2C and AI-DLC ones need `e2a-framework/reference` checked out next to this repository, or `E2A_REFERENCE_PATH` set; the router checks need `fastapi` and `httpx`): 
+Run the tests after `pip install ".[api]" pytest pyyaml` (the A2C and AI-DLC ones need `e2a-framework/reference` checked out next to this repository, or `E2A_REFERENCE_PATH` set). Five of them, as an example; [`ci.yml`](.github/workflows/ci.yml) has the whole list:
 
 ```bash
 python smoke_test_generator_concurrency.py
 python smoke_test_g2c_contract.py
 python smoke_test_a2c.py
 python smoke_test_aidlc_integration.py
-python smoke_test_template_mode.py` covers v1.1.0 and v1.1.1: the G2C Java fix, P0 starters, template mode and `aidlc-build`.
+python smoke_test_template_mode.py
 ```
 
 All of them use in-memory test doubles; nothing has been validated against a live store, a live inference gateway or production load.
@@ -391,12 +401,13 @@ All of them use in-memory test doubles; nothing has been validated against a liv
 | [A2C Framework Reference](docs/A2C_FRAMEWORK_REFERENCE.md) | Multi-agent SDLC workflow, NFR injection, critic gates |
 | [G2C Framework Reference](docs/G2C_FRAMEWORK_REFERENCE.md) | Generator classes and the unified `generate()` entry point |
 | [G2C Phase Trigger Decision Reference](docs/G2C_PHASE_TRIGGER_DECISION_REFERENCE.md) | Which of the seven phases run or skip for a given repository state |
+| [Engineering records](docs/engineering/README.md) | Decisions, threat model, test strategy, release process |
 | [P0 Project Bootstrap Reference](docs/P0_FRAMEWORK_REFERENCE.md) | `bootstrap()`, `scaffold-config.json`, directory trees per runtime |
 | [Design documents](docs/design/README.md) | HLD and LLD with diagrams for P0, G2C and A2C |
 
 ---
 
-## v1.2 in one request
+## The declarations of one request (since v1.2)
 
 ```jsonc
 {
@@ -564,7 +575,7 @@ A2C operates as a core pillar of the enterprise generative AI and distributed sy
 <!-- design-docs:begin -->
 ## Design documents
 
-Each design document is Markdown here, with a PDF copy to view or download where one exists.
+Each design document is Markdown here, with a PDF copy to view or download. The PDFs are built from the present Markdown; [how](docs/design/README.md#pdf-copies-and-diagrams).
 
 | Document | Read | PDF |
 |---|---|---|

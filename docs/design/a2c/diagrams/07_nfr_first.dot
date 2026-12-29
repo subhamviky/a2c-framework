@@ -5,7 +5,7 @@ digraph G {
   p1 [label="1  RequirementsAgent — specification: schema, NFR list, layer map"];
   p2 [label="2  IaCAgent — compute, login or closed address, queue + DLQ, secrets, remote state"];
   p3 [label="3  CodeGenAgent (observability) — JSON logs, tracing, metrics, SLO checker"];
-  p4 [label="4  CICDAgent — OIDC, tests, image scan, deploy"];
+  p4 [label="4  CICDAgent — OIDC, tests, release gate, image scan, deploy"];
   p5 [label="5  CodeGenAgent (NFRs) — circuit breaker, retry with backoff, idempotency, shutdown"];
   p6 [label="6  CodeCriticAgent — NFR patterns, layers, score ≥ 0.75", fillcolor="#E6F4F5", color="#0F7C8C"];
   g [label="Business logic is not generated here (v1.2): the service's agents, workflow and tools\ncome from G2C (harness.agents / workflow), its routers from P0", shape=note, fillcolor="#FFFFFF", width=6.2];

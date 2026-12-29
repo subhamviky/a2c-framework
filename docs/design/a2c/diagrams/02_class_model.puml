@@ -1,5 +1,6 @@
 @startuml
 !include ../../common/style.puml
+set separator none
 title A2C class model (a2c_base.py)
 package "E2A (e2a_base.py)" {
   abstract class BaseAgent {
