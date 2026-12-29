@@ -248,7 +248,7 @@ The request's `harness` may declare:
 
 - **`agents`:** each with `name`, `kind` (`model` or `deterministic`), `reads`, `writes` and an optional `output_schema` (model agents only).
 - **`workflow`:** `{name, steps}`. A step is `{step, agent}` or `{step, route_by, agents: {value: agent}}`, optionally `material`.
-- **`governance`:** `{stages}` drawn from `capacity`, `token_budget`, `firewall`, `approval`, `sandbox` and `redaction`.
+- **`governance`:** `{stages}` drawn from `capacity`, `token_budget`, `firewall`, `approval`, `sandbox` and `redaction`. With `approval`, a `model` agent must not have `writes` (v1.20.1).
 
 The first agent is the primary one. It goes through `generate()` as before (claim, model or template, critic, write), with its declaration in the user prompt. Every other file is written from the declaration by `g2c_v12.files()`:
 

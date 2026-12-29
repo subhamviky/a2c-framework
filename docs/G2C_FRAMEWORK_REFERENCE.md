@@ -1029,6 +1029,7 @@ The declaration is checked when the request is validated, before a claim is take
 
 - **Names.** Agents and workflows are class names in PascalCase. Tools and steps start with a letter, followed by letters, digits, `_`, `.` or `-`. A tool `get-price` becomes the class `GetPrice`; two tools that would become the same class are refused.
 - **Routes.** `route_by` must be a field in the `output_schema` of an earlier agent, and each route a value of its list. Each value that can arrive needs a route, because the declaration has no default route (A2C-103). It is not checked in a first step (the request carries the field) or after a deterministic agent (your code sets it).
+- **An approval (v1.20.1).** With an `approval` stage, a `model` agent must not have `writes`: the model is asked again after the decision, so it could write something that nobody approved. Let the model agent propose, and add a `deterministic` agent that writes.
 - **The scaffold.** For its project name, platform and other fields, an explicit value in the request wins, then the scaffold's file, then the default (A2C-104).
 - **A project.** Several agents, a workflow or governance stages need a `scaffold`. One agent without a scaffold still gives one file, and with an `output_schema` a second one beside it, `<agent>_output.py`, the model of its answer.
 

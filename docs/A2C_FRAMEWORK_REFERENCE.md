@@ -248,7 +248,7 @@ Policy checks that depend on configuration at run time (for example the `approve
 
 ### 3.7 Reference Implementation (`a2c_base.py`)
 
-`a2c_base.py` in the `a2c-framework` repository implements this document on top of E2A, installed as the `e2a-framework` package at the version that `pyproject.toml` pins (v1.26.0 for A2C v1.21.0). The classes:
+`a2c_base.py` in the `a2c-framework` repository implements this document on top of E2A, installed as the `e2a-framework` package at the version that `pyproject.toml` pins (v1.28.0 for A2C v1.21.0). The classes:
 
 | Class | Role |
 |:---|:---|
@@ -841,7 +841,7 @@ The family-level design (how E2A, P0, G2C, A2C and AI-DLC fit together, claim na
 
 Set `context.adaptive` to `true` in an AI-DLC request, or `scaffold.adaptive`
 in a P0 configuration. This option targets Python 3.12 and Poetry.
-The generated `adaptive` extra pins orchestration v0.5.5 and E2A v1.26.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
+The generated `adaptive` extra pins orchestration v0.6.1 and E2A v1.28.0. The local interactive session evaluates the prepared answer with the trusted policy and uses one fewer model request per accepted offline replay turn. Generated applications retain the orchestration runtime default.
 Install with `poetry install -E adaptive`. The normal generated workflow uses
 E2A Steps and Route. The generator and adaptive scaffold use the same released core source for this version.
 
