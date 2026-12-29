@@ -14,7 +14,7 @@
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
 | Source baseline | `subhamviky/a2c-framework` `v1.21.0` — `base_project_bootstrapper.py`, `a2c_concurrency.py`, `a2c_settings.py`, `a2c_contracts.py` |
-| Date | 28 December 2026 (v1.21.0; v1.2.1 on 13 November 2026; v1.2.0 the same day; baseline 7 November 2026) |
+| Date | 29 December 2026 (v1.21.0; v1.2.1 on 13 November 2026; v1.2.0 the same day; baseline 7 November 2026) |
 | Status | Aligned to A2C v1.21.0 and its smoke tests |
 
 ## Current implementation and release context

@@ -251,6 +251,9 @@ RULES = obj({
     'word': {'$ref': '#/$defs/word', 'pattern': '^a'}, 'some': {'$ref': '#/$defs/kind', 'enum': ['b', 'c']},
     'one': {'$ref': '#/$defs/kind', 'const': 'b'}, 'maybe': {'$ref': '#/$defs/perhaps', 'type': 'string'},
     'chain': {'$ref': '#/$defs/longer', 'maxLength': 4},
+    'steps': {'type': 'array', 'items': {'type': 'integer', 'enum': [0, 1, 2, 9], 'minimum': 1, 'maximum': 5}},
+    'sizes': {'type': 'array', 'items': {'$ref': '#/$defs/kind', 'type': 'string', 'pattern': '^[ab]'}},
+    'level': {'enum': ['low', 'high', 'mid', None], 'type': 'string', 'minLength': 4},
     'party': {'$ref': '#/$defs/party', 'description': 'Who pays.'}},
     examples=[{'codes': ['EUR'], 'names': ['ab', None], 'amounts': ['1.10'], 'party': {'id': 'a'}, 'low': 5}],
     **{'$defs': {'count': {'type': 'integer', 'minimum': 1, 'maximum': 100}, 'word': {'type': 'string', 'maxLength': 3},
@@ -265,7 +268,8 @@ if M:
             ('amounts', ['2.00'], ['0.99']), ('grid', [[0], []], [[1], [-1]]), ('shared', [1, 5], [6]), ('shared', [], [0]),
             ('low', 5, 6), ('low', 1, 0), ('wide', 1, 0), ('wide', 100, 101), ('word', 'abc', 'bcd'), ('word', 'a', 'abcd'),
             ('some', 'b', 'a'), ('some', 'b', 'c'), ('one', 'b', 'a'), ('maybe', 'x', None), ('chain', 'ab', 'a'),
-            ('chain', 'abc', 'abcd'), ('party', {'id': 'a'}, {})):
+            ('chain', 'abc', 'abcd'), ('steps', [1, 2], [0]), ('steps', [], [9]), ('sizes', ['a', 'b'], ['d']),
+            ('level', 'high', 'low'), ('level', 'high', None), ('party', {'id': 'a'}, {})):
         # an optional field may be null, so null is tried where the field is required
         model = M if bad is not None else load(('r.json', {**RULES, 'required': [field], 'examples': []}))[0]
         check(f'A2C-098 {field}: {good!r} is accepted and {bad!r} refused',
@@ -279,6 +283,8 @@ for name, spec, words in (
         ('a type that does not go with it', {'$ref': '#/$defs/word', 'type': 'integer'}, ('X.field', 'integer')),
         ('an enum without a common value', {'$ref': '#/$defs/kind', 'enum': ['b']}, ('X.field', 'enum')),
         ('a const that is not in the enum', {'$ref': '#/$defs/kind', 'const': 'b'}, ('X.field', 'no value')),
+        ('a list of an enum whose values all break a rule', {'type': 'array', 'items': {'enum': [1, 2], 'minimum': 3}},
+         ('X.field', 'no value')),
         ('a rule for a shared object', {'$ref': '#/$defs/party', 'required': ['id', 'name']}, ('X.field', 'required')),
         ('other items', {'$ref': '#/$defs/list', 'items': {'type': 'integer'}}, ('X.field', 'items')),
         ('a length of a number', {'type': 'array', 'items': {'type': 'integer', 'minLength': 1}}, ('X.field', 'minLength')),

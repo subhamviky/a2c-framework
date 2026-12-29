@@ -8,7 +8,7 @@
 
 **Related concrete-agent implementation reference:** [Business case, use cases, HLD/LLD, security, tests and evidence limits](https://github.com/subhamviky/e2a-managed-providers/blob/main/docs/design/CONCRETE_AGENTS_DESIGN.md). The concrete-agent reference describes application behavior built on reusable runtime contracts; it is not an A2C scaffold feature or proof of automatic generation of every demonstrated agent.
 
-[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.27.0 and orchestration v0.6.0. Existing structured generation continues to use the standalone entry points.
+[Adaptive Python scaffolds](docs/A2C_FRAMEWORK_REFERENCE.md#adaptive-python-scaffolds) are opt-in. The generated extra uses E2A v1.28.0 and orchestration v0.6.1. Existing structured generation continues to use the standalone entry points.
 
 For a read-only walkthrough of build-time consumption (P0, G2C, A2C, AI-DLC) and how generated shells relate to E2A contracts, see the [Agent Framework Studio](https://subhamviky.github.io/enterprise-agentic-showcase/framework-studio/). It does not run generators.
 
@@ -502,6 +502,7 @@ What each entry point takes is one machine-readable document: [`schema/a2c-reque
 
 | a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |
 |---|---|---|
+| `v1.21.0` | `v1.28.0` for A2C and Python services, e2a-java `1.25.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.20.1` | `v1.27.0` for A2C and Python services, e2a-java `1.24.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.20.0` | `v1.25.0` for A2C and Python services, e2a-java `1.24.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.19.0` | `v1.23.0` for A2C and Python services, e2a-java `1.23.0` for Java services | `v0.2.x`, `v0.3.x` |

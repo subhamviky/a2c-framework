@@ -12,8 +12,8 @@ anything else by name, so a model never silently drops a rule:
     minimum, maximum, items, local $ref / $defs, default, examples, and the
     "present only when" idiom: if {properties: {p: {const: v}}} then {required: [x]}
     else {not: {required: [x]}}.
-A rule counts on a value in a list, and beside a $ref, as it does on a field (A2C-098). Rules beside a $ref
-to an object, and two different patterns, are refused: write that field out.
+A rule counts on a value in a list, beside a $ref and beside an enum, as it does on a field (A2C-098). Rules
+beside a $ref to an object, and two different patterns, are refused: write that field out.
 
 v1.18.0: a pattern or a length of a decimal text is checked on the text, so a JSON number is
 refused there; a field whose name the language does not allow (from, class, event-id) gets a safe
@@ -207,8 +207,10 @@ class Contract:
 
 def _checked(spec: Dict[str, Any], where: str) -> Dict[str, Any]:
     """The schema of one value, when a type and all its rules can be written."""
-    if 'const' in spec or 'enum' in spec or '_model' in spec:
+    if '_model' in spec:
         return spec
+    if 'const' in spec or 'enum' in spec:
+        return _possible(spec, where)
     base = _base(spec)
     if base == 'array' and not isinstance(spec.get('items'), dict):
         raise ContractError(f'{where}: an array needs "items" with a type')
@@ -217,6 +219,33 @@ def _checked(spec: Dict[str, Any], where: str) -> Dict[str, Any]:
     if base != 'string' and 'pattern' in spec:
         raise ContractError(f'{where}: a pattern applies to text, and a {base} has none; use "type": "string"')
     return spec
+
+
+_TYPE_OF = {'string': str, 'integer': int, 'number': (int, float), 'boolean': bool, 'null': type(None)}
+
+
+def _allowed(value: Any, spec: Dict[str, Any]) -> bool:
+    """Do the type and the rules of the schema allow this value of its enum or const?"""
+    types = spec['type'] if isinstance(spec.get('type'), list) else [spec['type']] if spec.get('type') else []
+    whole = isinstance(value, float) and value.is_integer()               # 2.0 is an integer in JSON Schema
+    if types and not any(isinstance(int(value) if whole else value, _TYPE_OF.get(t, object))
+                         and (t == 'boolean' or not isinstance(value, bool)) for t in types):
+        return False
+    if isinstance(value, str):
+        return (spec.get('minLength', 0) <= len(value) <= spec.get('maxLength', len(value))
+                and ('pattern' not in spec or bool(re.search(spec['pattern'], value))))
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return spec.get('minimum', value) <= value <= spec.get('maximum', value)
+    return True
+
+
+def _possible(spec: Dict[str, Any], where: str) -> Dict[str, Any]:
+    """An enum without the values that another rule beside it forbids: a Literal knows no other rule (A2C-098)."""
+    values = spec['enum'] if 'enum' in spec else [spec['const']]
+    kept = [v for v in values if _allowed(v, spec) and ('const' not in spec or _same(v, spec['const']))]
+    if not kept:
+        raise ContractError(f'{where}: the other rules allow no value of {values}')
+    return dict(spec, enum=kept) if 'enum' in spec and len(kept) < len(values) else spec
 
 
 def _same(a: Any, b: Any) -> bool:
