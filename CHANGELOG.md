@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The critic knows the SDK of Grok.** `import xai_sdk` in a generated class is vendor access, like `openai` or `anthropic`: the class must go through E2A's model service.
+
 ## v1.21.0 · No public address on Azure, a gate that runs no code of the pull request, and E2A v1.28.0
 
 **If you call `aidlc-verify.yml` or `aidlc-scaffold.yml`, deploy to Azure, or have stored requests, read "For an existing project" first.** Nothing here was tried in a real cloud account or with a real provider key, and the new jobs were not run on GitHub: their steps are tested offline.

@@ -450,7 +450,7 @@ def a2c_026_critic():
     def review(source):
         return critic.review(source, request)
     check('A2C-026: the clean agent scores 1.0', review(GOOD)['score'] == 1.0)
-    for line in ('from google import genai', 'import google.genai as g', 'import litellm', 'import boto3', 'from openai import OpenAI',
+    for line in ('from google import genai', 'import google.genai as g', 'import litellm', 'from xai_sdk import AsyncClient', 'import boto3', 'from openai import OpenAI',
                  'from asyncio import Semaphore\nLIMIT = Semaphore(4)', 'import threading as t\nLIMIT = t.BoundedSemaphore(4)'):
         check(f'A2C-026: found: {line!r}', len(review(f'{line}\n{GOOD}')['findings']) == 1, review(f'{line}\n{GOOD}'))
     for line in ('# no RateLimiter here', 'NOTE = "the RateLimiter is in the gateway"', '"""import openai is not allowed"""'):
