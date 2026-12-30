@@ -49,7 +49,7 @@ INHERITED_HOOKS = ('_build_messages', '_evaluate_output')
 JAVA_INHERITED_HOOKS = ('buildMessages', 'evaluateOutput')
 
 # The model vendors' Python packages: a model is called only through config['llm_service'].
-VENDOR_MODULES = ('openai', 'anthropic', 'google.generativeai', 'google.genai', 'vertexai', 'litellm')
+VENDOR_MODULES = ('openai', 'anthropic', 'google.generativeai', 'google.genai', 'vertexai', 'litellm', 'xai_sdk')
 # A cloud SDK reaches a model too, but also storage and queues: refused only in a generated class, whose I/O
 # goes through io_read and io_modify, and not in every file that aidlc-change or aidlc-verify checks.
 CLOUD_MODULES = ('boto3',)
