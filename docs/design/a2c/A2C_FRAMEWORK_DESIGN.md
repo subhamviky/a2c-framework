@@ -13,9 +13,9 @@
 | Framework | A2C — Architecture-to-Code (developer-platform framework built on E2A) |
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
-| Source baseline | `subhamviky/a2c-framework` `v1.22.1` — `a2c_convention.py`, `a2c_convention_check.py`, `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`, `a2c_verify.py`, `a2c_allowance.py`, `a2c_handoff.py`; on `subhamviky/e2a-framework` `v1.28.0` (the `e2a` package) |
-| Date | 31 December 2026 (v1.22.1: a profile renamed; v1.22.0: the convention check, Section 5.12); 29 December 2026 (v1.21.0); 22 December 2026 (v1.12.0: the continuing commands, Section 5.11; v1.11.1: aidlc-build with A2C off; v1.11.0: the request schema, Section 5.11; Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
-| Status | Aligned to A2C v1.22.1 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
+| Source baseline | `subhamviky/a2c-framework` `v1.23.0` — `a2c_convention.py`, `a2c_convention_check.py`, `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`, `a2c_verify.py`, `a2c_allowance.py`, `a2c_handoff.py`; on `subhamviky/e2a-framework` `v1.28.0` (the `e2a` package) |
+| Date | 31 December 2026 (v1.23.0: the generators follow the convention, Section 5.13; v1.22.1: a profile renamed; v1.22.0: the convention check, Section 5.12); 29 December 2026 (v1.21.0); 22 December 2026 (v1.12.0: the continuing commands, Section 5.11; v1.11.1: aidlc-build with A2C off; v1.11.0: the request schema, Section 5.11; Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
+| Status | Aligned to A2C v1.23.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
 
 ## Current implementation and release context
 
@@ -395,6 +395,10 @@ A project can say which names and limits its code follows in `coding_convention.
 - **What keeps its signature.** A method that an E2A base class names, a dunder method and a route handler are not judged for names or parameter count. Helpers with one or two parameters are not judged for names. Anything else set by a library needs `# convention: allow <reason>`.
 - **Severity.** `warn` reports; `block` fails, from `block_from` on when it is set. A missing merge base is an error (exit status 2).
 - **Limits.** Python only; Java is not checked yet. Function bodies are not checked for names. The request-data rule follows assignments inside one method, so a value passed on through another method is not seen, and an object made for one request that keeps a value of it is reported although it is harmless. The check reads the convention of the pull request, so a change that loosens or removes the file is judged by the looser one: protect the file with `CODEOWNERS` if it must not change unnoticed.
+
+### 5.13 Generation in the convention (v1.23.0)
+
+`aidlc-build` resolves the convention once (request, else record, else `e2a-default` for a new project), gives it to P0 and the standing context, and records it in the manifest; `--upgrade` follows the record. In template mode, a Python project with a convention gets the NFR module with its retry settings in a frozen `RetryPolicy`, and the contract tests to match. The semaphore, rate limiter and provider rules of the gate judge files that are not tests. A2C's model mode and `aidlc-change` do not state the convention yet ([ADR 0012](../../engineering/adr/0012-generators-follow-the-convention.md), [P0 reference](../../P0_FRAMEWORK_REFERENCE.md#coding-convention-v1230)).
 
 ## 6. Data Contracts
 

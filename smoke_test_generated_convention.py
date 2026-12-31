@@ -139,6 +139,17 @@ result = state['order_agent_result']
 assert io.keys == ['r1:A', 'r1:B', 'r1:C'], io.keys
 assert result['failed_keys'] == ['B'] and result['messages'] == ['B: refused'], result
 assert list(result['data']) == ['A', 'B', 'C']
+
+class NoKey:
+    idempotency_key = None
+
+for ctx, value in ((NoKey(), ['A']), (Ctx(), 'ABC')):
+    try:
+        OrderAgent._act(OrderAgent.__new__(OrderAgent), {'order_ids': value}, ctx, Io())
+    except ValueError:
+        continue
+    raise AssertionError(f'called without a key or a list: {value!r}')
+assert len(Io.keys) == 3, Io.keys
 '''
 ran = subprocess.run([sys.executable, '-c', run], capture_output=True, text=True,
                      env={**os.environ, 'PYTHONPATH': str(project / 'src')})

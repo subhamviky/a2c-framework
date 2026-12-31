@@ -175,7 +175,10 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
     protected List<ToolResult> act(Map<String, Object> state, RequestContext ctx, ModifyAccess io) {{
         ItemsResult result = new ItemsResult(new LinkedHashMap<>(), new ArrayList<>(), new ArrayList<>());
         List<ToolResult> outcomes = new ArrayList<>();
-        List<?> items = state.get("{agent['per_item']}") instanceof List<?> list ? list : List.of();
+        Object value = state.getOrDefault("{agent['per_item']}", List.of());
+        if (ctx.idempotencyKey() == null || ctx.idempotencyKey().isBlank() || !(value instanceof List<?> items)) {{
+            throw new IllegalArgumentException("a step over several items needs the request's idempotency key and a list");
+        }}
         for (Object item : items) {{
             String key = String.valueOf(item);
             List<ToolResult> done = new ArrayList<>();

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v1.23.0 · New projects are generated in a coding convention
+
+Verified against E2A v1.28.0. This changes the default output of a **new** Python or Java project; see [ADR 0012](docs/engineering/adr/0012-generators-follow-the-convention.md). Existing projects keep what they have.
+
+### Added
+- **`coding_convention`** in a build, G2C or P0 request: the keys of `coding_convention.toml`. A new project without it gets `e2a-default` with `warn`; `profile = "none"` gives the files of v1.22.1.
+- **A project with a convention** gets `coding_convention.toml`, the rules in `AGENTS.md`, `specs/` with `tools/validate_specs.py` and its CI step, and (Python) `workflow/state.py`, a typed state the hooks use.
+- **`per_item`** on a workflow step: the step's agent writes one item at a time, each under its own idempotency key, and records `data`, `failed_keys` and `messages` (Python and Java).
+- **In a Python project with a convention** the NFR module takes its retry settings as one frozen `RetryPolicy`.
+- G2C's model mode states the same rules as `AGENTS.md`. Node and Go output does not change; a set section gives a warning.
+
+### Fixed
+- **`aidlc-verify` judged test files by the semaphore, rate limiter and provider rules.** It now applies them to other files only.
+
+### Not yet
+- Java has no typed state module and nothing checks Java. A2C's own model mode and `aidlc-change` do not state the convention yet.
+
 ## v1.22.1 · The third convention profile is renamed to `prefix-style`
 
 ### Changed

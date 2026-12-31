@@ -127,6 +127,7 @@ class GeneratorRequest(TypedDict, total=False):
     abstract_class_config: dict  # if abstract_class_source='generate'
     package_name: str          # if abstract_class_source='package'
     scaffold: dict             # ScaffoldRequest from P0 Framework
+    coding_convention: dict    # v1.23.0: the keys of coding_convention.toml (P0 reference)
     # ── LLM config ─────────────────────────────────────────────────────────
     model_id: str              # main model (default: the one of config['llm_service'])
     critic_model_id: str       # turns on the semantic review of the critic (default: none)
@@ -136,6 +137,10 @@ class GeneratorRequest(TypedDict, total=False):
     critic_report: dict        # {score, missing, passed}
     errors: List[str]
 ```
+
+**Coding convention (v1.23.0).** With one (see the [P0 reference](P0_FRAMEWORK_REFERENCE.md#coding-convention-v1230)), a Python workflow gets `workflow/state.py`, a `TypedDict(total=False)` of the fields the request declares, and the agent, workflow and validation hooks take it as `state`. Hook and parameter names do not change. Model mode is told the same rules as `AGENTS.md`. Java gets no state type.
+
+**`per_item` (v1.23.0).** `{"step": "pay", "agent": "OrderAgent", "per_item": "order_ids"}`: the agent's writes run once per item of that state field, each call with the idempotency key `<request key>:<item>` and the payload `{"item": …}`. The state gets `<agent>_result` with `data` (item to outcomes), `failed_keys` and `messages`; an item that is not committed does not stop the others. The step needs one agent that writes, used by no other step, and no `route_by`.
 
 ### 3.2 GeneratorResult — Output Contract
 
