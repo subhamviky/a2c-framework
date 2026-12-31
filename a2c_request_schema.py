@@ -42,6 +42,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from a2c_base import MANDATORY_NFRS, NFR_PATTERNS
+from a2c_convention import NONE, PROFILES
 from a2c_evaluation import EVALUATION_KEYS
 from a2c_layout import LAYOUTS
 from a2c_settings import NAME as SETTING_NAME
@@ -77,7 +78,17 @@ def _list(title, items=None, **kw):
 
 
 # ---------------------------------------------------------------------------- $defs
+CONVENTION = {'type': 'object', 'title': 'Coding convention (Python and Java)', 'additionalProperties': False,
+              'properties': {
+                  'profile': _s('Profile', enum=[*PROFILES, NONE], default='e2a-default',
+                                description='none: generate without a convention'),
+                  'max_parameters': {'type': 'integer', 'title': 'Most parameters', 'minimum': 1, 'default': 5},
+                  'enforcement': _s('Enforcement', enum=['warn', 'block'], default='warn'),
+                  'block_from': _s('Block from (date)', pattern=r'^\d{4}-\d{2}-\d{2}$'),
+                  'names': {'type': 'object', 'title': 'Name patterns', 'x-free': True}}}
+
 SCAFFOLD_PROPERTIES = {
+    'coding_convention': CONVENTION,
     'source': _s('Source', enum=['inline', 'json', 'prompt'], default='inline',
                  description='inline: the fields below; json: a scaffold-config.json; prompt: free text '
                              'resolved by a model'),
@@ -130,6 +141,7 @@ STEP = {'type': 'object', 'title': 'Workflow step', 'x-def': 'step', 'required':
             'material': {'type': 'boolean', 'title': 'Material (needs approval)', 'default': False}}}
 
 GENERATOR_PROPERTIES = {
+    'coding_convention': CONVENTION,
     'generator_type': _s('Generator', enum=GENERATOR_TYPES, default='e2a_inherited'),
     'source': _s('Source', enum=['inline', 'json'], default='inline'),
     'config_path': _s('generator-config.json path'),
@@ -205,7 +217,8 @@ A2C_SDLC = {'type': 'object', 'title': 'A2C delivery', 'x-def': 'a2c_sdlc', 'add
 HARNESS = {'type': 'object', 'title': 'Harness (G2C)', 'x-def': 'harness', 'x-section': 'harness',
            'required': ['generator_type'], 'additionalProperties': False,
            'properties': {**{k: v for k, v in GENERATOR_PROPERTIES.items()
-                             if k not in ('scaffold', 'tenant_id', 'user_prompt', 'system_prompt_additions')},
+                             if k not in ('scaffold', 'tenant_id', 'user_prompt', 'system_prompt_additions',
+                                         'coding_convention')},          # a build sets it in `context`
                           'generator_type': _s('Generator', enum=INHERITED, default='e2a_inherited'),
                           'runtime': _s('Runtime', enum=RUNTIMES, **{'x-derived': 'from context.runtime'}),
                           'platform': _s('Cloud platform', enum=PLATFORMS,

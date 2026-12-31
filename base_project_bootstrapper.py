@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from a2c_generated import record_outputs
+from a2c_convention import (CONVENTION_FILE, LANGUAGES, NONE, convention_in_use, convention_toml,
+                            request_section)
 from a2c_concurrency import ClaimGuard, ConfigurationError, fingerprint_of, run_coro_sync, status_of
 from a2c_evaluation import ci_step, example_redteam, example_set, gate_module, normalize_evaluation
 from a2c_contracts import (Contract, check as check_contracts, java as contract_java, module_name, python as contract_python,
@@ -52,6 +54,8 @@ SCAFFOLD_MARKER = Path('.a2c') / 'scaffold.json'
 _ARRIVAL = ('source', 'config_path', 'prompt', 'resolved_from')
 # where a request came from, where it writes and for whom do not change the files it produces
 _NOT_CONTENT = (*_ARRIVAL, 'output_path', 'tenant_id')
+# which convention applies (aidlc-build resolves it from the folder it writes to); the request's own section counts
+_RESOLVED = ('convention_in_use', 'convention_record')
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
@@ -123,6 +127,9 @@ class ScaffoldRequest(TypedDict, total=False):
     evaluation_harness: dict     # v1.6.0: the declared agents / workflow (set by aidlc-build) for runnable cases
     release_gate:     bool       # True → the CI runs E2A's release gate (generic stages); set by aidlc-build for E2A v1.2
     e2a_java:         str        # e2a-java version (D-01): the Java CI and Dockerfile install it from E2A's tag
+    coding_convention: dict      # the names and limits of the project (ADR 0012); profile 'none' for no convention
+    convention_record: Any       # set by an upgrade: what the project being upgraded has on record
+    convention_in_use: Any       # written by the bootstrapper: the section it follows, or 'none'
 
     # ── Written by bootstrapper (do not supply) ──────────────────────────────
     scaffold_key:      str        # idempotency key: name:runtime:build_tool:platform
@@ -167,7 +174,7 @@ def _load_json_scaffold(config_path: str) -> dict:
 # v1.18.0 (A2C-008): a model describes the project. Whose it is, where it is written, what P0 writes itself, and what
 # aidlc-build or G2C sets (e2a_java stands in a shell line of the Dockerfile and the CI), it does not
 _NOT_FROM_MODEL = {*_NOT_CONTENT, 'scaffold_key', 'scaffolded_files', 'scaffold_plan', 'errors',
-                   'e2a_java', 'release_gate', 'evaluation_harness'}
+                   'e2a_java', 'release_gate', 'evaluation_harness', 'coding_convention', *_RESOLVED}
 _FROM_MODEL = {k: v for k, v in ScaffoldRequest.__annotations__.items() if k not in _NOT_FROM_MODEL}
 
 
@@ -411,6 +418,7 @@ class BaseProjectBootstrapper(ABC):
                 )
             self.__check_names(request, config)
             check_values(request)
+            section = request_section(request)            # refused before the claim and the first file
             self._generate_license(request, config, **kwargs)       # refuses an unknown licence (A2C-099)
             max_ms = kwargs.get('max_latency_ms',
                                 config.get('max_latency_ms', os.getenv('BOOTSTRAP_MAX_LATENCY_MS', 10000)))
@@ -424,14 +432,14 @@ class BaseProjectBootstrapper(ABC):
             # a fast path beneath it. Without a store the guarantee is single-process.
             key = self.__generate_scaffold_key(request)
             request['scaffold_key'] = key
-            built_from = fingerprint_of(request, exclude=_NOT_CONTENT)
+            built_from = fingerprint_of(request, exclude=(*_NOT_CONTENT, *_RESOLVED))
             store = (config.get('scaffold_idempotency_store')
                      or config.get('idempotency_store'))
             # Claims are namespaced per framework ('p0:'), so a composing caller
             # that claims a similarly shaped key in the same store (AI-DLC's
             # project:runtime:build_tool:platform) never collides with P0.
             claim_key = f'p0:{key}' if self.idempotency else f'p0:{key}#rescaffold'
-            order = {k: v for k, v in request.items() if k not in _ARRIVAL}
+            order = {k: v for k, v in request.items() if k not in (*_ARRIVAL, *_RESOLVED)}
             # v1.18.0 (A2C-006): the order first; then, only on a conflict, as v1.17.1 and earlier stored it,
             # with the way it arrived, so that a claim that is already stored still answers
             for arrival in ({}, {'source': 'inline'}, {'source': 'inline', 'resolved_from': 'json'},
@@ -472,6 +480,10 @@ class BaseProjectBootstrapper(ABC):
                 return result
 
 
+            convention = convention_in_use(section, self.__project_dir(request, config),
+                                           request.get('convention_record'))
+            request['convention_in_use'] = convention or NONE
+
             # Step 4 — plan
             request['scaffold_plan'] = self._plan_scaffold(request, config, **kwargs)
 
@@ -480,7 +492,7 @@ class BaseProjectBootstrapper(ABC):
             writing_started = True
             root = self.__resolve_output_path(request, config)
             before = self.__snapshot(root)
-            self.__write_marker(root, 'writing', key, built_from)
+            self.__write_marker(root, 'writing', key, built_from, convention)
             self._scaffold_structure(request, config, root, **kwargs)
             result['project_root'] = root
 
@@ -538,6 +550,15 @@ class BaseProjectBootstrapper(ABC):
                 ).items():
                     result['scaffolded_files'].append(self.__write_file(root, fname, content))
 
+            # Step 13c — the coding convention (ADR 0012). Node and Go have no checker and no generator for it
+            if convention and request.get('runtime', 'python') in LANGUAGES:
+                result['scaffolded_files'].append(
+                    self.__write_file(root, CONVENTION_FILE, convention_toml(convention)))
+            elif section and section.get('profile') != NONE:
+                warning = (f"coding_convention is not followed for {request.get('runtime')}: Python and Java only")
+                logging.warning(f'[{self.bootstrapper_name}] {warning}')
+                result['warnings'] = [*result.get('warnings', []), warning]
+
             # Record files created outside __write_file (package markers etc. made by
             # _scaffold_structure) so scaffolded_files describes the whole workspace.
             listed = set(result['scaffolded_files'])
@@ -554,7 +575,7 @@ class BaseProjectBootstrapper(ABC):
             own = [Path(f).resolve() for f in result['scaffolded_files'] if Path(f).is_file()]
             record_outputs(Path(root), [p.relative_to(root).as_posix() for p in own
                                         if p.is_relative_to(root) and p != Path(root) / SCAFFOLD_MARKER])
-            self.__write_marker(root, 'complete', key, built_from)
+            self.__write_marker(root, 'complete', key, built_from, convention)
 
             # Step 15 — latency SLO
             latency = (time.time() - start) * 1000
@@ -914,11 +935,12 @@ class BaseProjectBootstrapper(ABC):
         d = self.__project_dir(request, config)
         return d.exists() and any(d.iterdir())
 
-    def __write_marker(self, root: str, state: str, key: str, built_from: str) -> None:
+    def __write_marker(self, root: str, state: str, key: str, built_from: str, convention: Optional[dict]) -> None:
         """'writing' before the first file, 'complete' after Step 14. It holds no path and no request
         text, so it can be committed with the project."""
         self.__write_file(root, SCAFFOLD_MARKER.as_posix(), json.dumps(
-            {'state': state, 'scaffold_key': key, 'fingerprint': built_from}, indent=2) + '\n')
+            {'state': state, 'scaffold_key': key, 'fingerprint': built_from,
+             **({'coding_convention': convention} if convention else {})}, indent=2, default=str) + '\n')
 
     def __check_marker(self, root: Path, key: str, built_from: str):
         """May this non-empty folder be replayed? Returns (refusal, warning), refusal = (status, reason)."""
@@ -987,6 +1009,8 @@ class BaseProjectBootstrapper(ABC):
             # v1.2 (A-3): app settings, for Terraform
             'settings':       list(request.get('settings') or a2c_cfg.get('settings') or []),
         }
+        if request.get('convention_in_use') not in (None, NONE):
+            dev['coding_convention'] = dict(request['convention_in_use'])
         tenant = request.get('tenant_id') or config.get('tenant_id')
         if tenant:
             dev['tenant_id'] = tenant

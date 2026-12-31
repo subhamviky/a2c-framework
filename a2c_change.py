@@ -844,6 +844,9 @@ def run_tests(project: Path, command: Optional[List[str]], timeout: int = 900,
 NO_MAVEN = 'Maven (mvn) was not found, so the Java code cannot be compiled'
 
 
+_TEST_CODE = re.compile(r'(^|/)((test_[^/]*|[^/]*_test)\.py|tests?/([^/]+/)*[^/]+\.py|src/test/.*\.java)$')
+
+
 def verify(project: Path, changed: List[str], baseline_conformance: List[str], test_cmd: Optional[List[str]],
            why_no_tests: str = 'no tests found', known_secrets: Sequence[str] = (), run_code: bool = True) -> Dict[str, Any]:
     """Without `run_code` nothing of the project is started, so Maven neither: its pom.xml can run any program."""
@@ -895,6 +898,8 @@ def verify(project: Path, changed: List[str], baseline_conformance: List[str], t
     concurrency = []
     for rel in changed:
         path = project / rel
+        if _TEST_CODE.search(rel):      # these rules judge code that serves requests: a test may gate or stub it
+            continue
         if rel.endswith('.py') and path.exists() and not compile_errors:
             concurrency += [f'{rel}: {f}' for f in critic.concurrency_findings(path.read_text(encoding='utf-8'))]
         elif rel.endswith('.java') and path.exists():

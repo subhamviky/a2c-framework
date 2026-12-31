@@ -8,6 +8,7 @@ The standard is e2a-framework's docs/coding-standard.md. A file with two roles o
 placeholder, an unknown key or a pattern that makes no identifier is refused here, before anything is generated.
 """
 import datetime as dt
+import json
 import keyword
 import re
 import tomllib
@@ -15,10 +16,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-__all__ = ['CONVENTION_FILE', 'PROFILES', 'ROLES', 'ConventionError', 'Convention', 'parse_convention', 'load_convention']
+__all__ = ['CONVENTION_FILE', 'PROFILES', 'ROLES', 'NONE', 'DEFAULT_SECTION', 'ConventionError', 'Convention',
+           'parse_convention', 'load_convention', 'request_section', 'convention_in_use', 'convention_toml']
 
 CONVENTION_FILE = 'coding_convention.toml'
 LANGUAGES = ('python', 'java')
+NONE = 'none'                       # a request's opt-out, and the record of a project generated without one
+DEFAULT_SECTION = {'profile': 'e2a-default'}                 # what a new project gets when the request says nothing
+_SECTION = 'coding_convention'
+_RECORDS = ('.a2c/manifest.json', '.a2c/scaffold.json')
 ROLES = ('keys', 'table', 'table_by_key', 'structure', 'changing', 'class_attribute', 'constant')
 # prefix-style names more roles than the seven; a project may set them too
 EXTRA_ROLES = ('changing_table', 'output_table', 'output_structure', 'local', 'local_table', 'local_structure',
@@ -137,3 +143,67 @@ def load_convention(project: Path) -> Optional[Convention]:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise ConventionError(f'{CONVENTION_FILE}: {error}') from None
     return parse_convention(data)
+
+
+def request_section(*parts: Any) -> Optional[dict]:
+    """The `coding_convention` section of a request, checked; None when no part sets it.
+
+    `parts` are the places of one request that may hold it. ConventionError when two differ or it is invalid."""
+    found = [part[_SECTION] for part in parts if isinstance(part, Mapping) and part.get(_SECTION) is not None]
+    if not found:
+        return None
+    if any(section != found[0] for section in found[1:]):
+        raise ConventionError('coding_convention is set in two places with different content')
+    section = dict(_table(found[0], _SECTION))
+    if section.get('profile') == NONE:
+        if set(section) != {'profile'}:
+            raise ConventionError('profile "none" takes no other setting')
+        return section
+    parse_convention(section)
+    return section
+
+
+def _recorded(project: Path) -> Any:
+    """What the project's records say: a section, NONE for a project without one, None for a new project."""
+    project = Path(project)
+    for name in _RECORDS:
+        try:
+            record = json.loads((project / name).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        return record.get(_SECTION) or NONE
+    return NONE if project.is_dir() and any(project.iterdir()) else None
+
+
+def convention_in_use(section: Optional[Mapping[str, Any]], project: Path, recorded: Any = None) -> Optional[dict]:
+    """The section a build follows, or None for none: the request's, else the project's record, else the
+    default for a new project. `recorded` replaces the record on disk (an upgrade builds elsewhere)."""
+    if section is None:
+        record = recorded if recorded is not None else _recorded(project)
+        section = DEFAULT_SECTION if record is None else None if record == NONE else record
+    if section is None or section.get('profile') == NONE:
+        return None
+    parse_convention(section)
+    return dict(section)
+
+
+def _toml(value: Any) -> str:
+    if isinstance(value, dt.date):
+        return value.isoformat()
+    return json.dumps(value)                    # texts and whole numbers are written alike in TOML
+
+
+def convention_toml(section: Mapping[str, Any]) -> str:
+    """coding_convention.toml for a section."""
+    convention = parse_convention(section)
+    lines = ['# The names and limits of this project: aidlc-verify and aidlc-convention judge changed Python code by them.',
+             f'profile = {_toml(convention.profile)}', f'max_parameters = {convention.max_parameters}',
+             f'enforcement = {_toml(convention.enforcement)}']
+    if convention.block_from:
+        lines.append(f'block_from = {_toml(convention.block_from)}')
+    names = section.get('names') or {}
+    own = {role: pattern for role, pattern in names.items() if role not in LANGUAGES}
+    for header, table in [('names', own)] + [(f'names.{language}', names.get(language) or {}) for language in LANGUAGES]:
+        if table:
+            lines += ['', f'[{header}]'] + [f'{role} = {_toml(pattern)}' for role, pattern in table.items()]
+    return '\n'.join(lines) + '\n'

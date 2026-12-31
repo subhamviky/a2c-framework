@@ -141,12 +141,14 @@ def built_files(output: Path, project: str) -> Dict[str, str]:
     return {rel: sha for rel, sha in files.items() if rel in known} if known else files
 
 
-def write_manifest(output: Path, project: str, request: Dict[str, Any]) -> Path:
+def write_manifest(output: Path, project: str, request: Dict[str, Any],
+                   convention: Optional[Dict[str, Any]] = None) -> Path:
     path = Path(output) / project / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dump_manifest({'generator': 'a2c-framework', 'version': a2c_version(),
                                    'request': clean_request(request),
-                                   'files': built_files(output, project)}), encoding='utf-8')
+                                   'files': built_files(output, project),
+                                   **({'coding_convention': convention} if convention else {})}), encoding='utf-8')
     return path
 
 
@@ -189,7 +191,9 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
     patches: List[str] = []
     pending: Dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp, _PutBack() as files:
-        result = build(clean_request(request), Path(tmp))
+        # the temporary folder is empty: without the record it would be built as a new project (ADR 0012)
+        record = (manifest or {}).get('coding_convention') or 'none'
+        result = build({**clean_request(request), '_convention_record': record}, Path(tmp))
         if not result.get('success'):
             raise UpgradeError(f"regeneration failed: {result.get('errors')}")
         new = generated_files(Path(tmp), project)
@@ -275,7 +279,9 @@ def upgrade(project_dir: Path, build: Callable[[Dict[str, Any], Path], Dict[str,
                                    + ', '.join(handled))
         files.keep(manifest_path)
         files.keep(project_dir / SCAFFOLD_MARKER)
-        write_manifest_from(project_dir, request, new, origins, dispositions, pending)
+        built = Path(tmp) / project / MANIFEST                # the convention the regeneration followed
+        convention = (json.loads(built.read_text(encoding='utf-8')) if built.is_file() else {}).get('coding_convention')
+        write_manifest_from(project_dir, request, new, origins, dispositions, pending, convention)
         _update_marker(project_dir / SCAFFOLD_MARKER, Path(tmp) / project / SCAFFOLD_MARKER)
     return report
 
@@ -325,10 +331,13 @@ def _update_marker(current: Path, fresh: Path) -> None:
 def write_manifest_from(project_dir: Path, request: Dict[str, Any], files: Dict[str, str],
                         origins: Optional[Dict[str, Any]] = None,
                         dispositions: Optional[Dict[str, Any]] = None,
-                        pending: Optional[Dict[str, str]] = None) -> None:
+                        pending: Optional[Dict[str, str]] = None,
+                        convention: Optional[Dict[str, Any]] = None) -> None:
     path = Path(project_dir) / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {'generator': 'a2c-framework', 'version': a2c_version(), 'request': clean_request(request), 'files': files}
+    if convention:
+        data['coding_convention'] = convention
     if origins:
         data['origins'] = origins                   # v1.5 (AD-01): kept across upgrades
     if dispositions:
