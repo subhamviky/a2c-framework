@@ -1,0 +1,125 @@
+"""Generating in a coding convention (A8, A9; ADR 0012): which convention applies, what records it, and what
+stays as it was. `python smoke_test_generated_convention.py`; needs e2a-framework installed."""
+import copy
+import json
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+import a2c_request_schema as S
+from a2c_change import _TEST_CODE
+from a2c_cli import build
+from a2c_convention import ConventionError, convention_in_use, request_section
+from a2c_upgrade import upgrade
+
+# What a2c-framework v1.22.1 recorded for examples/requests/agents-python.json (AC-G5). It moves when the E2A
+# pin or the P0 request of that example changes; take the new value from the release before the change
+RELEASED_FINGERPRINT = '109ac6ef9b8ad4309b5675c261a2251e41c77a6b83e2716ebc5133ae897e3d6e'
+FAILED = []
+
+
+def check(name, ok):
+    print(('PASS ' if ok else 'FAIL ') + name)
+    if not ok:
+        FAILED.append(name)
+
+
+ROOT = Path(__file__).resolve().parent
+REQUEST = json.loads((ROOT / 'examples/requests/agents-python.json').read_text(encoding='utf-8'))
+
+
+def requested(section=None):
+    request = copy.deepcopy(REQUEST)
+    if section is not None:
+        request['context']['coding_convention'] = section
+    return request
+
+
+def built(section=None):
+    """The project folder of a build into a new folder."""
+    report = build(requested(section), Path(tempfile.mkdtemp()))
+    assert report['success'], report['errors']
+    return Path(report['project_root'])
+
+
+def record(project, name='manifest.json'):
+    return json.loads((project / '.a2c' / name).read_text(encoding='utf-8'))
+
+
+def toml(project):
+    return tomllib.loads((project / 'coding_convention.toml').read_text(encoding='utf-8'))
+
+
+def rules_stated(project):
+    return 'How code is written here' in (project / 'AGENTS.md').read_text(encoding='utf-8')
+
+
+# AC-G1, AC-G4: a new project without the section
+new = built()
+check('a new project gets e2a-default, warn', toml(new) == {'profile': 'e2a-default', 'max_parameters': 5,
+                                                           'enforcement': 'warn'})
+check('the manifest and the marker record it', record(new)['coding_convention'] == {'profile': 'e2a-default'}
+      and record(new, 'scaffold.json')['coding_convention'] == {'profile': 'e2a-default'})
+check('the request in the manifest is as written', 'coding_convention' not in record(new)['request']['context'])
+check('AGENTS.md states the rules', rules_stated(new))
+
+# AC-G2: with none there is no file, rule or record
+plain = built({'profile': 'none'})
+check('profile none writes no convention file, rules or record',
+      not (plain / 'coding_convention.toml').exists() and not rules_stated(plain)
+      and 'coding_convention' not in record(plain) and 'coding_convention' not in record(plain, 'scaffold.json'))
+
+# AC-G3: regenerating keeps what the project has
+upgrade(plain, build, copy.deepcopy(REQUEST))
+check('an upgrade of a project without one adds none', not (plain / 'coding_convention.toml').exists()
+      and 'coding_convention' not in record(plain) and not rules_stated(plain))
+upgrade(new, build)
+check('an upgrade keeps the recorded one', record(new)['coding_convention'] == {'profile': 'e2a-default'}
+      and (new / 'coding_convention.toml').is_file() and rules_stated(new))
+with tempfile.TemporaryDirectory() as tmp:
+    new_folder = convention_in_use(None, Path(tmp) / 'absent')
+    (Path(tmp) / 'main.py').write_text('', encoding='utf-8')
+    check('an existing folder without a record gets none, a new one the default',
+          convention_in_use(None, Path(tmp)) is None and new_folder == {'profile': 'e2a-default'})
+
+# names and limits of the request reach the file
+own = {'profile': 'custom', 'max_parameters': 4, 'enforcement': 'block', 'block_from': '2027-02-01',
+       'names': {'table': 'tab_{name}', 'java': {'table': '{name}Rows'}}}
+custom = toml(built(own))
+check('a custom section is written as asked', custom['max_parameters'] == 4 and str(custom['block_from']) == '2027-02-01'
+      and custom['names'] == {'table': 'tab_{name}', 'java': {'table': '{name}Rows'}})
+
+# AC-G5: the fingerprint
+check('a request without the section has the fingerprint v1.22.1 gave it',
+      record(built(), 'scaffold.json')['fingerprint'] == RELEASED_FINGERPRINT)
+check('a set section is part of the fingerprint',
+      record(built({'profile': 'prefix-style'}), 'scaffold.json')['fingerprint'] != RELEASED_FINGERPRINT)
+
+# AC-G6: an invalid section is refused and writes nothing
+for bad in ({'profile': 'abc'}, {'max_parameters': 0}, {'profile': 'none', 'max_parameters': 3},
+            {'names': {'table': '{nope}'}}):
+    output = Path(tempfile.mkdtemp())
+    try:
+        build(requested(bad), output)
+        refused = False
+    except ConventionError:
+        refused = True
+    check(f'refused before any file: {bad}', refused and not any(output.iterdir()))
+try:
+    request_section({'coding_convention': {'profile': 'none'}}, {'coding_convention': {'profile': 'custom'}})
+    check('two different sections are refused', False)
+except ConventionError:
+    check('two different sections are refused', True)
+
+# the schema accepts what the code accepts
+check('the request schema accepts the section', S.validate(requested(own), 'aidlc-build') == [])
+
+# AC-G19: which files the concurrency and provider rules skip
+for path in ('tests/test_isolation.py', 'svc/test_x.py', 'x_test.py', 'tests/support/fakes.py', 'src/test/java/ATest.java'):
+    check(f'test file: {path}', bool(_TEST_CODE.search(path)))
+for path in ('src/svc/agents/order_agent.py', 'src/svc/latest.py', 'src/svc/contest/rules.py', 'src/main/java/A.java'):
+    check(f'not a test file: {path}', not _TEST_CODE.search(path))
+
+print(f'\n{len(FAILED)} failed')
+sys.exit(1 if FAILED else 0)

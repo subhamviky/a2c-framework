@@ -360,7 +360,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         from a2c_standing_context import move_instructions, write_standing_context
         from a2c_upgrade import a2c_version
         report['standing_context'] = write_standing_context(root, original, a2c_version(),
-                                                            monorepo=monorepo)
+                                                            monorepo=monorepo, convention=convention)
         record_outputs(root, report['standing_context'])
         if monorepo:
             instructions = move_instructions(Path(output), request['context']['project_name'])

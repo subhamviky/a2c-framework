@@ -52,6 +52,6 @@ for test in $(sed -n 's/.*for t in \(smoke_test.*\); do/\1/p' .github/workflows/
 Install again after a change. The Java, Node and container tests need what [ci.yml](.github/workflows/ci.yml) installs.
 
 ## Rules for changes
-- A request that does not use a new option produces the same files as before.
+- A request that does not use a new option produces the same files as before. One exception: a new project gets a coding convention unless the request says `none` ([ADR 0012](docs/engineering/adr/0012-generators-follow-the-convention.md)).
 - Never weaken a gate, critic rule or threshold to make a test pass.
 - A person creates tags and releases ([release process](docs/engineering/operations/release-process.md)).

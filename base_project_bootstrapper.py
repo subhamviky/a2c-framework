@@ -55,7 +55,7 @@ _ARRIVAL = ('source', 'config_path', 'prompt', 'resolved_from')
 # where a request came from, where it writes and for whom do not change the files it produces
 _NOT_CONTENT = (*_ARRIVAL, 'output_path', 'tenant_id')
 # which convention applies (aidlc-build resolves it from the folder it writes to); the request's own section counts
-_RESOLVED = ('convention_in_use', 'convention_record')
+_RESOLVED = ('convention_in_use',)
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
@@ -128,8 +128,7 @@ class ScaffoldRequest(TypedDict, total=False):
     release_gate:     bool       # True → the CI runs E2A's release gate (generic stages); set by aidlc-build for E2A v1.2
     e2a_java:         str        # e2a-java version (D-01): the Java CI and Dockerfile install it from E2A's tag
     coding_convention: dict      # the names and limits of the project (ADR 0012); profile 'none' for no convention
-    convention_record: Any       # set by an upgrade: what the project being upgraded has on record
-    convention_in_use: Any       # written by the bootstrapper: the section it follows, or 'none'
+    convention_in_use: Any       # the section the build follows, or 'none': set by aidlc-build, else by P0
 
     # ── Written by bootstrapper (do not supply) ──────────────────────────────
     scaffold_key:      str        # idempotency key: name:runtime:build_tool:platform
@@ -481,7 +480,7 @@ class BaseProjectBootstrapper(ABC):
 
 
             convention = convention_in_use(section, self.__project_dir(request, config),
-                                           request.get('convention_record'))
+                                           request.get('convention_in_use'))   # aidlc-build's answer, if it has one
             request['convention_in_use'] = convention or NONE
 
             # Step 4 — plan
