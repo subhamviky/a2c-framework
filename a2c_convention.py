@@ -172,7 +172,11 @@ def _recorded(project: Path) -> Any:
         except (OSError, ValueError):
             continue
         return record.get(_SECTION) or NONE
-    return NONE if project.is_dir() and any(project.iterdir()) else None
+    try:                                        # the records are gone, but the project's own file still says it
+        own = tomllib.loads((project / CONVENTION_FILE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return NONE if project.is_dir() and any(project.iterdir()) else None
+    return {key: value.isoformat() if isinstance(value, dt.date) else value for key, value in own.items()}
 
 
 def convention_in_use(section: Optional[Mapping[str, Any]], project: Path, recorded: Any = None) -> Optional[dict]:

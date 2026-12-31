@@ -553,6 +553,12 @@ class BaseProjectBootstrapper(ABC):
             if convention and request.get('runtime', 'python') in LANGUAGES:
                 result['scaffolded_files'].append(
                     self.__write_file(root, CONVENTION_FILE, convention_toml(convention)))
+                for fname, content in _specs_skeleton().items():
+                    result['scaffolded_files'].append(self.__write_file(root, fname, content))
+                workflow = Path(root) / '.github' / 'workflows' / 'ci.yml'
+                if workflow.is_file() and request.get('include_starter', True):   # the last step of its one job
+                    workflow.write_text(workflow.read_text(encoding='utf-8')
+                                        + '      - run: python3 tools/validate_specs.py\n', encoding='utf-8')
             elif section and section.get('profile') != NONE:
                 warning = (f"coding_convention is not followed for {request.get('runtime')}: Python and Java only")
                 logging.warning(f'[{self.bootstrapper_name}] {warning}')
@@ -1016,6 +1022,19 @@ class BaseProjectBootstrapper(ABC):
         if project_root:
             dev['project_root'] = project_root
         return dev
+
+
+def _specs_skeleton() -> Dict[str, str]:
+    """Empty specs with their validator (ADR 0012): the links are checked from the first commit."""
+    from a2c_assets import read_template
+    return {'docs/requirements/REQUIREMENTS.md': read_template('specs/REQUIREMENTS.md.txt'),
+            'specs/README.md': read_template('specs/README.md.txt'),
+            'specs/invariants.toml': '# One entry per invariant: id, enforced_by, verified_by or gap.\n'
+                                     'design_doc = "docs/requirements/REQUIREMENTS.md"\n',
+            'specs/traceability.toml': '# One entry per use case and business rule: id, acceptance, implemented_by.\n'
+                                       'requirements_doc = "docs/requirements/REQUIREMENTS.md"\n'
+                                       'test_roots = ["tests"]\n',
+            'tools/validate_specs.py': read_template('specs/validate_specs.py.txt')}
 
 
 MAVEN_COORD = re.compile(r'^([\w.\-]+):([\w.\-]+)(?::([\w.\-]+))?(?:@(compile|runtime|test|provided))?$')

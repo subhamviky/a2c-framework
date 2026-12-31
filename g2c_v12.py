@@ -33,6 +33,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from a2c_contracts import Contract, import_modules, import_names, python as contract_python
+from a2c_convention import NONE, request_section
 
 KINDS = ('model', 'deterministic')
 STAGES = {        # name -> (expression, TODO comment)
@@ -282,6 +283,70 @@ def output_model(agent: Dict[str, Any]) -> Optional[str]:
         return None
     return contract_python(Contract(f"{snake(agent['name'])}_output.json",
                                     dict(schema, **{'x-a2c-name': agent['name'] + 'Output'})))
+
+
+_JSON_TYPES = {'string': 'str', 'integer': 'int', 'number': 'float', 'boolean': 'bool', 'array': 'list[Any]',
+               'object': 'dict[str, Any]'}
+
+
+def state_fields(spec: Dict[str, Any]) -> Dict[str, str]:
+    """{field of the workflow's state: its type}: what a request brings, what E2A records and what the agents add."""
+    fields = {name: 'str' for name in ('query', 'tenant_id', 'user_id', 'role', 'correlation_id',
+                                       'idempotency_key', 'status')}
+    fields.update({'errors': 'list[str]', 'steps': 'list[dict[str, Any]]', 'trajectory': 'list[Any]'})
+    for agent in spec['agents']:
+        fields.update({tool: 'Any' for tool in agent['reads']})
+        properties = (agent.get('output_schema') or {}).get('properties') or {}
+        for name, schema in properties.items():
+            kind = schema.get('type') if isinstance(schema, dict) else None
+            fields[name] = _JSON_TYPES.get(kind, 'Any') if isinstance(kind, str) else 'Any'
+        if agent['kind'] == 'model' and not agent.get('output_schema'):
+            fields[snake(agent['name'])] = 'Any'
+    return fields
+
+
+def state_name(spec: Dict[str, Any]) -> str:
+    return spec['workflow']['name'] + 'State'
+
+
+def state_source(spec: Dict[str, Any]) -> str:
+    """workflow/state.py. The functional form: a tool may be named with "." or "-", which is no identifier."""
+    lines = '\n'.join(f'    {name!r}: {kind},' for name, kind in state_fields(spec).items())
+    return f'''"""The state one request carries through {spec['workflow']['name']}. It is a plain dict at run time."""
+from typing import Any, TypedDict
+
+{state_name(spec)} = TypedDict('{state_name(spec)}', {{
+{lines}
+}}, total=False)
+'''
+
+
+def typed_state(harness: Dict[str, Any]) -> Optional[str]:
+    """The name of the state type G2C writes: only for a workflow in a project with a coding convention (ADR 0012).
+    What the build resolved wins; else the request's own section."""
+    scaffold = harness.get('scaffold_resolved') or harness.get('scaffold') or {}
+    chosen = scaffold.get('convention_in_use') or (harness.get('scaffold') or {}).get('convention_in_use')
+    if chosen is None:
+        chosen = request_section(harness, harness.get('scaffold'), scaffold)
+    if chosen is None or chosen == NONE or chosen.get('profile') == NONE:
+        return None
+    spec = normalize(harness)
+    return state_name(spec) if spec['workflow'] else None
+
+
+def with_state_type(source: str, package_module: str, name: str) -> str:
+    """The generated module with its `state` parameters typed; unchanged when it has no such parameter or no
+    place for the import (a module a model wrote in another shape)."""
+    anchor = 'logger = logging.getLogger(__name__)'
+    if 'state: dict[str, Any]' not in source or anchor not in source:
+        return source
+    source = source.replace('state: dict[str, Any]', f'state: {name}')
+    answer = 'state.update('                    # a validated answer is a plain dict: mypy needs to be told its shape
+    if re.search(r'state\.update\(\w+\.model_validate\(data\)\.model_dump\(mode="json"\)\)', source):
+        source = re.sub(r'state\.update\((\w+\.model_validate\(data\)\.model_dump\(mode="json"\))\)',
+                        rf'{answer}cast({name}, \1))', source)
+        source = source.replace('from typing import Any\n', 'from typing import Any, cast\n', 1)
+    return source.replace(anchor, f'from {package_module} import {name}\n\n{anchor}', 1)
 
 
 def agent_source(agent: Dict[str, Any], package: str) -> str:
@@ -696,5 +761,18 @@ def files(harness: Dict[str, Any], package: str) -> Dict[str, str]:
     out[f'{base}/services/validation.py'] = validation_source(spec)
     out[f'{base}/tools/catalog.py'] = tools_source(spec)
     out[f'{base}/services/bindings.py'] = bindings_source(spec, package)      # v1.4 (P27)
+    name = typed_state(harness)
+    if name:
+        out[f'{base}/workflow/state.py'] = state_source(spec)
+        for a in spec['agents']:
+            path = f"{base}/agents/{snake(a['name'])}.py"
+            out[path] = with_state_type(out[path], '..workflow.state', name)
+        path = f"{base}/workflow/{snake(spec['workflow']['name'])}.py"
+        out[path] = with_state_type(out[path], '.state', name)
+        path = f'{base}/services/validation.py'
+        if 'state: dict[str, Any]' in out[path]:
+            out[path] = out[path].replace('state: dict[str, Any]', f'state: {name}')
+            out[path] = out[path].replace('\n\n\nclass ServiceValidation', f'\nfrom ..workflow.state import {name}\n'
+                                          '\n\nclass ServiceValidation')
     out.update(tests(spec, package))
     return out

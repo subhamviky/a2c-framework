@@ -380,6 +380,9 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
             # G-1/G-2: the primary agent is the model's (or template's) output; the other agents,
             # the workflow, governance, validation, tools and tests come from the declaration
             primary = f"src/{pkg}/agents/{T.snake(agent)}.py"
+            name = g2c_v12.typed_state(request)
+            if name and response:        # the model's own agent too: its state is the workflow's
+                response = g2c_v12.with_state_type(response, '..workflow.state', name)
             return root, {primary: response, **{rel: text for rel, text in g2c_v12.files(request, pkg).items()
                                                 if rel != primary}}
         if rt == 'python':

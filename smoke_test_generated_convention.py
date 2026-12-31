@@ -2,15 +2,20 @@
 stays as it was. `python smoke_test_generated_convention.py`; needs e2a-framework installed."""
 import copy
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import tomllib
 from pathlib import Path
 
+import yaml
+
 import a2c_request_schema as S
 from a2c_change import _TEST_CODE
 from a2c_cli import build
-from a2c_convention import ConventionError, convention_in_use, request_section
+from a2c_convention import ConventionError, convention_in_use, load_convention, request_section
+from a2c_convention_check import TEST_FILE, check_sources
 from a2c_upgrade import upgrade
 
 # What a2c-framework v1.22.1 recorded for examples/requests/agents-python.json (AC-G5). It moves when the E2A
@@ -51,6 +56,14 @@ def toml(project):
     return tomllib.loads((project / 'coding_convention.toml').read_text(encoding='utf-8'))
 
 
+def check_sources_of(project):
+    """The convention check over every Python file of a generated project."""
+    convention = load_convention(project)
+    sources = {p.relative_to(project).as_posix(): p.read_text(encoding='utf-8') for p in project.rglob('*.py')}
+    return [f for path, source in sources.items() if not TEST_FILE.search(path)
+            for f in check_sources(path, source, None, convention)[0]]
+
+
 def rules_stated(project):
     return 'How code is written here' in (project / 'AGENTS.md').read_text(encoding='utf-8')
 
@@ -64,11 +77,43 @@ check('the manifest and the marker record it', record(new)['coding_convention'] 
 check('the request in the manifest is as written', 'coding_convention' not in record(new)['request']['context'])
 check('AGENTS.md states the rules', rules_stated(new))
 
+# AC-G7: empty specs that pass their own validator, and the CI runs it
+checked = subprocess.run([sys.executable, str(new / 'tools' / 'validate_specs.py')], capture_output=True, text=True)
+check('the generated specs pass their validator', checked.returncode == 0 and 'specs OK' in checked.stdout)
+steps = yaml.safe_load((new / '.github/workflows/ci.yml').read_text(encoding='utf-8'))['jobs']['test']['steps']
+check('the CI runs the validator', steps[-1] == {'run': 'python3 tools/validate_specs.py'})
+found = check_sources_of(new)
+# AC-G9, open: the NFR helper A2C writes still has seven parameters; it changes with A2C's part (pull request 2)
+check(f'the only finding is the NFR helper: {found}', [f.split(':')[0] for f in found] == ['src/agents_service/generated/nfr.py'])
+
+# AC-G7, AC-G8: a typed state, used by the hooks under the parameter names E2A knows
+package = new / 'src' / 'agents_service'
+state = (package / 'workflow' / 'state.py').read_text(encoding='utf-8')
+check('the state module declares the output fields and the tool reads',
+      "'intent': " in state and "'get_price': " in state and 'total=False' in state)
+hooks = [(package / part).read_text(encoding='utf-8') for part in
+         ('agents/order_agent.py', 'agents/router_agent.py', 'workflow/order_workflow.py', 'services/validation.py')]
+check('the hooks take the typed state', all('state: OrderWorkflowState' in text and 'state: dict[str, Any]' not in text
+                                            for text in hooks))
+tested = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'], cwd=new,
+                        capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': str(new / 'src')})
+check('the generated tests pass', tested.returncode == 0)
+
+# a project whose records are gone is still known by its own convention file
+for name in ('manifest.json', 'scaffold.json'):
+    (new / '.a2c' / name).rename(new / '.a2c' / f'{name}.aside')
+check('without records the convention file is followed',
+      convention_in_use(None, new).get('profile') == 'e2a-default')
+for name in ('manifest.json', 'scaffold.json'):
+    (new / '.a2c' / f'{name}.aside').rename(new / '.a2c' / name)
+
 # AC-G2: with none there is no file, rule or record
 plain = built({'profile': 'none'})
 check('profile none writes no convention file, rules or record',
       not (plain / 'coding_convention.toml').exists() and not rules_stated(plain)
       and 'coding_convention' not in record(plain) and 'coding_convention' not in record(plain, 'scaffold.json'))
+check('nor a state module', not (plain / 'src/agents_service/workflow/state.py').exists())
+check('nor specs', not (plain / 'specs').exists() and not (plain / 'tools').exists())
 
 # AC-G3: regenerating keeps what the project has
 upgrade(plain, build, copy.deepcopy(REQUEST))

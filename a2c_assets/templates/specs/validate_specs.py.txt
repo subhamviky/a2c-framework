@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Checks that the specification layer of a repository is consistent. Standard library only (Python 3.11+).
+
+The prose documents stay the source of truth for what a rule *says*: the invariants table in the design document and the
+use cases, business rules and acceptance criteria in the requirements document. The files in specs/ only *link* those
+IDs to code and tests, and this tool fails when a link is wrong or missing:
+
+  specs/invariants.toml    one entry per invariant ID: where it is enforced, which tests verify it, or a stated gap
+  specs/traceability.toml  one entry per use case and business rule: acceptance criteria, invariants, code, or a stated gap
+
+Checks: the invariant IDs equal those in the design document's table; every use case and business rule in the
+requirements document is traced; every link names a file (and symbol) that exists; every acceptance criterion in the
+requirements document names tests that exist (or is verified by a CI job); every entry has verification or an explicit gap.
+A gap is allowed but is printed, so it stays visible. The tool checks that links resolve; it does not prove that a test
+exercises the invariant. That stays a review question.
+
+    python tools/validate_specs.py       # exit 1 and a list of problems if anything is wrong
+"""
+import re
+import sys
+import tomllib
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ROW = re.compile(r"^\|\s*([A-Z]{1,3}-\d+)\s*\|(.*)\|\s*$")
+TICKS = re.compile(r"`([^`]+)`")
+SKIP_DIRS = {".git", "node_modules", "__pycache__", "target", "build", ".venv"}
+
+
+def table_rows(doc: Path, prefixes: tuple[str, ...]) -> dict[str, str]:
+    """ID -> rest of the row, for table rows whose first cell is an ID with one of the prefixes."""
+    rows = {}
+    for line in doc.read_text(encoding="utf-8").splitlines():
+        m = ROW.match(line)
+        if m and m.group(1).split("-")[0] in prefixes:
+            rows[m.group(1)] = m.group(2)
+    return rows
+
+
+def source_files(root: Path, base: str | None = None) -> Iterator[Path]:
+    for p in (root / base if base else root).rglob("*"):
+        if p.is_file() and not (set(p.relative_to(root).parts) & SKIP_DIRS):
+            yield p
+
+
+def resolves(root: Path, link: str) -> str | None:
+    """A link is 'path' or 'path#symbol'. Returns a problem text, or None when it resolves."""
+    path, _, symbol = link.partition("#")
+    target = root / path
+    if not target.is_file():
+        return f"{link}: file not found"
+    if symbol and symbol not in target.read_text(encoding="utf-8", errors="replace"):
+        return f"{link}: symbol not found in the file"
+    return None
+
+
+def load(path: Path) -> dict:
+    with path.open("rb") as f:
+        return tomllib.load(f)
+
+
+def check_links(root: Path, where: str, entry: dict, keys: tuple[str, ...]) -> list[str]:
+    problems = []
+    for key in keys:
+        for link in entry.get(key, []):
+            bad = resolves(root, link)
+            if bad:
+                problems.append(f"{where} {entry.get('id')}: {key} {bad}")
+    return problems
+
+
+def check_invariants(root: Path) -> tuple[list[str], list[str]]:
+    problems, gaps = [], []
+    cfg = load(root / "specs" / "invariants.toml")
+    design = root / cfg["design_doc"]
+    in_doc = set(table_rows(design, ("I",)))
+    entries = cfg.get("invariant", [])
+    ids = [e.get("id") for e in entries]
+    if len(ids) != len(set(ids)):
+        problems.append("invariants.toml: duplicate invariant IDs")
+    for missing in sorted(in_doc - set(ids)):
+        problems.append(f"invariants.toml: {missing} is in {cfg['design_doc']} but has no entry")
+    for extra in sorted(set(ids) - in_doc):
+        problems.append(f"invariants.toml: {extra} has an entry but is not in {cfg['design_doc']}")
+    for e in entries:
+        problems += check_links(root, "invariants.toml", e, ("enforced_by", "verified_by"))
+        if not e.get("enforced_by"):
+            problems.append(f"invariants.toml {e.get('id')}: enforced_by is empty")
+        if not e.get("verified_by"):
+            if e.get("gap"):
+                gaps.append(f"{e['id']}: no test; {e['gap']}")
+            else:
+                problems.append(f"invariants.toml {e.get('id')}: no verified_by and no gap reason")
+    return problems, gaps
+
+
+def check_traceability(root: Path) -> tuple[list[str], list[str]]:
+    problems, gaps = [], []
+    cfg = load(root / "specs" / "traceability.toml")
+    doc = root / cfg["requirements_doc"]
+    inv_ids = {e["id"] for e in load(root / "specs" / "invariants.toml").get("invariant", [])}
+    traced = table_rows(doc, ("UC", "BR"))
+    acceptance = table_rows(doc, ("AC",))
+    entries = cfg.get("requirement", [])
+    ids = [e.get("id") for e in entries]
+    if len(ids) != len(set(ids)):
+        problems.append("traceability.toml: duplicate requirement IDs")
+    for missing in sorted(set(traced) - set(ids)):
+        problems.append(f"traceability.toml: {missing} is in {cfg['requirements_doc']} but has no entry")
+    for extra in sorted(set(ids) - set(traced)):
+        problems.append(f"traceability.toml: {extra} has an entry but is not in {cfg['requirements_doc']}")
+    for e in entries:
+        problems += check_links(root, "traceability.toml", e, ("implemented_by",))
+        for ac in e.get("acceptance", []):
+            if ac not in acceptance:
+                problems.append(f"traceability.toml {e['id']}: acceptance {ac} is not in the requirements document")
+        for inv in e.get("invariants", []):
+            if inv not in inv_ids:
+                problems.append(f"traceability.toml {e['id']}: invariant {inv} is not in invariants.toml")
+        if not e.get("acceptance"):
+            if e.get("gap"):
+                gaps.append(f"{e['id']}: no acceptance criterion; {e['gap']}")
+            else:
+                problems.append(f"traceability.toml {e['id']}: no acceptance criteria and no gap reason")
+    problems += check_acceptance_tests(root, cfg, acceptance)
+    return problems, gaps
+
+
+def check_acceptance_tests(root: Path, cfg: dict, acceptance: dict[str, str]) -> list[str]:
+    """Every acceptance criterion names tests that exist, or is verified by a CI job."""
+    corpus = {}
+    for base in cfg.get("test_roots", []):
+        for p in source_files(root, base):
+            corpus[p.name] = p.read_text(encoding="utf-8", errors="replace")
+    text = "\n".join(corpus.values())
+    problems = []
+    for ac, row in sorted(acceptance.items()):
+        cell = row.rsplit("|", 1)[-1]
+        refs = []
+        for tok in TICKS.findall(cell):
+            tok = tok.split(".")[-1] if "." in tok and not tok.endswith(".py") else tok
+            if tok.endswith(".py") or tok.startswith("test_") or re.match(r"ac\d+_", tok) or "Test" in tok:
+                refs.append(tok.rstrip("…").rstrip("."))
+        if not refs:
+            if "CI" not in cell:
+                problems.append(f"requirements {ac}: names no test and no CI job")
+            continue
+        for ref in refs:
+            ok = ref in corpus if ref.endswith(".py") else (ref in text)
+            if not ok:
+                problems.append(f"requirements {ac}: test reference `{ref}` not found under {cfg.get('test_roots')}")
+    return problems
+
+
+def check_repo(root: Path = ROOT) -> tuple[list[str], list[str]]:
+    problems, gaps = [], []
+    for fn in (check_invariants, check_traceability):
+        p, g = fn(root)
+        problems += p
+        gaps += g
+    return problems, gaps
+
+
+def main() -> int:
+    problems, gaps = check_repo()
+    for g in gaps:
+        print("gap:", g)
+    if problems:
+        print(f"\n{len(problems)} problem(s):")
+        for p in problems:
+            print(" -", p)
+        return 1
+    print(f"specs OK ({len(gaps)} stated gap(s))")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
