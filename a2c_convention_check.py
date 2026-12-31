@@ -7,7 +7,7 @@ It reports, only for functions that differ from the merge base with --base:
   state       request data stored on `self` outside a constructor
   parameters  more than max_parameters, not counting `self` and `ctx`
   types       a parameter or result without a type
-  names       a single letter or a generic name, a prefix or ending of another role, and in the abap-style and
+  names       a single letter or a generic name, a prefix or ending of another role, and in the prefix-style and
               custom profiles a list, dict or record parameter that does not match its pattern
   exemption   an exemption comment without a reason
 

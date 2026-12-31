@@ -39,9 +39,9 @@ def conventions():
     check('default: warn, five parameters', (default.enforcement, default.max_parameters) == ('warn', 5))
     check('Java says the same in camelCase', [default.render(r, 'order', 'id', 'java') for r in ('table', 'table_by_key', 'constant')]
           == ['orderList', 'ordersById', 'ORDER'])
-    abap = parse_convention({'profile': 'abap-style'})
-    check('abap-style names', [abap.render('table', 'order'), abap.render('changing', 'order', language='java'),
-                               abap.render('local_structure', 'order')] == ['it_order', 'csOrder', 'ls_order'])
+    prefix = parse_convention({'profile': 'prefix-style'})
+    check('prefix-style names', [prefix.render('table', 'order'), prefix.render('changing', 'order', language='java'),
+                               prefix.render('local_structure', 'order')] == ['it_order', 'csOrder', 'ls_order'])
     own = parse_convention({'profile': 'custom', 'names': {'table': 'tab_{name}', 'java': {'table': '{name}Rows'}}})
     check('custom patterns, per language', (own.render('table', 'order'), own.render('table', 'order', language='java'),
                                             own.render('keys', key='order')) == ('tab_order', 'orderRows', 'order_keys'))
@@ -205,9 +205,9 @@ def branches():
               verified['failures'])
         check('block: the command exits 1', quiet(check_main, ['--project', str(repo / 'svc'), '--base', 'main']) == 1)
     with tempfile.TemporaryDirectory() as root:
-        repo = repository(root, 'profile = "abap-style"\n')
+        repo = repository(root, 'profile = "prefix-style"\n')
         found = '\n'.join(check_branch(repo / 'svc', 'main')['findings'])
-        check('abap-style: a typed table that does not match its pattern', '`policies`' in found and 'it_{name}' in found, found)
+        check('prefix-style: a typed table that does not match its pattern', '`policies`' in found and 'it_{name}' in found, found)
     with tempfile.TemporaryDirectory() as root:
         repo = repository(root, 'profile = "nope"\n')
         verified = gate(repo / 'svc', 'main')
