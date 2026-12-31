@@ -848,7 +848,8 @@ def run_tests(project: Path, command: Optional[List[str]], timeout: int = 900,
 NO_MAVEN = 'Maven (mvn) was not found, so the Java code cannot be compiled'
 
 
-_TEST_CODE = re.compile(r'(^|/)((test_[^/]*|[^/]*_test)\.py|tests?/([^/]+/)*[^/]+\.py|src/test/.*\.java)$')
+# The files the concurrency and provider rules skip. Under src/ a Python file is production code, whatever its name.
+_TEST_CODE = re.compile(r'^(?!src/)(.*/)?((test_[^/]*|[^/]*_test)\.py|tests?/([^/]+/)*[^/]+\.py)$|(^|/)src/test/.*\.java$')
 
 
 def _convention_of_change(project: Path, before: Dict[str, Optional[bytes]],

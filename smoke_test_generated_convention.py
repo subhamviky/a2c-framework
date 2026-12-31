@@ -257,7 +257,8 @@ check('the request schema accepts the section', S.validate(requested(own), 'aidl
 # AC-G19: which files the concurrency and provider rules skip
 for path in ('tests/test_isolation.py', 'svc/test_x.py', 'x_test.py', 'tests/support/fakes.py', 'src/test/java/ATest.java'):
     check(f'test file: {path}', bool(_TEST_CODE.search(path)))
-for path in ('src/svc/agents/order_agent.py', 'src/svc/latest.py', 'src/svc/contest/rules.py', 'src/main/java/A.java'):
+for path in ('src/svc/agents/order_agent.py', 'src/svc/latest.py', 'src/svc/contest/rules.py', 'src/main/java/A.java',
+             'src/svc/ab_test.py', 'src/svc/test_data.py', 'src/svc/test/client.py', 'src/svc/tests/fakes.py'):
     check(f'not a test file: {path}', not _TEST_CODE.search(path))
 
 print(f'\n{len(FAILED)} failed')
