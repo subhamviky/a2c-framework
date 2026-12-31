@@ -927,6 +927,10 @@
           "type": "boolean",
           "title": "Material (needs approval)",
           "default": false
+        },
+        "per_item": {
+          "type": "string",
+          "title": "List field whose items the step's agent writes one at a time"
         }
       }
     },

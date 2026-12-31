@@ -138,7 +138,8 @@ STEP = {'type': 'object', 'title': 'Workflow step', 'x-def': 'step', 'required':
             'agent': _s('Agent'),
             'route_by': _s('Route by (a field of the previous agent\'s output)'),
             'agents': {'type': 'object', 'title': 'Agent per route value', 'x-free': True},
-            'material': {'type': 'boolean', 'title': 'Material (needs approval)', 'default': False}}}
+            'material': {'type': 'boolean', 'title': 'Material (needs approval)', 'default': False},
+            'per_item': _s('List field whose items the step\'s agent writes one at a time')}}
 
 GENERATOR_PROPERTIES = {
     'coding_convention': CONVENTION,

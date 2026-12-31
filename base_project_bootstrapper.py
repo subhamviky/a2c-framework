@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from a2c_generated import record_outputs
+from a2c_convention import parse_convention
 from a2c_convention import (CONVENTION_FILE, LANGUAGES, NONE, convention_in_use, convention_toml,
                             request_section)
 from a2c_concurrency import ClaimGuard, ConfigurationError, fingerprint_of, run_coro_sync, status_of
@@ -553,7 +554,7 @@ class BaseProjectBootstrapper(ABC):
             if convention and request.get('runtime', 'python') in LANGUAGES:
                 result['scaffolded_files'].append(
                     self.__write_file(root, CONVENTION_FILE, convention_toml(convention)))
-                for fname, content in _specs_skeleton().items():
+                for fname, content in _specs_skeleton(convention).items():
                     result['scaffolded_files'].append(self.__write_file(root, fname, content))
                 workflow = Path(root) / '.github' / 'workflows' / 'ci.yml'
                 if workflow.is_file() and request.get('include_starter', True):   # the last step of its one job
@@ -1024,9 +1025,15 @@ class BaseProjectBootstrapper(ABC):
         return dev
 
 
-def _specs_skeleton() -> Dict[str, str]:
+def _specs_skeleton(section: Dict[str, Any]) -> Dict[str, str]:
     """Empty specs with their validator (ADR 0012): the links are checked from the first commit."""
     from a2c_assets import read_template
+    convention = parse_convention(section)
+    validator = read_template('specs/validate_specs.py.txt')
+    for placeholder, role, name, key in (('entry', 'structure', 'entry', ''), ('keys', 'keys', 'link', 'link'),
+                                         ('cfg', 'structure', 'config', ''),
+                                         ('acceptance', 'table_by_key', 'criterion', 'id')):
+        validator = validator.replace('{{' + placeholder + '}}', convention.render(role, name, key))
     return {'docs/requirements/REQUIREMENTS.md': read_template('specs/REQUIREMENTS.md.txt'),
             'specs/README.md': read_template('specs/README.md.txt'),
             'specs/invariants.toml': '# One entry per invariant: id, enforced_by, verified_by or gap.\n'
@@ -1034,7 +1041,7 @@ def _specs_skeleton() -> Dict[str, str]:
             'specs/traceability.toml': '# One entry per use case and business rule: id, acceptance, implemented_by.\n'
                                        'requirements_doc = "docs/requirements/REQUIREMENTS.md"\n'
                                        'test_roots = ["tests"]\n',
-            'tools/validate_specs.py': read_template('specs/validate_specs.py.txt')}
+            'tools/validate_specs.py': validator}
 
 
 MAVEN_COORD = re.compile(r'^([\w.\-]+):([\w.\-]+)(?::([\w.\-]+))?(?:@(compile|runtime|test|provided))?$')

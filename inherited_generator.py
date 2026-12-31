@@ -137,6 +137,9 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
             if abort:
                 return abort
         out = {'result': {}, 'files_before': []}
+        if request.get('runtime') in ('node', 'go') and g2c_v12.chosen_convention(request):
+            request.setdefault('foundation_warnings', []).append(
+                f"coding_convention is not followed for {request['runtime']}: Python and Java only")
         if request.get('foundation_warnings'):
             out['result']['warnings'] = list(request['foundation_warnings'])
         if scaffold is not None:
@@ -329,6 +332,14 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                 parts.append(Path(p).read_text(encoding='utf-8')[:20000])
         return '\n\n'.join(parts)
 
+    def _convention_text(self, request) -> str:
+        """AC-G10: the model is told the same rules as AGENTS.md states; nothing without a convention."""
+        section = g2c_v12.chosen_convention(request)
+        if not section:
+            return ''
+        from a2c_standing_context import _convention_lines
+        return '\n'.join(_convention_lines(request, section)) + '\n'
+
     def _build_user_prompt(self, request, config=None, **kwargs):
         base = 'SDLCAssistantAgent' if self.kind == 'a2c_inherited' else 'the E2A base class'
         if self._v12(request) and request.get('runtime') == 'java':
@@ -339,6 +350,7 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                     "ctx), fallback(state, ctx), act(state, ctx, io).\n"
                     f"Java package: {self._java12_package(request)}\n"
                     f"Agent declaration: {json.dumps(spec)}\n"
+                    f"{self._convention_text(request)}"
                     f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
                     "Return only the source file.")
         types = ('Annotate every parameter and return value: the project runs mypy --strict.\n'
@@ -352,7 +364,7 @@ class BaseInheritedClassGenerator(BaseGeneratorAgent):
                     "_act(state, ctx, io_modify), _handle_error(error, state, ctx).\n"
                     f"Agent declaration: {json.dumps(spec)}\n"
                     f"Domain: {request.get('domain', 'general')}. Requirement: {request.get('user_prompt', '')}\n"
-                    f"{types}Return only the source file.")
+                    f"{self._convention_text(request)}{types}Return only the source file.")
         package = (f"Java package: {request['java_package']}\n"
                    if request.get('java_package') else '')
         return (f"Generate class {request['agent_name']} extending {base} for runtime "

@@ -182,6 +182,8 @@ def normalize(harness: Dict[str, Any], as_key: Callable[[Any], Any] = lambda val
             if 'route_by' in st:
                 _check_route(st, before, as_key)
             before.append([a for a in out if a['name'] in used])
+            if 'per_item' in st:
+                _check_per_item(st, before[-1], steps)
             steps.append(st)
         if not steps:
             raise HarnessError('workflow: at least one step')
@@ -277,6 +279,18 @@ def example(schema: Dict[str, Any]) -> Any:
 
 
 # ------------------------------------------------------------------ the agents
+def _check_per_item(step: Dict[str, Any], agents: List[Dict[str, Any]], earlier: List[Dict[str, Any]]) -> None:
+    """A step over several items calls its tools once per item, so it is one agent that writes, used once."""
+    where, field = f"workflow step {step['step']}", step['per_item']
+    if not isinstance(field, str) or not field.isidentifier() or field in CONTROL_FIELDS:
+        raise HarnessError(f'{where}: per_item names a list field of the request or of an earlier answer, not {field!r}')
+    if 'route_by' in step or not agents[0]['writes']:
+        raise HarnessError(f'{where}: per_item needs one agent that writes (no route_by)')
+    if any(s.get('agent') == step['agent'] or step['agent'] in (s.get('agents') or {}).values() for s in earlier):
+        raise HarnessError(f"{where}: agent {step['agent']} takes per_item, so no other step may use it")
+    agents[0]['per_item'] = field
+
+
 def output_model(agent: Dict[str, Any]) -> Optional[str]:
     schema = agent.get('output_schema')
     if not schema:
@@ -302,6 +316,9 @@ def state_fields(spec: Dict[str, Any]) -> Dict[str, str]:
             fields[name] = _JSON_TYPES.get(kind, 'Any') if isinstance(kind, str) else 'Any'
         if agent['kind'] == 'model' and not agent.get('output_schema'):
             fields[snake(agent['name'])] = 'Any'
+        if agent.get('per_item'):
+            fields.setdefault(agent['per_item'], 'list[str]')
+            fields[f"{snake(agent['name'])}_result"] = 'dict[str, Any]'
     return fields
 
 
@@ -321,14 +338,18 @@ from typing import Any, TypedDict
 '''
 
 
-def typed_state(harness: Dict[str, Any]) -> Optional[str]:
-    """The name of the state type G2C writes: only for a workflow in a project with a coding convention (ADR 0012).
-    What the build resolved wins; else the request's own section."""
+def chosen_convention(harness: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The convention section this generation follows, or None: what the build resolved wins; else the request's."""
     scaffold = harness.get('scaffold_resolved') or harness.get('scaffold') or {}
     chosen = scaffold.get('convention_in_use') or (harness.get('scaffold') or {}).get('convention_in_use')
     if chosen is None:
         chosen = request_section(harness, harness.get('scaffold'), scaffold)
-    if chosen is None or chosen == NONE or chosen.get('profile') == NONE:
+    return None if chosen is None or chosen == NONE or chosen.get('profile') == NONE else dict(chosen)
+
+
+def typed_state(harness: Dict[str, Any]) -> Optional[str]:
+    """The name of the state type G2C writes: only for a workflow in a project with a coding convention (ADR 0012)."""
+    if not chosen_convention(harness):
         return None
     spec = normalize(harness)
     return state_name(spec) if spec['workflow'] else None
@@ -360,6 +381,9 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
         head += ['from pydantic import ValidationError', '', f'from .{snake(name)}_output import {model}']
     head += ['', 'logger = logging.getLogger(__name__)']
     lines = head
+    if agent.get('per_item'):
+        head[head.index('import logging') + 1:head.index('import logging') + 1] = [
+            'from dataclasses import asdict, dataclass']
     lines += ['', '', f'class {name}(BaseAgent):', f"    agent_name = '{name}'", '']
     if agent['reads']:
         lines[-5:-5] = ['', '', 'def _facts(result: Any, tool: str) -> Any:',
@@ -397,7 +421,30 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
     else:
         lines += ['    def _build_messages(self, state: dict[str, Any], ctx: Any) -> None:',
                   '        return None                      # deterministic: no model step', '']
-    if agent['writes']:
+    if agent.get('per_item'):
+        at = lines.index(f'class {name}(BaseAgent):')
+        lines[at:at] = ['@dataclass(frozen=True)', 'class ItemsResult:',
+                        '    data: dict[str, list[str]]     # item -> the outcome of each call',
+                        '    failed_keys: list[str]', '    messages: list[str]', '', '']
+        calls = [f"                io_modify.call('{t}', {{'item': key}},  # TODO: the payload\n"
+                 "                               idempotency_key=f'{ctx.idempotency_key}:{key}')," for t in agent['writes']]
+        lines += ['    def _act(self, state: dict[str, Any], ctx: Any, io_modify: Any) -> list[Any]:',
+                  '        """One item at a time, each under its own idempotency key: an item that is not committed',
+                  '        is reported and the others still run."""',
+                  '        result = ItemsResult({}, [], [])',
+                  '        outcomes: list[Any] = []',
+                  f"        for key in map(str, state.get('{agent['per_item']}') or []):",
+                  '            done = [', *calls, '            ]',
+                  '            outcomes += done',
+                  "            result.data[key] = [str(o.get('outcome').value) for o in done]",
+                  "            errors = [str(o.get('error') or o.get('outcome').value) for o in done",
+                  "                      if o.get('outcome').value != 'COMMITTED']",
+                  '            if errors:',
+                  '                result.failed_keys.append(key)',
+                  "                result.messages.append(f'{key}: {\"; \".join(errors)}')",
+                  f"        state['{snake(name)}_result'] = asdict(result)",
+                  '        return outcomes', '']
+    elif agent['writes']:
         lines += ['    def _act(self, state: dict[str, Any], ctx: Any, io_modify: Any) -> list[Any]:',
                   '        """Material effects, only after an accepted evaluation: every call carries the',
                   '        idempotency key and returns a typed outcome (COMMITTED / NOT_COMMITTED / UNKNOWN)."""',

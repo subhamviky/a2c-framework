@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 import a2c_request_schema as S
+import g2c_v12
 from a2c_change import _TEST_CODE
 from a2c_cli import build
 from a2c_convention import ConventionError, convention_in_use, load_convention, request_section
@@ -98,6 +99,86 @@ check('the hooks take the typed state', all('state: OrderWorkflowState' in text 
 tested = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'], cwd=new,
                         capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': str(new / 'src')})
 check('the generated tests pass', tested.returncode == 0)
+
+# AC-G9: each profile's project passes its own check, names in its own pattern
+for label, section in (('prefix', {'profile': 'prefix-style'}),
+                       ('own', {'profile': 'custom', 'names': {'structure': '{name}_record'}})):
+    other = built(section)
+    found = check_sources_of(other)
+    check(f'{label}: the only finding is the NFR helper: {found}',
+          [f.split(':')[0] for f in found] == ['src/agents_service/generated/nfr.py'])
+    checked = subprocess.run([sys.executable, str(other / 'tools' / 'validate_specs.py')], capture_output=True)
+    check(f'{label}: the renamed validator still runs', checked.returncode == 0)
+
+# AC-G11: a step over several items reports each failed key and finishes the others
+several = copy.deepcopy(REQUEST)
+several['harness']['workflow']['steps'][1] = {'step': 'pay', 'agent': 'OrderAgent', 'per_item': 'order_ids',
+                                              'material': True}
+several['harness']['agents'] = [a for a in several['harness']['agents'] if a['name'] != 'StatusAgent']
+report = build(several, Path(tempfile.mkdtemp()))
+assert report['success'], report['errors']
+project = Path(report['project_root'])
+run = '''
+from agents_service.agents.order_agent import OrderAgent
+
+class Io:
+    keys = []
+    def call(self, name, payload, idempotency_key=None):
+        self.keys.append(idempotency_key)
+        kind = 'NOT_COMMITTED' if payload['item'] == 'B' else 'COMMITTED'
+        return {'outcome': type('O', (), {'value': kind})(), 'error': 'refused' if kind != 'COMMITTED' else None}
+
+class Ctx:
+    idempotency_key = 'r1'
+
+state = {'order_ids': ['A', 'B', 'C']}
+io = Io()
+OrderAgent._act(OrderAgent.__new__(OrderAgent), state, Ctx(), io)
+result = state['order_agent_result']
+assert io.keys == ['r1:A', 'r1:B', 'r1:C'], io.keys
+assert result['failed_keys'] == ['B'] and result['messages'] == ['B: refused'], result
+assert list(result['data']) == ['A', 'B', 'C']
+'''
+ran = subprocess.run([sys.executable, '-c', run], capture_output=True, text=True,
+                     env={**os.environ, 'PYTHONPATH': str(project / 'src')})
+check(f'per_item: each item has its own key, a failure does not stop the others {ran.stderr[-300:]}', ran.returncode == 0)
+tested = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'], cwd=project,
+                        capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': str(project / 'src')})
+check(f'the per_item project passes its tests {tested.stdout[-400:]}', tested.returncode == 0)
+found = check_sources_of(project)
+check(f'and the convention check: {found}', [f.split(':')[0] for f in found] == ['src/agents_service/generated/nfr.py'])
+try:
+    g2c_v12.normalize({'agents': [{'name': 'Reader'}],
+                       'workflow': {'steps': [{'step': 'pay', 'agent': 'Reader', 'per_item': 'order_ids'}]}})
+    refusal = ''
+except g2c_v12.HarnessError as error:
+    refusal = str(error)
+check(f'per_item needs an agent that writes: {refusal}', 'per_item needs' in refusal)
+
+# AC-G10: model mode is told the rules; without a convention the prompt is as before
+from a2c_inherited_class_generator import A2CInheritedClassGenerator
+from e2a_inherited_class_generator import E2AInheritedClassGenerator
+
+generator = E2AInheritedClassGenerator({})
+base_order = {**copy.deepcopy(REQUEST['harness']), 'agent_name': 'OrderAgent', 'runtime': 'python'}
+told = generator._build_user_prompt({**base_order, 'coding_convention': {'profile': 'prefix-style'}})
+plain_prompt = generator._build_user_prompt({**base_order, 'coding_convention': {'profile': 'none'}})
+check('the model prompt states the rules with the project names', 'How code is written here' in told and '`it_order`' in told)
+check('and none adds nothing', 'How code is written here' not in plain_prompt
+      and plain_prompt == generator._build_user_prompt(dict(base_order)))
+
+# AC-G12: Node output does not change; a set section gives a warning
+with tempfile.TemporaryDirectory() as folder:
+    results = []
+    for section in (None, {'profile': 'e2a-default'}):
+        order = {'agent_name': 'PlainAgent', 'runtime': 'node', 'output_path': str(Path(folder) / str(len(results)))}
+        if section:
+            order['coding_convention'] = section
+        results.append(A2CInheritedClassGenerator({}).generate(order, {}))
+    written = [{Path(f).name: Path(f).read_text(encoding='utf-8') for f in r['generated_files']} for r in results]
+    check(f"node output is the same {[r.get('errors') for r in results]}", written[0] == written[1] and written[0] != {})
+    check('a set section warns for node', any('not followed' in w for w in results[1].get('warnings') or [])
+          and not any('not followed' in w for w in results[0].get('warnings') or []))
 
 # a project whose records are gone is still known by its own convention file
 for name in ('manifest.json', 'scaffold.json'):

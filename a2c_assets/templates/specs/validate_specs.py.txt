@@ -60,13 +60,13 @@ def load(path: Path) -> dict:
         return tomllib.load(f)
 
 
-def check_links(root: Path, where: str, entry: dict, keys: tuple[str, ...]) -> list[str]:
+def check_links(root: Path, where: str, {{entry}}: dict, {{keys}}: tuple[str, ...]) -> list[str]:
     problems = []
-    for key in keys:
-        for link in entry.get(key, []):
+    for key in {{keys}}:
+        for link in {{entry}}.get(key, []):
             bad = resolves(root, link)
             if bad:
-                problems.append(f"{where} {entry.get('id')}: {key} {bad}")
+                problems.append(f"{where} {{{entry}}.get('id')}: {key} {bad}")
     return problems
 
 
@@ -127,15 +127,15 @@ def check_traceability(root: Path) -> tuple[list[str], list[str]]:
     return problems, gaps
 
 
-def check_acceptance_tests(root: Path, cfg: dict, acceptance: dict[str, str]) -> list[str]:
-    """Every acceptance criterion names tests that exist, or is verified by a CI job."""
+def check_acceptance_tests(root: Path, {{cfg}}: dict, {{acceptance}}: dict[str, str]) -> list[str]:
+    """Every {{acceptance}} criterion names tests that exist, or is verified by a CI job."""
     corpus = {}
-    for base in cfg.get("test_roots", []):
+    for base in {{cfg}}.get("test_roots", []):
         for p in source_files(root, base):
             corpus[p.name] = p.read_text(encoding="utf-8", errors="replace")
     text = "\n".join(corpus.values())
     problems = []
-    for ac, row in sorted(acceptance.items()):
+    for ac, row in sorted({{acceptance}}.items()):
         cell = row.rsplit("|", 1)[-1]
         refs = []
         for tok in TICKS.findall(cell):
@@ -149,7 +149,7 @@ def check_acceptance_tests(root: Path, cfg: dict, acceptance: dict[str, str]) ->
         for ref in refs:
             ok = ref in corpus if ref.endswith(".py") else (ref in text)
             if not ok:
-                problems.append(f"requirements {ac}: test reference `{ref}` not found under {cfg.get('test_roots')}")
+                problems.append(f"requirements {ac}: test reference `{ref}` not found under {{{cfg}}.get('test_roots')}")
     return problems
 
 
