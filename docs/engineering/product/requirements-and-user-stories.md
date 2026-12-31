@@ -46,7 +46,7 @@ The request section `coding_convention` has the keys of `coding_convention.toml`
 | AC-G12 | Node and Go output does not change; a set section gives a warning |
 | AC-G19 | The semaphore, rate limiter and provider rules of `aidlc-verify` do not judge test files |
 
-Java follows the names and the typed result. Nothing checks Java.
+Java follows the names and the typed result. Nothing checks Java. Open after v1.23.0: the Java support classes keep their parameter names under `prefix-style` and `custom`.
 
 ## Compensation uses its own request's configuration
 

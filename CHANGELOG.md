@@ -17,7 +17,7 @@ Verified against E2A v1.28.0. This changes the default output of a **new** Pytho
 - **`aidlc-verify` judged test files by the semaphore, rate limiter and provider rules.** It now applies them to other files only.
 
 ### Not yet
-- Java has no typed state module and nothing checks Java. A2C's own model mode and `aidlc-change` do not state the convention yet.
+- Java has no typed state module, its support classes keep their parameter names under `prefix-style` and `custom`, and nothing checks Java. A2C's own model mode and `aidlc-change` do not state the convention yet.
 
 ## v1.22.1 · The third convention profile is renamed to `prefix-style`
 
