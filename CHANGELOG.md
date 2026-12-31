@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Python files under `src/` are judged by the semaphore, rate limiter and provider rules again, whatever their name.** Since v1.23.0 one named like a test (`ab_test.py`, `test/client.py`) was skipped.
+
 ## v1.24.0 · A model is told the convention, and its findings go back to it
 
 Verified against E2A v1.29.0, orchestration v0.6.2 and managed providers v0.8.1. A request and a project without a convention see no difference apart from the new pins.
