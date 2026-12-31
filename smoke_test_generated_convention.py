@@ -104,7 +104,7 @@ check('the retry settings travel as one frozen dataclass',
       'retry_policy: RetryPolicy | None = None' in (package / 'generated' / 'nfr.py').read_text(encoding='utf-8'))
 
 # AC-G9: each profile's project passes its own check, names in its own pattern
-for label, section in (('prefix', {'profile': 'prefix-style'}),
+for label, section in (('tables', {'profile': 'custom', 'names': {'table': 'tab_{name}'}}),
                        ('own', {'profile': 'custom', 'names': {'structure': '{name}_record'}})):
     other = built(section)
     found = check_sources_of(other)
@@ -174,9 +174,9 @@ from e2a_inherited_class_generator import E2AInheritedClassGenerator
 
 generator = E2AInheritedClassGenerator({})
 base_order = {**copy.deepcopy(REQUEST['harness']), 'agent_name': 'OrderAgent', 'runtime': 'python'}
-told = generator._build_user_prompt({**base_order, 'coding_convention': {'profile': 'prefix-style'}})
+told = generator._build_user_prompt({**base_order, 'coding_convention': {'profile': 'custom', 'names': {'table': 'tab_{name}'}}})
 plain_prompt = generator._build_user_prompt({**base_order, 'coding_convention': {'profile': 'none'}})
-check('the model prompt states the rules with the project names', 'How code is written here' in told and '`it_order`' in told)
+check('the model prompt states the rules with the project names', 'How code is written here' in told and '`tab_order`' in told)
 check('and none adds nothing', 'How code is written here' not in plain_prompt
       and plain_prompt == generator._build_user_prompt(dict(base_order)))
 
@@ -233,7 +233,7 @@ check('a custom section is written as asked', custom['max_parameters'] == 4 and 
 check('a request without the section has the fingerprint the release before gave it',
       record(built(), 'scaffold.json')['fingerprint'] == RELEASED_FINGERPRINT)
 check('a set section is part of the fingerprint',
-      record(built({'profile': 'prefix-style'}), 'scaffold.json')['fingerprint'] != RELEASED_FINGERPRINT)
+      record(built({'profile': 'custom', 'names': {'table': 'tab_{name}'}}), 'scaffold.json')['fingerprint'] != RELEASED_FINGERPRINT)
 
 # AC-G6: an invalid section is refused and writes nothing
 for bad in ({'profile': 'abc'}, {'max_parameters': 0}, {'profile': 'none', 'max_parameters': 3},

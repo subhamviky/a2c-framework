@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+- **The `prefix-style` convention profile and its extra roles** (`changing_table`, `output_table`, `output_structure`, `local`, `local_table`, `local_structure`, `class_table`, `class_structure`). The names follow Python and Java style only ([ADR 0014](docs/engineering/adr/0014-names-follow-python-and-java-style.md)). `e2a-default` is unchanged.
+- **To upgrade:** a `coding_convention.toml` or a request with that profile or one of those roles is refused. Use `e2a-default`, or `custom` with your own patterns for the seven roles.
+
 ### Fixed
 - **Python files under `src/` are judged by the semaphore, rate limiter and provider rules again, whatever their name.** Since v1.23.0 one named like a test (`ab_test.py`, `test/client.py`) was skipped.
 

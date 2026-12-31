@@ -7,8 +7,8 @@ It reports, only for functions that differ from the merge base with --base:
   state       request data stored on `self` outside a constructor
   parameters  more than max_parameters, not counting `self` and `ctx`
   types       a parameter or result without a type
-  names       a single letter or a generic name, a prefix or ending of another role, and in the prefix-style and
-              custom profiles a list, dict or record parameter that does not match its pattern
+  names       a single letter or a generic name, a prefix or ending of another role, and in the custom
+              profile a list, dict or record parameter that does not match its pattern
   exemption   an exemption comment without a reason
 
 An exemption is a comment on or above the `def` line: `# convention: allow <reason>`.
@@ -46,9 +46,8 @@ _LISTS = frozenset({'list', 'List', 'Sequence', 'tuple', 'Tuple', 'set', 'Set', 
 _DICTS = frozenset({'dict', 'Dict', 'Mapping', 'MutableMapping', 'defaultdict', 'OrderedDict'})
 _SCALARS = frozenset({'str', 'int', 'float', 'bool', 'bytes', 'Decimal', 'date', 'datetime'})
 _RECORDS = frozenset({'BaseModel', 'TypedDict', 'NamedTuple'})
-_ROLES_OF = {'keys': ('keys', 'table', 'changing_table', 'output_table'), 'list': ('table', 'changing_table', 'output_table'),
-             'dict': ('table_by_key', 'structure', 'changing', 'output_structure'),
-             'record': ('structure', 'changing', 'output_structure'), 'scalar': ()}
+_ROLES_OF = {'keys': ('keys', 'table'), 'list': ('table',), 'dict': ('table_by_key', 'structure', 'changing'),
+             'record': ('structure', 'changing'), 'scalar': ()}
 
 
 class CheckError(RuntimeError):

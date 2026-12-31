@@ -28,7 +28,7 @@ The rules are the family's [coding standard](https://github.com/subhamviky/e2a-f
 
 ## Generating in the convention (A8, A9)
 
-The request section `coding_convention` has the keys of `coding_convention.toml`: `profile` (`e2a-default`, `prefix-style`, `custom`, `none`), `max_parameters`, `enforcement`, `block_from`, `names`. It is `context.coding_convention` in a build request, `scaffold.coding_convention` or `coding_convention` in a generator request. Two places with different content are refused.
+The request section `coding_convention` has the keys of `coding_convention.toml`: `profile` (`e2a-default`, `custom`, `none`), `max_parameters`, `enforcement`, `block_from`, `names`. It is `context.coding_convention` in a build request, `scaffold.coding_convention` or `coding_convention` in a generator request. Two places with different content are refused.
 
 | # | Acceptance criterion |
 |---|---|
@@ -40,7 +40,7 @@ The request section `coding_convention` has the keys of `coding_convention.toml`
 | AC-G6 | An invalid section is refused before any file is written |
 | AC-G7 | A project with a convention has `coding_convention.toml`, the rules in `AGENTS.md`, `specs/` with its validator and CI job, and a typed state module |
 | AC-G8 | Hooks use the typed state. E2A hook names and parameters, and state field names, do not change |
-| AC-G9 | `aidlc-convention` over every generated Python file gives no finding, for `e2a-default`, `prefix-style` and a `custom` example |
+| AC-G9 | `aidlc-convention` over every generated Python file gives no finding, for `e2a-default` and a `custom` example |
 | AC-G10 | Template mode and model mode both follow the convention |
 | AC-G11 | A workflow step with `per_item` returns `data`, `failed_keys` and `messages` |
 | AC-G12 | Node and Go output does not change; a set section gives a warning |
@@ -52,7 +52,7 @@ The request section `coding_convention` has the keys of `coding_convention.toml`
 | AC-G18 | An example project for each of the three profiles passes its tests, strict conformance and the gate |
 | AC-G19 | The semaphore, rate limiter and provider rules of `aidlc-verify` do not judge test files |
 
-Java follows the names and the typed result. Nothing checks Java. Open: the Java support classes keep their parameter names under `prefix-style` and `custom`, and the shared abstract base classes are not told or checked while G2C generates them.
+Java follows the names and the typed result. Nothing checks Java. Open: the Java support classes keep their parameter names under `custom`, and the shared abstract base classes are not told or checked while G2C generates them.
 
 ## Compensation uses its own request's configuration
 

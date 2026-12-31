@@ -60,8 +60,8 @@ def built(name='agents-python', section=None, output=None):
 # ---------------------------------------------------------------- AC-G13: what a model is told
 WARN = {'profile': 'e2a-default'}
 BLOCK = {'profile': 'e2a-default', 'enforcement': 'block'}
-prefix = rules_prompt({'profile': 'prefix-style', 'max_parameters': 3})
-check('the prompt states the limit and the names of the project', 'At most 3 parameters' in prefix and '`it_order`' in prefix)
+mine = rules_prompt({**{'profile': 'custom', 'names': {'table': 'tab_{name}'}}, 'max_parameters': 3})
+check('the prompt states the limit and the names of the project', 'At most 3 parameters' in mine and '`tab_order`' in mine)
 check('without a convention, with none, or for another language it is empty',
       rules_prompt(None) == rules_prompt({'profile': 'none'}) == rules_prompt(WARN, 'node') == '')
 try:
@@ -74,9 +74,9 @@ state = {'language': 'python', 'target_cloud': 'aws', 'project_name': 'S', 'proj
          'mandatory_nfrs': [], 'codegen_mode': 'nfr'}
 for agent in (CodeGenAgent(), SDLCAssistantAgent()):
     plain = agent._system_prompt(state)
-    told = agent._system_prompt({**state, 'coding_convention': {'profile': 'prefix-style'}})
+    told = agent._system_prompt({**state, 'coding_convention': {'profile': 'custom', 'names': {'table': 'tab_{name}'}}})
     check(f'{agent.agent_name}: the rules are in the prompt only with a convention',
-          '`it_order`' in told and 'How code is written here' not in plain)
+          '`tab_order`' in told and 'How code is written here' not in plain)
 
 
 # ---------------------------------------------------------------- AC-G14, AC-G15: A2C
@@ -354,21 +354,21 @@ def quiet_upgrade(*args):
 for label, asked_for in (('default', None), ('asked for', {'profile': 'e2a-default'})):
     project = Path(built(section=asked_for)['project_root'])
     path = project / 'coding_convention.toml'
-    edited = '# our names\nprofile = "prefix-style"\nmax_parameters = 4\n'
+    edited = '# our names\nprofile = "custom"\nmax_parameters = 4\n[names]\ntable = "tab_{name}"\n'
     path.write_text(edited, encoding='utf-8')
     done = quiet_upgrade(project, build)
-    check(f'{label}: an upgrade follows the edited file', manifest(project)['coding_convention']['profile'] == 'prefix-style'
-          and '`it_order`' in (project / 'AGENTS.md').read_text(encoding='utf-8'), manifest(project).get('coding_convention'))
+    check(f'{label}: an upgrade follows the edited file', manifest(project)['coding_convention']['profile'] == 'custom'
+          and '`tab_order`' in (project / 'AGENTS.md').read_text(encoding='utf-8'), manifest(project).get('coding_convention'))
     check(f'{label}: and leaves it as written, with no patch for it',
           path.read_text(encoding='utf-8') == edited and not any('coding_convention' in f for f in done['yours']), done['yours'])
 path.unlink()
 quiet_upgrade(project, build)
 check('a removed file is not a new convention: the record is followed',
-      manifest(project)['coding_convention']['profile'] == 'prefix-style')
+      manifest(project)['coding_convention']['profile'] == 'custom')
 
 
 # ---------------------------------------------------------------- AC-G18: one example project per profile
-PROFILES = {'e2a-default': None, 'prefix-style': {'profile': 'prefix-style'},
+PROFILES = {'e2a-default': None,
             'custom': {'profile': 'custom', 'enforcement': 'block', 'names': {'structure': '{name}_record'}}}
 for profile, section in PROFILES.items():
     repo = Path(tempfile.mkdtemp())

@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from a2c_convention import ConventionError, load_convention, parse_convention
+from a2c_convention import PROFILES, ConventionError, load_convention, parse_convention
 from a2c_convention_check import CheckError, check_branch, main as check_main
 from a2c_verify import gate
 
@@ -39,9 +39,9 @@ def conventions():
     check('default: warn, five parameters', (default.enforcement, default.max_parameters) == ('warn', 5))
     check('Java says the same in camelCase', [default.render(r, 'order', 'id', 'java') for r in ('table', 'table_by_key', 'constant')]
           == ['orderList', 'ordersById', 'ORDER'])
-    prefix = parse_convention({'profile': 'prefix-style'})
-    check('prefix-style names', [prefix.render('table', 'order'), prefix.render('changing', 'order', language='java'),
-                               prefix.render('local_structure', 'order')] == ['it_order', 'csOrder', 'ls_order'])
+    check('the profiles are the default and your own', list(PROFILES) == ['e2a-default', 'custom'])
+    check('refused: the removed profile', refused({'profile': 'prefix-style'}))
+    check('refused: a role that only that profile had', refused({'names': {'local': 'lv_{name}'}}))
     own = parse_convention({'profile': 'custom', 'names': {'table': 'tab_{name}', 'java': {'table': '{name}Rows'}}})
     check('custom patterns, per language', (own.render('table', 'order'), own.render('table', 'order', language='java'),
                                             own.render('keys', key='order')) == ('tab_order', 'orderRows', 'order_keys'))
@@ -205,9 +205,9 @@ def branches():
               verified['failures'])
         check('block: the command exits 1', quiet(check_main, ['--project', str(repo / 'svc'), '--base', 'main']) == 1)
     with tempfile.TemporaryDirectory() as root:
-        repo = repository(root, 'profile = "prefix-style"\n')
+        repo = repository(root, 'profile = "custom"\n[names]\ntable = "tab_{name}"\n')
         found = '\n'.join(check_branch(repo / 'svc', 'main')['findings'])
-        check('prefix-style: a typed table that does not match its pattern', '`policies`' in found and 'it_{name}' in found, found)
+        check('custom: a typed table that does not match its pattern', '`policies`' in found and 'tab_{name}' in found, found)
     with tempfile.TemporaryDirectory() as root:
         repo = repository(root, 'profile = "nope"\n')
         verified = gate(repo / 'svc', 'main')
