@@ -84,8 +84,8 @@ check('the generated specs pass their validator', checked.returncode == 0 and 's
 steps = yaml.safe_load((new / '.github/workflows/ci.yml').read_text(encoding='utf-8'))['jobs']['test']['steps']
 check('the CI runs the validator', steps[-1] == {'run': 'python3 tools/validate_specs.py'})
 found = check_sources_of(new)
-# AC-G9, open: the NFR helper A2C writes still has seven parameters; it changes with A2C's part (pull request 2)
-check(f'the only finding is the NFR helper: {found}', [f.split(':')[0] for f in found] == ['src/agents_service/generated/nfr.py'])
+# AC-G9: no finding, the NFR helper included
+check(f'the generated project has no finding: {found}', found == [])
 
 # AC-G7, AC-G8: a typed state, used by the hooks under the parameter names E2A knows
 package = new / 'src' / 'agents_service'
@@ -99,14 +99,15 @@ check('the hooks take the typed state', all('state: OrderWorkflowState' in text 
 tested = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'], cwd=new,
                         capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': str(new / 'src')})
 check('the generated tests pass', tested.returncode == 0)
+check('the retry settings travel as one frozen dataclass',
+      'retry_policy: RetryPolicy | None = None' in (package / 'generated' / 'nfr.py').read_text(encoding='utf-8'))
 
 # AC-G9: each profile's project passes its own check, names in its own pattern
 for label, section in (('prefix', {'profile': 'prefix-style'}),
                        ('own', {'profile': 'custom', 'names': {'structure': '{name}_record'}})):
     other = built(section)
     found = check_sources_of(other)
-    check(f'{label}: the only finding is the NFR helper: {found}',
-          [f.split(':')[0] for f in found] == ['src/agents_service/generated/nfr.py'])
+    check(f'{label}: no finding: {found}', found == [])
     checked = subprocess.run([sys.executable, str(other / 'tools' / 'validate_specs.py')], capture_output=True)
     check(f'{label}: the renamed validator still runs', checked.returncode == 0)
 
@@ -146,7 +147,7 @@ tested = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cachepr
                         capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': str(project / 'src')})
 check(f'the per_item project passes its tests {tested.stdout[-400:]}', tested.returncode == 0)
 found = check_sources_of(project)
-check(f'and the convention check: {found}', [f.split(':')[0] for f in found] == ['src/agents_service/generated/nfr.py'])
+check(f'and the convention check: {found}', found == [])
 try:
     g2c_v12.normalize({'agents': [{'name': 'Reader'}],
                        'workflow': {'steps': [{'step': 'pay', 'agent': 'Reader', 'per_item': 'order_ids'}]}})

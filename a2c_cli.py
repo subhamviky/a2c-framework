@@ -299,7 +299,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
                 'errors': [f'nothing was written, because this build would replace files that it did not write: '
                            f'{", ".join(foreign)}'], 'retryable': False,
                 'next_step': 'rename or delete these files, then run aidlc-build again'}
-    llm = build_template_llm()
+    llm = build_template_llm(convention=convention)
     pipeline = ProjectStaticPipeline(root, runtime, cloud, run_tests, request['context'].get('settings', []),
                                      request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'),
                                      adaptive=ctx.get('adaptive', False),

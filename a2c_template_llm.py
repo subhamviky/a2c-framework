@@ -17,6 +17,7 @@ exactly as they would in front of a hosted model. Replacing the service with
 a real provider adapter switches A2C to model-generated artifacts.
 """
 import ast
+import functools
 import json
 import re
 from typing import Dict, List, Optional
@@ -24,6 +25,7 @@ from typing import Dict, List, Optional
 import generator_templates as T
 from a2c_assets import read_template
 from a2c_base import MANDATORY_NFRS, nfr_pattern_report
+from a2c_convention import parse_convention
 from a2c_settings import normalize as normalize_settings, terraform as settings_terraform
 from e2a_simulated_llm import SimulatedLLMService, system_contains
 
@@ -262,7 +264,38 @@ def _a2c_cicd(messages, ctx):
     return _render(read_template(template), values)
 
 
-def _a2c_code(messages, ctx):
+# ADR 0012: in a project with a convention the retry settings travel as one frozen dataclass, not as seven parameters
+_RETRY_POLICY = (
+    ('import signal\nimport time\nfrom collections.abc import Callable\n',
+     'import signal\nimport time\nfrom collections.abc import Callable\nfrom dataclasses import dataclass\n'),
+    ('# the newer form def name[T](...)',
+     '@dataclass(frozen=True)\nclass RetryPolicy:\n'
+     '    """How call_with_resilience retries. Retrying is opt-in: `idempotent` says repeating the action is safe."""\n'
+     '    budget: RetryBudget | None = None\n    retries: int = 3\n    base_delay: float = 0.05\n'
+     '    idempotent: bool = False\n    sleep: Callable[[float], None] = time.sleep\n\n\n'
+     '# the newer form def name[T](...)'),
+    ("""                         budget: RetryBudget | None = None, retries: int = 3,
+                         base_delay: float = 0.05, *, idempotent: bool = False,
+                         sleep: Callable[[float], None] = time.sleep) -> T:""",
+     """                         policy: RetryPolicy | None = None) -> T:"""),
+    ('    Safe by contract:', '    The retry policy holds the settings. Safe by contract:'),
+    ('    budget = budget or RetryBudget()\n', '    policy = policy or RetryPolicy()\n    budget = policy.budget or RetryBudget()\n'),
+    ('if not idempotent or not is_retryable(error) or attempt > retries \\',
+     'if not policy.idempotent or not is_retryable(error) or attempt > policy.retries \\'),
+    ('sleep(base_delay * ', 'policy.sleep(policy.base_delay * '),
+)
+
+
+def _with_retry_policy(module: str, parameter: str) -> str:
+    for old, new in _RETRY_POLICY:
+        if module.count(old) != 1:
+            raise ValueError(f'the NFR template no longer holds {old!r} once')
+        module = module.replace(old, new)
+    # the parameter is named by the project's convention; the lines above call it `policy`
+    return re.sub(r'(?<!`)\bpolicy\b(?=\.|:| = | or )', parameter, module)
+
+
+def _a2c_code(messages, ctx, convention: Optional[dict] = None):
     system, user = _system(messages), _user(messages)
     language = _find(r'generating production-ready (\w+) code', system, 'python').lower()
     language = language if language in CODE_FILES else 'python'
@@ -276,6 +309,9 @@ def _a2c_code(messages, ctx):
         mode = 'business'
     package = _java_package(user)
     template = read_template(f'code/{language}/{CODE_FILES[language][mode]}.tmpl')
+    if convention and language == 'python' and mode == 'nfr':
+        parameter = parse_convention(convention).render('structure', 'retry_policy')
+        template = _with_retry_policy(template, parameter)
     return _render(template, _values(project, cloud, package))
 
 
@@ -289,8 +325,9 @@ def _a2c_critic(messages, ctx):
 
 
 # ------------------------------------------------------------------ factory
-def build_template_llm(config: Dict = None) -> SimulatedLLMService:
-    """The A2C template-mode LLM: deterministic G2C and A2C artifacts."""
+def build_template_llm(config: Dict = None, convention: Optional[dict] = None) -> SimulatedLLMService:
+    """The A2C template-mode LLM: deterministic G2C and A2C artifacts. convention: the project has a coding
+    convention (ADR 0012)."""
     llm = SimulatedLLMService(config=config)
     (llm
      .add_rule('g2c:e2a_abstract', system_contains('E2A Architecture Framework base abstract'),
@@ -305,5 +342,6 @@ def build_template_llm(config: Dict = None) -> SimulatedLLMService:
      .add_rule('a2c:iac', system_contains('cloud infrastructure engineer'), _a2c_iac)
      .add_rule('a2c:cicd', system_contains('CI/CD engineer'), _a2c_cicd)
      .add_rule('a2c:critic', system_contains('You are a senior architect'), _a2c_critic)
-     .add_rule('a2c:codegen', system_contains('generating production-ready'), _a2c_code))
+     .add_rule('a2c:codegen', system_contains('generating production-ready'),
+               functools.partial(_a2c_code, convention=convention)))
     return llm

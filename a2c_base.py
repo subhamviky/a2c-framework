@@ -531,12 +531,17 @@ def artifact_paths(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, s
     return paths
 
 
-def nfr_contract_tests(project_name: str, nfr_module_path: str) -> str:
+def nfr_contract_tests(project_name: str, nfr_module_path: str, retry_policy: bool = False) -> str:
     """v1.7.0: executable NFR contract tests for the generated Python nfr module (retry only
     idempotent work, bounded retries, breaker opens, idempotency claim runs once). Deterministic:
     rendered from a template, never from a model. `nfr_module_path` is relative to the repo root."""
     from a2c_assets import read_template
     text = read_template('code/python/test_nfr_contract.py.tmpl')
+    if retry_policy:                    # ADR 0012: the generated module takes one RetryPolicy
+        settings = "budget or RetryBudget(ratio=1.0, cap=100.0), **kw)"
+        if text.count(settings) != 1:
+            raise ValueError('the NFR test template no longer builds the call as expected')
+        text = text.replace(settings, "nfr.RetryPolicy(budget=budget or RetryBudget(ratio=1.0, cap=100.0), **kw))")
     return str(text.replace('{{project}}', project_name).replace('{{nfr_module_path}}', nfr_module_path))
 
 
@@ -670,7 +675,8 @@ class SDLCAgentChain:
         if state.get('language', 'python') == 'python' and state.get('generated_nfr_module'):
             state['generated_nfr_tests'] = nfr_contract_tests(
                 state.get('project_name', 'service'),
-                artifact_paths(state, config)['generated_nfr_module'])
+                artifact_paths(state, config)['generated_nfr_module'],
+                retry_policy='class RetryPolicy:' in state['generated_nfr_module'])
         if root and cfg['a2c_write_artifacts']:
             self._write(state, config, root, versions, failed_keys, base_key)
         if not state.get('errors'):
