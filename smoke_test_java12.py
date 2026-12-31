@@ -133,7 +133,7 @@ def refused(fn, text):
 
 
 check('e2a-java has its own version number: the Java packages are released separately',
-      g2c_java12.E2A_JAVA_VERSION == '1.28.0')
+      g2c_java12.E2A_JAVA_VERSION == '1.29.0')
 check('a stage e2a-java does not have is refused, naming the ones it has', refused(
     lambda: g2c_java12.normalize({'agents': ['A'], 'governance': {'stages': ['redaction']}}), 'available for Java'))
 

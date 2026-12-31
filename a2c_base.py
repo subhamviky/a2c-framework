@@ -30,7 +30,9 @@ agent keeps its own semaphore, rate limiter or provider SDK; class generation
 (G2C) never produces IaC/CI-CD — SDLCWorkflow must be run explicitly.
 """
 import copy
+import datetime as dt
 import hashlib
+import importlib
 import json
 import logging
 import re
@@ -121,6 +123,7 @@ class DevRequest(TypedDict, total=False):
     target_cloud: str          # 'aws' | 'gcp' | 'azure' | 'standalone'
     language: str              # 'python' | 'java'
     tenant_id: str             # required by SDLCWorkflow.execute()
+    coding_convention: Dict[str, Any]   # the project's names and limits (ADR 0012); absent without one
     project_root: str          # P0 workspace; artifacts are written here
     # ── Written by A2C ──────────────────────────────────────────────────────
     generation_key: str        # business key project_name:project_type:target_cloud
@@ -248,6 +251,35 @@ def _standalone(state: Dict[str, Any]) -> bool:
     return str(state.get('target_cloud', '')).lower() == 'standalone'
 
 
+def _convention_modules() -> Optional[Tuple[Any, Any]]:
+    """(a2c_convention, a2c_convention_check), or None where this file was copied into a project that does not
+    install a2c-framework."""
+    try:
+        return importlib.import_module('a2c_convention'), importlib.import_module('a2c_convention_check')
+    except ImportError:
+        logging.warning('coding_convention is set but a2c-framework is not installed: it is not followed')
+        return None
+
+
+def _rules(state: Dict[str, Any]) -> str:
+    """The convention as a model is told it, on lines of its own; '' without one."""
+    if not state.get('coding_convention') or not (modules := _convention_modules()):
+        return ''
+    told = modules[0].rules_prompt(state['coding_convention'], str(state.get('language', 'python')).lower())
+    return f'\n{told}' if told else ''
+
+
+def _convention_report(state: Dict[str, Any], fields: Tuple[str, ...]) -> Dict[str, Any]:
+    """What the checker of aidlc-verify says about the generated Python; {} without a convention."""
+    section = state.get('coding_convention')
+    if not section or str(state.get('language', 'python')).lower() != 'python' or not (modules := _convention_modules()):
+        return {}
+    convention = modules[0].parse_convention(section)
+    findings, exemptions = modules[1].check_generated({k: state[k] for k in fields if state.get(k)}, convention)
+    return {'convention': findings, 'convention_blocks': convention.blocks(dt.date.today()),
+            'convention_exemptions': exemptions}
+
+
 class SDLCAssistantAgent(BaseAgent):
     """A2C base agent. run() is inherited from BaseAgent and never overridden;
     input validation is _validate_sdlc_assistant_agent on the validation
@@ -284,7 +316,7 @@ class SDLCAssistantAgent(BaseAgent):
                 '5. E2A template method: one public entry point, protected domain methods, '
                 'private infrastructure helpers.\n'
                 '6. Model calls only through the injected llm_service; no semaphore, rate limiter '
-                'or provider SDK.\nReturn only source code.')
+                'or provider SDK.' + _rules(state) + '\nReturn only source code.')
 
     @staticmethod
     def _declared(state: Dict[str, Any]) -> str:
@@ -470,7 +502,7 @@ class CodeCriticAgent(BaseAgent):
                                   'pattern_check': pattern,
                                   'missing': sorted(set(gaps) | set(pattern['missing'])),
                                   'passed': pattern['passed'], 'not_checked': pattern['not_checked'],
-                                  'broken': list(broken)}
+                                  'broken': list(broken), **_convention_report(state, fields)}
         return score
 
     def _fallback(self, state: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
@@ -573,7 +605,9 @@ class SDLCAgentChain:
     is below threshold (≤ a2c_max_regenerations). Since v1.15.0 the specification,
     infrastructure and pipeline steps are repeated in the same way, and a secret
     as text stops the run at once. Writes artifacts only after every check
-    passes. Stops at the next step boundary when the deadline
+    passes. In a project with a coding convention the critic's findings about it go back to the model too,
+    within the same limit; what remains is listed (enforcement "warn") or stops the run ("block"). Stops at
+    the next step boundary when the deadline
     expires or an agent records an error. It works on a copy: the caller's
     request stays as it was, and the result is what execute() returns. For
     the cloud 'standalone' the infrastructure step does not run."""
@@ -652,17 +686,39 @@ class SDLCAgentChain:
                 return self._fail(state, failed_keys, base_key, 'QUALITY_THRESHOLD_NOT_MET')
 
         regen = 0
-        while (state.get('critic_report') or {}).get('score', 0.0) < threshold \
-                and regen < int(cfg['a2c_max_regenerations']):
+        best: Optional[Tuple[Dict[str, Any], int]] = None   # the passing state with the fewest convention findings
+        while regen < int(cfg['a2c_max_regenerations']):
+            report = state.get('critic_report') or {}
+            if report.get('score', 0.0) >= threshold:
+                if not report.get('convention'):
+                    break
+                if best is None or len(report['convention']) <= len(best[0]['critic_report']['convention']):
+                    best = copy.deepcopy(state), len(failed_keys)
             regen += 1
-            state['regeneration_feedback'] = state['critic_report'].get('missing', [])
+            findings = report.get('convention', [])
+            state['regeneration_feedback'] = [*report.get('missing', []), *findings]
             again = [('CodeGenAgent', 'nfr')]
-            if 'generated_observability' in state['critic_report'].get('broken', []):   # does not compile (A2C-045)
+            if 'generated_observability' in report.get('broken', []) \
+                    or any(f.startswith('generated_observability:') for f in findings):      # A2C-045
                 again.insert(0, ('CodeGenAgent', 'observability'))
             for name, mode in again + [('CodeCriticAgent', None)]:
                 state, failed = step(name, mode)
                 if failed:
+                    break
+            if failed:
+                if not best or best[0]['critic_report'].get('convention_blocks'):
                     return self._fail(state, failed_keys, base_key, 'AGENT_FAILED')
+                # code had passed: a failed retry does not fail a run that only warns
+                logging.warning(f"[SDLCAgentChain] a retry failed, keeping the passing code: {state.get('errors')}")
+                state = best[0]
+                del failed_keys[best[1]:]
+                break
+        last = state.get('critic_report') or {}
+        if best and not last.get('convention_blocks'):      # "warn" never loses code that had passed
+            if last.get('score', 0.0) < threshold \
+                    or len(last.get('convention', [])) > len(best[0]['critic_report']['convention']):
+                state = best[0]
+                del failed_keys[best[1]:]
         state.pop('regeneration_feedback', None)
         state.pop('codegen_mode', None)
         state['critic_report']['regenerations'] = regen
@@ -671,6 +727,11 @@ class SDLCAgentChain:
                 f"CodeCriticAgent: score {state['critic_report']['score']} below {threshold} after "
                 f"{regen} regenerations; missing {state['critic_report'].get('missing')}")
             return self._fail(state, failed_keys, base_key, 'CRITIC_THRESHOLD_NOT_MET')
+        if state['critic_report'].get('convention') and state['critic_report'].get('convention_blocks'):
+            state.setdefault('errors', []).append(
+                f'CodeCriticAgent: the coding convention is not met after {regen} regenerations; '
+                f"{state['critic_report']['convention']}")
+            return self._fail(state, failed_keys, base_key, 'CONVENTION_NOT_MET')
 
         if state.get('language', 'python') == 'python' and state.get('generated_nfr_module'):
             state['generated_nfr_tests'] = nfr_contract_tests(

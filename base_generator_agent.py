@@ -29,6 +29,7 @@ deterministic skeleton from _template_output() that passes the same critic.
 """
 import ast
 import contextvars
+import datetime as dt
 import json
 import logging
 import os
@@ -214,6 +215,12 @@ class BaseGeneratorAgent(ABC):
                                   f"critic score {score:.2f} below {threshold}") + " after "
                                  f"{self.MAX_REGENERATIONS} regenerations; missing: "
                                  f"{report.get('missing', [])}"),
+                    request, result, config, status="critic_threshold_not_met")
+            if report.get('convention') and report.get('convention_blocks'):
+                guard.fail(retryable=False)
+                return self._handle_error(
+                    RuntimeError(f"the coding convention is not met after {self.MAX_REGENERATIONS} "
+                                 f"regenerations: {report['convention']}"),
                     request, result, config, status="critic_threshold_not_met")
 
             # Step 11 — write
@@ -407,8 +414,26 @@ class BaseGeneratorAgent(ABC):
             report['semantic'] = semantic
             report['score'] = round(min(report['score'], semantic['score']), 4)
             report['missing'] = list(report['missing']) + [f'semantic: {m}' for m in semantic['missing']]
+        self._convention_review(response, request, report)
         request['critic_report'] = report
         return report['score']
+
+    @staticmethod
+    def _convention_review(response, request, report) -> None:
+        """What the checker of aidlc-verify says about a Python class of a project with a coding convention
+        (ADR 0012). The findings go back to the model like the other missing points."""
+        import g2c_v12
+        from a2c_convention import parse_convention
+        from a2c_convention_check import check_generated
+
+        section = g2c_v12.chosen_convention(request)
+        if not section or request.get('runtime', 'python') != 'python' or not isinstance(response, str):
+            return
+        convention = parse_convention(section)
+        findings, exemptions = check_generated({request.get('agent_name') or 'generated': response}, convention)
+        report.update(convention=findings, convention_blocks=convention.blocks(dt.date.today()),
+                      convention_exemptions=exemptions)
+        report['missing'] = list(report.get('missing') or []) + findings
 
     def _semantic_review(self, response, request, config, structural):
         """Optional model review (v1.6.0, EV-01 2.2; G2C O-1). Runs only when a critic model is
@@ -578,21 +603,39 @@ class BaseGeneratorAgent(ABC):
                              self.MIN_CRITIC_SCORE)
         mode = 'model' if config.get('llm_service') is not None else 'template'
         prompt = user_prompt
+        best = None                 # the passing answer with the fewest convention findings so far
         for attempt in range(self.MAX_REGENERATIONS + 1):
             check_deadline(deadline, f"model call {attempt + 1}")
             attempts += 1
-            response = self._infer(system_prompt, prompt, request, config, deadline,
-                                   f"{key}:attempt{attempt}", tenant_id, trace_id, **kwargs)
-            check_deadline(deadline, "critic")
-            token = _CRITIC_CALL.set({'key': f"{key}:critic{attempt}", 'tenant_id': tenant_id,
-                                      'trace_id': trace_id, 'deadline': deadline})
             try:
-                score = self._evaluate_output(response, request, config, **kwargs)
-            finally:
-                _CRITIC_CALL.reset(token)
-            if self.__passes(score, threshold, request):
+                response = self._infer(system_prompt, prompt, request, config, deadline,
+                                       f"{key}:attempt{attempt}", tenant_id, trace_id, **kwargs)
+                check_deadline(deadline, "critic")
+                token = _CRITIC_CALL.set({'key': f"{key}:critic{attempt}", 'tenant_id': tenant_id,
+                                          'trace_id': trace_id, 'deadline': deadline})
+                try:
+                    score = self._evaluate_output(response, request, config, **kwargs)
+                finally:
+                    _CRITIC_CALL.reset(token)
+            except (InferenceRejected, ModelRefused) as error:
+                if not best or best[2].get('convention_blocks'):
+                    raise
+                # an answer had passed: a failed retry for a warning does not fail the run
+                logging.warning(f"[{self.generator_name}] a retry for the coding convention failed: {error}")
+                response, score, request['critic_report'] = best
                 break
+            report = request.get('critic_report') or {}
+            if self.__passes(score, threshold, request):
+                if not report.get('convention'):
+                    break
+                if best is None or len(report['convention']) <= len(best[2]['convention']):
+                    best = (response, score, dict(report))
             prompt = user_prompt + "\n\n" + str(self._fallback(request, config, **kwargs))
+        report = request.get('critic_report') or {}
+        if best and not report.get('convention_blocks'):    # "warn" never loses an answer that had passed
+            if not self.__passes(score, threshold, request) \
+                    or len(report.get('convention') or []) > len(best[2]['convention']):
+                response, score, request['critic_report'] = best
         return response, score, attempts, mode
 
     @staticmethod

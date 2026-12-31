@@ -138,7 +138,7 @@ class GeneratorRequest(TypedDict, total=False):
     errors: List[str]
 ```
 
-**Coding convention (v1.23.0).** With one (see the [P0 reference](P0_FRAMEWORK_REFERENCE.md#coding-convention-v1230)), a Python workflow gets `workflow/state.py`, a `TypedDict(total=False)` of the fields the request declares, and the agent, workflow and validation hooks take it as `state`. Hook and parameter names do not change. Model mode is told the same rules as `AGENTS.md`. Java gets no state type.
+**Coding convention (v1.23.0).** With one (see the [P0 reference](P0_FRAMEWORK_REFERENCE.md#coding-convention-v1230)), a Python workflow gets `workflow/state.py`, a `TypedDict(total=False)` of the fields the request declares, and the agent, workflow and validation hooks take it as `state`. Hook and parameter names do not change. Model mode is told the same rules as `AGENTS.md`. Since v1.24.0 the critic of an inherited class also runs the checker of `aidlc-verify` over a Python answer: the findings go back within the regeneration limit; with `warn` the class is written and `critic_report.convention` lists what remains, with `block` the run ends `critic_threshold_not_met` and writes nothing. The shared abstract base classes are not told or checked. Java gets no state type.
 
 **`per_item` (v1.23.0).** `{"step": "pay", "agent": "OrderAgent", "per_item": "order_ids"}`: the agent's writes run once per item of that state field, each call with the idempotency key `<request key>:<item>` and the payload `{"item": …}`. The state gets `<agent>_result` with `data` (item to outcomes), `failed_keys` and `messages`; an item that is not committed does not stop the others. The step needs one agent that writes, used by no other step, and no `route_by`.
 

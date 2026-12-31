@@ -13,9 +13,9 @@
 | Framework | G2C — Generate-to-Class (top layer of the E2A / A2C / P0 framework stack) |
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
-| Source baseline | `subhamviky/a2c-framework` `v1.21.0` (convention sections: `v1.23.0`, `a2c_convention.py`) — `g2c_v12.py` (v1.2), `g2c_java12.py` (v1.2.1), `base_generator_agent.py`, `inherited_generator.py`, the four generators, `generator_critic_agent.py`, `generator_templates.py`, `generator_factory.py`, `developer_platform_workflow.py`, `generator_api_router.py`, `typedicts.py`, `a2c_concurrency.py` |
-| Date | 31 December 2026 (v1.23.0: the coding convention); 29 December 2026 (v1.21.0; v1.6.0, Section 8.5, on 21 November 2026; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
-| Status | Coding convention sections aligned to A2C v1.23.0; the rest to v1.21.0 and its smoke tests (wave C, design note C-01; wave D, design note D-01; hub note EV-01 for the critic) |
+| Source baseline | `subhamviky/a2c-framework` `v1.21.0` (convention sections: `v1.24.0`, `a2c_convention.py`) — `g2c_v12.py` (v1.2), `g2c_java12.py` (v1.2.1), `base_generator_agent.py`, `inherited_generator.py`, the four generators, `generator_critic_agent.py`, `generator_templates.py`, `generator_factory.py`, `developer_platform_workflow.py`, `generator_api_router.py`, `typedicts.py`, `a2c_concurrency.py` |
+| Date | 31 December 2026 (v1.24.0: convention findings go back to the model; v1.23.0: the coding convention); 29 December 2026 (v1.21.0; v1.6.0, Section 8.5, on 21 November 2026; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
+| Status | Coding convention sections aligned to A2C v1.24.0; the rest to v1.21.0 and its smoke tests (wave C, design note C-01; wave D, design note D-01; hub note EV-01 for the critic) |
 
 ## Current implementation and release context
 
@@ -296,9 +296,9 @@ Design note D-01 (G-4). E2A v1.2.2 ships e2a-java, the E2A runtime for Java. G2C
 - **Any number and any name (v1.21.0):** more than ten agents or routes are written with `Map.ofEntries`, a tool that is read and written stands once in the allow-list, and field names of an `output_schema` are written as Java string literals.
 - **Verification:** `smoke_test_java12.py`. With Maven and e2a-java installed, as in CI, it runs `mvn verify` on generated projects.
 
-### 5.8 The coding convention and steps over several items (v1.23.0)
+### 5.8 The coding convention and steps over several items (v1.23.0, v1.24.0)
 
-With a convention in use, `g2c_v12.files` adds `workflow/state.py` and types the `state` parameter of the agent, workflow and validation hooks with it; E2A finds hook parameters by name, and no name changes. The primary agent, which the model or template wrote, is typed the same way when it has the generated shape, and is left as written otherwise. A step with `per_item` gets an `act` hook that calls its tools once per item with a narrower idempotency key and records `data`, `failed_keys` and `messages` (Python and Java). The inherited generator's prompt states the rules. Java gets no state type, and no tool checks Java.
+With a convention in use, `g2c_v12.files` adds `workflow/state.py` and types the `state` parameter of the agent, workflow and validation hooks with it; E2A finds hook parameters by name, and no name changes. The primary agent, which the model or template wrote, is typed the same way when it has the generated shape, and is left as written otherwise. A step with `per_item` gets an `act` hook that calls its tools once per item with a narrower idempotency key and records `data`, `failed_keys` and `messages` (Python and Java). The inherited generator's prompt states the rules. Since v1.24.0 its critic also runs the gate's convention checker over a Python answer and regenerates with the findings, within the two regenerations. Under `warn` the passing answer with the fewest findings is written and `critic_report.convention` lists them; under `block` the run ends `critic_threshold_not_met` and writes nothing. The abstract generators are unchanged: their base classes are shared by the projects of a tenant. Java gets no state type, and no tool checks Java.
 
 ## 6. Data Contracts
 

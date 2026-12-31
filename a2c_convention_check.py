@@ -34,7 +34,7 @@ from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional, Set, Tup
 
 from a2c_convention import CONVENTION_FILE, Convention, ConventionError, load_convention
 
-__all__ = ['CheckError', 'check_sources', 'check_branch', 'project_classes', 'main']
+__all__ = ['CheckError', 'check_sources', 'check_generated', 'check_branch', 'project_classes', 'main']
 
 GENERIC = frozenset({'data', 'raw', 'value', 'item', 'items', 'row', 'rows', 'result', 'obj', 'tmp'})
 TEST_FILE = re.compile(r'(^|/)(tests?/|test_[^/]*\.py$|[^/]*_test\.py$|conftest\.py$|smoke_test[^/]*\.py$|\.a2c/)')
@@ -298,6 +298,21 @@ def check_sources(path: str, source: str, base_source: Optional[str], convention
         if reason == '':
             found.append((function.node.lineno, 'exemption', 'the exemption comment gives no reason'))
         findings += [f'{path}:{line} {function.name}: [{kind}] {message}' for line, kind, message in found]
+    return findings, exemptions
+
+
+def check_generated(texts: Mapping[str, str], convention: Convention) -> Tuple[List[str], List[str]]:
+    """(findings, exemptions) of new code that no file holds yet: {name: source}, each a module of its own.
+    A text that is not Python is left to the syntax check of the caller."""
+    classes = project_classes(texts)
+    findings, exemptions = [], []
+    for name, source in texts.items():
+        try:
+            found, allowed = check_sources(name, source, None, convention, classes)
+        except CheckError:
+            continue
+        findings += found
+        exemptions += allowed
     return findings, exemptions
 
 

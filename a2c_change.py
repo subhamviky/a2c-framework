@@ -34,6 +34,7 @@ refused before the model is asked.
 """
 import argparse
 import ast
+import datetime as dt
 import difflib
 import hashlib
 import json
@@ -43,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import tomllib
 from contextlib import nullcontext
 from tempfile import TemporaryDirectory
 from dataclasses import asdict, dataclass, field
@@ -51,6 +53,8 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import a2c_change_java as J
 from a2c_concurrency import run_coro_sync
+from a2c_convention import CONVENTION_FILE, Convention, ConventionError, load_convention, rules_prompt
+from a2c_convention_check import TEST_FILE, check_sources, project_classes
 from a2c_provenance import (CHANGES, KINDS, MANIFEST, Git, ProvenanceError, abandon_run, audit_event, commit_text,
                             emit_audit, file_hash, finish_run, redact, redact_all, secret_values, sha256, start_run)
 from e2a.release import SECRET_PATTERNS
@@ -847,9 +851,32 @@ NO_MAVEN = 'Maven (mvn) was not found, so the Java code cannot be compiled'
 _TEST_CODE = re.compile(r'(^|/)((test_[^/]*|[^/]*_test)\.py|tests?/([^/]+/)*[^/]+\.py|src/test/.*\.java)$')
 
 
+def _convention_of_change(project: Path, before: Dict[str, Optional[bytes]],
+                          convention: Convention) -> Tuple[List[str], List[str]]:
+    """(findings, exemptions) of the Python functions a change added or altered, by the checker of aidlc-verify.
+    `before`: each changed file as it was, None for a new one. Test files are not judged."""
+    sources = {p.relative_to(project).as_posix(): p.read_text(encoding='utf-8-sig', errors='replace')
+               for p in project.rglob('*.py') if p.is_file() and not SKIP_DIRS & set(p.relative_to(project).parts)}
+    classes = project_classes(sources)
+    findings, exemptions = [], []
+    for rel in sorted(before):
+        if rel not in sources or TEST_FILE.search(rel):
+            continue
+        old = before[rel]
+        found, allowed = check_sources(rel, sources[rel], None if old is None else old.decode('utf-8-sig', 'replace'),
+                                       convention, classes)
+        findings += found
+        exemptions += allowed
+    return findings, exemptions
+
+
 def verify(project: Path, changed: List[str], baseline_conformance: List[str], test_cmd: Optional[List[str]],
-           why_no_tests: str = 'no tests found', known_secrets: Sequence[str] = (), run_code: bool = True) -> Dict[str, Any]:
-    """Without `run_code` nothing of the project is started, so Maven neither: its pom.xml can run any program."""
+           why_no_tests: str = 'no tests found', known_secrets: Sequence[str] = (), run_code: bool = True,
+           conventional: Optional[Tuple[Convention, Dict[str, Optional[bytes]]]] = None) -> Dict[str, Any]:
+    """Without `run_code` nothing of the project is started, so Maven neither: its pom.xml can run any program.
+
+    `conventional`: the project's convention and each changed file as it was. Its findings are returned in
+    `convention`, not among the failures: the caller decides by the enforcement. aidlc-verify runs its own check."""
     from generator_critic_agent import GeneratorCriticAgent
     checks: Dict[str, Any] = {}
     failures: List[str] = []
@@ -907,6 +934,12 @@ def verify(project: Path, changed: List[str], baseline_conformance: List[str], t
             concurrency += [f'{rel}: {msg}' for pattern, msg in J.JAVA_CRITIC if pattern.search(text)]
     checks['critic_concurrency'] = 'passed' if not concurrency else concurrency
     failures += [f'critic: {c}' for c in concurrency]
+    findings: List[str] = []
+    exemptions: List[str] = []
+    if conventional and not compile_errors:
+        findings, exemptions = _convention_of_change(project, conventional[1], conventional[0])
+        if not findings:
+            checks['convention'] = 'passed'          # findings are listed beside the checks, not as one of them
     if not failures:
         ok, out = run_tests(project, test_cmd, why_not=why_no_tests)
         checks['tests'] = 'passed' if ok else ('not run: ' + out if ok is None else 'failed')
@@ -916,7 +949,8 @@ def verify(project: Path, changed: List[str], baseline_conformance: List[str], t
             failures.append('tests failed:\n' + out)
     elif with_tests and java_changed and not compile_errors:
         checks['compile'] = 'not run: another check failed first'
-    return {'passed': not failures, 'checks': checks, 'failures': failures}
+    return {'passed': not failures, 'checks': checks, 'failures': failures, 'convention': findings,
+            'convention_exemptions': exemptions}
 
 
 # ------------------------------------------------------------------ the model
@@ -1317,7 +1351,7 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
         committed = finish_run(
             run, subject=plan['subject'], body=plan.get('body', ''), model=model.label, files=changed, before=before,
             prompt=prompt, plan={k: plan[k] for k in ('summary', 'kind', 'targets', 'new_files') if k in plan},
-            verification={'checks': result['checks'], 'attempts': attempts,
+            verification={'checks': result['checks'], 'attempts': attempts, **_left_by_convention(result),
                           **({'reviewed_plan_sha256': args.reviewed_digest} if exact_plan is not None else {})},
             changelog_line=plan.get('changelog', ''), origin='changed', signoff=args.signoff, stream=_stderr)
     except BaseException as error:
@@ -1338,9 +1372,9 @@ def change(args: argparse.Namespace, out=print, ask=input) -> Dict[str, Any]:
         abandon_run(run, model=model.label, outcome='stopped', reason=type(error).__name__, stream=_stderr)
         raise
     report = {'success': True, **committed, 'plan': plan['subject'], 'checks': result['checks'],
-              'attempts': len(attempts), **({'warnings': warnings} if warnings else {})}
+              'attempts': len(attempts), **({'warnings': warnings} if warnings else {}), **_left_by_convention(result)}
     if args.pr:
-        report['pull_request'] = _open_pr(run, plan, committed, result['checks'])
+        report['pull_request'] = _open_pr(run, plan, committed, result)
     return report
 
 
@@ -1348,8 +1382,22 @@ def _attempts(args, run, model: Model, index: CodeIndex, plan: Dict[str, Any], b
               test_cmd: Optional[List[str]], known: List[str], already: Set[str], originals: Originals,
               attempts: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Edit and verify until every check passes. Each failed attempt is undone before the next one, so what
-    is tested is what is committed. `originals` and `attempts` belong to the caller."""
+    is tested is what is committed. `originals` and `attempts` belong to the caller.
+
+    In a project with coding_convention.toml the findings about the changed functions go back to the model too,
+    within the same attempts. With enforcement "warn" the attempt with the fewest is kept and they are listed;
+    with "block" a finding that remains fails the change."""
     project = run.project_dir
+    try:
+        convention = load_convention(project)
+    except ConventionError as error:
+        raise ChangeError(str(error)) from None
+    blocks = bool(convention) and convention.blocks(dt.date.today())
+    told = EDIT_SYSTEM
+    if convention:
+        section = tomllib.loads((project / CONVENTION_FILE).read_text(encoding='utf-8-sig'))
+        told = f"{EDIT_SYSTEM}\n{rules_prompt(section, 'java' if is_java(project) else 'python')}"
+    best: Optional[Tuple[List[Edit], Dict[str, Any]]] = None   # "warn": passing edits with the fewest findings
     why_no_tests = '--no-tests was given' if args.no_tests else 'no tests found'
     failures: List[str] = []
     result: Dict[str, Any] = {}
@@ -1368,21 +1416,31 @@ def _attempts(args, run, model: Model, index: CodeIndex, plan: Dict[str, Any], b
                 + (f'\n\nYour previous attempt failed these checks; fix them:\n' + '\n'.join(failures)
                    if failures else ''))
         try:
-            edits = _edits(model.ask(EDIT_SYSTEM, user))
+            edits = _edits(model.ask(told, user))
             refused = [why for why in (check_edit(e, plan, index, args.allow_infra) for e in edits) if why]
             if refused:
                 raise ChangeError('\n'.join(f'refused edit: {r}' for r in refused))
             apply_edits(project, edits, originals)
-            result = verify(project, list(originals), baseline, test_cmd, why_no_tests, known)
+            result = verify(project, list(originals), baseline, test_cmd, why_no_tests, known,
+                            conventional=(convention, originals) if convention else None)
         except (ChangeError, SyntaxError, ValueError, OSError) as e:
             failures = str(e).split('\n') if str(e).startswith('refused edit: ') else [str(e)]
             attempts.append({'attempt': attempt, 'failures': failures})
             undo()
             continue
-        attempts.append({'attempt': attempt, 'failures': result['failures']})
+        findings = result.get('convention') or []
+        attempts.append({'attempt': attempt, 'failures': result['failures'],
+                         **({'convention': findings} if findings else {})})
         left = _leftovers(run, originals, already, args.record) if result['passed'] else []
         if result['passed'] and not left:
-            return result
+            fewest = best is None or len(findings) <= len(best[1]['convention'])
+            if not findings or (not blocks and attempt == args.max_attempts and fewest):
+                return result
+            if blocks:
+                result = {**result, 'passed': False, 'failures': [f'convention: {f}' for f in findings]}
+                attempts[-1]['failures'] = result['failures']
+            elif fewest:
+                best = (edits, result)
         result['patch'] = diff(project, originals, run.rel(project) + '/')
         if left:                                     # not the model's to correct, and not the run's to delete
             result['passed'] = False
@@ -1391,8 +1449,11 @@ def _attempts(args, run, model: Model, index: CodeIndex, plan: Dict[str, Any], b
                 'them, so the commit would not be what was tested. Commit, remove or ignore them, then run again']
             undo()
             return result
-        failures = result['failures']
+        failures = result['failures'] + ([] if blocks else [f'convention: {f}' for f in findings])
         undo()
+    if best:                                     # these bytes passed every check: apply them again
+        apply_edits(project, best[0], originals)
+        return best[1]
     return {**result, 'passed': False}
 
 
@@ -1408,7 +1469,15 @@ def _give_up(run, model, project: Path, plan, attempts, patch: str) -> Dict[str,
     return report
 
 
-def _open_pr(run, plan, committed, checks) -> Dict[str, Any]:
+def _left_by_convention(result: Dict[str, Any]) -> Dict[str, List[str]]:
+    """What the report, the change record and the pull request say about the convention: the findings that
+    remain (enforcement "warn") and the exemption comments with their reasons."""
+    named = {'convention_findings': result.get('convention'),
+             'convention_exemptions': result.get('convention_exemptions')}
+    return {key: value for key, value in named.items() if value}
+
+
+def _open_pr(run, plan, committed, result: Dict[str, Any]) -> Dict[str, Any]:
     if not shutil.which('gh'):
         return {'opened': False, 'how': f'git push -u origin {run.branch} && gh pr create --head {run.branch}'}
     push = subprocess.run(['git', '-C', str(run.repo_root), 'push', '-u', 'origin', run.branch],
@@ -1418,7 +1487,9 @@ def _open_pr(run, plan, committed, checks) -> Dict[str, Any]:
     body = (f"{plan.get('summary', '')}\n\n**Plan**\n" +
             '\n'.join(f"- `{t['file']}::{t['region']}`: {t.get('why', '')}" for t in plan['targets']) +
             f"\n\n**Checks**\n" + '\n'.join(f'- {k}: {v if isinstance(v, str) else "see the change record"}'
-                                          for k, v in checks.items()) +
+                                          for k, v in result['checks'].items()) +
+            ''.join(f"\n\n**{key.replace('_', ' ').capitalize()}**\n" + '\n'.join(f'- {line}' for line in lines)
+                    for key, lines in _left_by_convention(result).items()) +
             f"\n\n**Change record** `{committed['change_record']}`\n\n"
             'Made with aidlc-change (A2C). Merge or rebase; a squash merge must keep the commit trailers.')
     proc = subprocess.run(['gh', 'pr', 'create', '--head', run.branch, '--base', run.start_branch,
