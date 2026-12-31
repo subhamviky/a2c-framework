@@ -20,16 +20,16 @@ __all__ = ['CONVENTION_FILE', 'PROFILES', 'ROLES', 'ConventionError', 'Conventio
 CONVENTION_FILE = 'coding_convention.toml'
 LANGUAGES = ('python', 'java')
 ROLES = ('keys', 'table', 'table_by_key', 'structure', 'changing', 'class_attribute', 'constant')
-# abap-style names more roles than the seven; a project may set them too
+# prefix-style names more roles than the seven; a project may set them too
 EXTRA_ROLES = ('changing_table', 'output_table', 'output_structure', 'local', 'local_table', 'local_structure',
                'class_table', 'class_structure')
 _DEFAULT = {'keys': '{key}_keys', 'table': '{name}_list', 'table_by_key': '{name}s_by_{key}', 'structure': '{name}',
             'changing': '{name}_draft', 'class_attribute': '_{name}', 'constant': '{NAME}'}
-_ABAP = {'keys': 'it_{key}_keys', 'table': 'it_{name}', 'table_by_key': 'it_{name}_by_{key}', 'structure': 'is_{name}',
+_PREFIX = {'keys': 'it_{key}_keys', 'table': 'it_{name}', 'table_by_key': 'it_{name}_by_{key}', 'structure': 'is_{name}',
          'changing': 'cs_{name}', 'class_attribute': 'gv_{name}', 'constant': 'GC_{NAME}', 'changing_table': 'ct_{name}',
          'output_table': 'et_{name}', 'output_structure': 'es_{name}', 'local': 'lv_{name}', 'local_table': 'lt_{name}',
          'local_structure': 'ls_{name}', 'class_table': 'gt_{name}', 'class_structure': 'gs_{name}'}
-PROFILES = {'e2a-default': _DEFAULT, 'abap-style': _ABAP, 'custom': _DEFAULT}
+PROFILES = {'e2a-default': _DEFAULT, 'prefix-style': _PREFIX, 'custom': _DEFAULT}
 _PLACEHOLDER = re.compile(r'\{([^{}]*)\}')
 _PLACEHOLDERS = {'name', 'key', 'NAME'}
 

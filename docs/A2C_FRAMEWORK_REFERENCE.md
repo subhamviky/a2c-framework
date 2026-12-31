@@ -736,10 +736,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@v1.22.0
+    uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@v1.22.1
     with:
       project: reconciliation-service
-      a2c_ref: v1.22.0
+      a2c_ref: v1.22.1
       allow_infra: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-infra') }}
       allow_regeneration: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:regeneration') }}
       allow_fewer_tests: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-fewer-tests') }}

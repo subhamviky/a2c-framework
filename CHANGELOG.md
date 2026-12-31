@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.22.1 · The third convention profile is renamed to `prefix-style`
+
+### Changed
+- **The profile with role prefixes is now `prefix-style`.** Its patterns are unchanged. The name it had in v1.22.0 is no longer accepted: a `coding_convention.toml` that uses it is refused, so write `profile = "prefix-style"`. The `e2a-default` and `custom` profiles are unchanged.
+
 ## v1.22.0 · A coding convention a project can choose, checked on what a change touches
 
 A project without `coding_convention.toml` sees no difference in generation or in the gate. No generator changed. Verified against E2A v1.28.0.
