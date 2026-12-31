@@ -31,7 +31,7 @@ from a2c_base import APPROVED_CLOUDS, MANDATORY_NFRS
 import g2c_java12
 import g2c_v12
 
-E2A_REF = 'v1.28.0'         # the E2A version a generated Python project installs: A2C's own pin
+E2A_REF = 'v1.29.0'         # the E2A version a generated Python project installs: A2C's own pin
 from a2c_contracts import check as check_contracts, contracts_from
 from a2c_generated import changed_since_build, record_outputs, refusal
 from a2c_layout import GENERATED, LAYOUTS, foreign_root_files, move_workflows
@@ -275,6 +275,7 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
 
 def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dict[str, Any]:
     record = request.pop('_convention_record', None)  # an upgrade builds in a temporary folder
+    record_wins = request.pop('_convention_wins', False)  # ... and follows the project's own file
     original = clean_request(request)                 # v1.2 (A-6): what the manifest records
     harness_part = request.get('harness') or {}
     section = request_section(request.get('context'), harness_part, harness_part.get('scaffold'))
@@ -289,7 +290,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
                               if (root / MANIFEST).is_file() else          # A2C-018: no build has finished here
                               'no build of this project has finished yet: keep a copy of your changes, delete the '
                               'named files, run aidlc-build again, and then put your changes back')}
-    convention = convention_in_use(section, root, record)
+    convention = convention_in_use(None if record_wins else section, root, record)
     ctx['convention_in_use'] = convention or NONE
     monorepo = ctx.get('repository_layout', 'single') == 'monorepo'
     a2c_enabled = bool((request.get('a2c_sdlc') or {}).get('enabled'))
@@ -343,6 +344,10 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
                    or (result.get('sdlc_result') or {}).get('errors') or []),
         'llm_usage': llm.usage_summary(),
     }
+    left = [finding for part in ('generator_result', 'sdlc_result')       # ADR 0012: listed, also under "warn"
+            for finding in ((result.get(part) or {}).get('critic_report') or {}).get('convention') or []]
+    if left:
+        report['convention_findings'] = left
     if not report['success']:       # v1.6.0 (E2A v1.9.1, EV-01 2.4): can the same request simply be run again?
         report['retryable'] = (bool(result.get('retryable', True))
                                and (generator.get('scaffold_result') or {}).get('status')

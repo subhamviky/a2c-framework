@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.24.0 · A model is told the convention, and its findings go back to it
+
+Verified against E2A v1.29.0, orchestration v0.6.2 and managed providers v0.8.1. A request and a project without a convention see no difference apart from the new pins.
+
+### Changed
+- **A2C's model prompts state the convention** (the code steps), and so does `aidlc-change`: a fixed text from the parsed limit and names.
+- **Findings go back to the model.** A2C's critic, G2C's critic and `aidlc-change` run the checker of `aidlc-verify` over what the model wrote and ask again, within the retry limit they already had. **A project with `warn` can therefore use more model calls than before**, up to that limit. With `warn` the run then finishes and lists what remains (`convention_findings`), and keeps the passing answer with the fewest; with `block` it fails (`CONVENTION_NOT_MET` in A2C).
+- **`aidlc-change` and `aidlc-build --upgrade` follow the project's `coding_convention.toml`**, as edited. An upgrade leaves your edited file as written.
+- **Pins:** E2A v1.29.0 (e2a-java 1.29.0), orchestration v0.6.2.
+
+### Not yet
+- Java has no typed state module, its support classes keep their parameter names under `prefix-style` and `custom`, and nothing checks Java. The shared abstract base classes that G2C generates are not told the convention or checked while they are generated.
+
 ## v1.23.0 · New projects are generated in a coding convention
 
 Verified against E2A v1.28.0. This changes the default output of a **new** Python or Java project; see [ADR 0012](docs/engineering/adr/0012-generators-follow-the-convention.md). Existing projects keep what they have.

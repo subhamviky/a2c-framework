@@ -36,7 +36,7 @@ The request section `coding_convention` has the keys of `coding_convention.toml`
 | AC-G2 | With `profile = "none"` the files are byte for byte those of v1.22.1 |
 | AC-G3 | A project whose record has no convention stays as it is on regeneration |
 | AC-G4 | The project record stores the convention in use; only the tools write it |
-| AC-G5 | A request without the section has the same fingerprint as under v1.22.1; a set section is part of it |
+| AC-G5 | A request without the section has the fingerprint it had before the convention existed (a new E2A pin moves it, as before); a set section is part of it |
 | AC-G6 | An invalid section is refused before any file is written |
 | AC-G7 | A project with a convention has `coding_convention.toml`, the rules in `AGENTS.md`, `specs/` with its validator and CI job, and a typed state module |
 | AC-G8 | Hooks use the typed state. E2A hook names and parameters, and state field names, do not change |
@@ -44,9 +44,15 @@ The request section `coding_convention` has the keys of `coding_convention.toml`
 | AC-G10 | Template mode and model mode both follow the convention |
 | AC-G11 | A workflow step with `per_item` returns `data`, `failed_keys` and `messages` |
 | AC-G12 | Node and Go output does not change; a set section gives a warning |
+| AC-G13 | A model that writes code is told the convention in a fixed text built from the parsed values; no free text of the section reaches it |
+| AC-G14 | The critics and `aidlc-change` run the checker of `aidlc-verify`; findings go back to the model within the retry limit they had |
+| AC-G15 | When findings remain after the last retry: with `warn` the run finishes and lists them; with `block` it fails. under `warn` a retry for the convention that fails or is worse does not fail the run (retries do count against the deadline) |
+| AC-G16 | `aidlc-change` and `aidlc-build --upgrade` follow the project's `coding_convention.toml` |
+| AC-G17 | The AI-DLC result records the convention used (E2A v1.29.0) |
+| AC-G18 | An example project for each of the three profiles passes its tests, strict conformance and the gate |
 | AC-G19 | The semaphore, rate limiter and provider rules of `aidlc-verify` do not judge test files |
 
-Java follows the names and the typed result. Nothing checks Java. Open after v1.23.0: the Java support classes keep their parameter names under `prefix-style` and `custom`.
+Java follows the names and the typed result. Nothing checks Java. Open: the Java support classes keep their parameter names under `prefix-style` and `custom`, and the shared abstract base classes are not told or checked while G2C generates them.
 
 ## Compensation uses its own request's configuration
 

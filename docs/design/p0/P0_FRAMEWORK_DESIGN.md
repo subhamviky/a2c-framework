@@ -323,7 +323,7 @@ A combined file carries a required `scaffold` section (the `ScaffoldRequest`) an
 
 ### 6.6 The coding convention (v1.23.0)
 
-One resolver, `a2c_convention.convention_in_use`, answers which convention applies: the request section; else the project's record (`.a2c/manifest.json`, then the scaffold marker, then `coding_convention.toml`); else `e2a-default` for an empty or missing folder, and none for any other. The default is applied at generation and recorded, never written into the request, so fingerprints do not move. The section is validated before the claim. After Step 13, with a convention and a Python or Java runtime, P0 writes the file, an empty specification layer with its validator, and a CI step that runs it ([ADR 0012](../../engineering/adr/0012-generators-follow-the-convention.md), [P0 reference](../../P0_FRAMEWORK_REFERENCE.md#coding-convention-v1230)).
+One resolver, `a2c_convention.convention_in_use`, answers which convention applies: the request section; else the project's record (`.a2c/manifest.json`, then the scaffold marker, then `coding_convention.toml`); else `e2a-default` for an empty or missing folder, and none for any other. The default is applied at generation and recorded, never written into the request, so fingerprints do not move. The section is validated before the claim. After Step 13, with a convention and a Python or Java runtime, P0 writes the file (from then on the authority that `aidlc-verify`, `aidlc-change` and, since v1.24.0, `--upgrade` follow), an empty specification layer with its validator, and a CI step that runs it ([ADR 0012](../../engineering/adr/0012-generators-follow-the-convention.md), [P0 reference](../../P0_FRAMEWORK_REFERENCE.md#coding-convention-v1230)).
 
 ## 7. Low-Level Design — Class Model
 

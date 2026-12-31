@@ -49,7 +49,7 @@ def plan(subject='feat(image-agent): explain the degraded answer', targets=None,
 
 def fallback(reason):
     return {'op': 'replace', 'file': AGENT, 'region': 'ImageAgent._fallback',
-            'code': f"def _fallback(self, state, ctx):\n    \"\"\"The safe answer.\"\"\"\n"
+            'code': f"def _fallback(self, state: dict[str, Any], ctx: Any) -> dict[str, Any]:\n    \"\"\"The safe answer.\"\"\"\n"
                     f"    return {{'text': '', 'degraded': True, 'reason': '{reason}'}}"}
 
 

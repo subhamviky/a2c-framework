@@ -19,9 +19,10 @@ from a2c_convention import ConventionError, convention_in_use, load_convention, 
 from a2c_convention_check import TEST_FILE, check_sources
 from a2c_upgrade import upgrade
 
-# What a2c-framework v1.22.1 recorded for examples/requests/agents-python.json (AC-G5). It moves when the E2A
-# pin or the P0 request of that example changes; take the new value from the release before the change
-RELEASED_FINGERPRINT = '109ac6ef9b8ad4309b5675c261a2251e41c77a6b83e2716ebc5133ae897e3d6e'
+# The fingerprint of examples/requests/agents-python.json without a section (AC-G5). It moves when the E2A pin or
+# the P0 request of that example changes: take the new value from the release before the change with only that
+# change made. This one is v1.23.0 with the E2A pin moved to v1.29.0 (v1.22.1 gave 109ac6ef... with v1.28.0)
+RELEASED_FINGERPRINT = '09f085008e80a1d8d6272a05fba71a16bd7fb8341fb3db96edd37ff1f559e478'
 FAILED = []
 
 
@@ -229,7 +230,7 @@ check('a custom section is written as asked', custom['max_parameters'] == 4 and 
       and custom['names'] == {'table': 'tab_{name}', 'java': {'table': '{name}Rows'}})
 
 # AC-G5: the fingerprint
-check('a request without the section has the fingerprint v1.22.1 gave it',
+check('a request without the section has the fingerprint the release before gave it',
       record(built(), 'scaffold.json')['fingerprint'] == RELEASED_FINGERPRINT)
 check('a set section is part of the fingerprint',
       record(built({'profile': 'prefix-style'}), 'scaffold.json')['fingerprint'] != RELEASED_FINGERPRINT)

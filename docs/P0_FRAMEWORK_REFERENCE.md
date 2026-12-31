@@ -591,7 +591,7 @@ Follow this checklist when adding a new runtime or build tool. All items are man
 
 `coding_convention` takes the keys of `coding_convention.toml` (`profile`: `e2a-default`, `prefix-style`, `custom` or `none`; `max_parameters`, `enforcement`, `block_from`, `names`). It is `context.coding_convention` in a build request and `scaffold.coding_convention` or `coding_convention` in a generator request. Two places that disagree are refused, and an invalid section writes nothing. The [coding standard](https://github.com/subhamviky/e2a-framework/blob/main/docs/coding-standard.md) describes the profiles.
 
-Which one applies: the request's; else the project's record; else `e2a-default` for a new project and none for an existing one. The default is not written into the request, so fingerprints do not move.
+Which one applies: the request's; else the project's record; else `e2a-default` for a new project and none for an existing one. The default is not written into the request, so fingerprints do not move. From then on the project's own `coding_convention.toml` is the authority: `aidlc-verify`, `aidlc-change` and `aidlc-build --upgrade` (v1.24.0) follow it as edited.
 
 With a convention, a Python or Java project gets:
 

@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 __all__ = ['CONVENTION_FILE', 'PROFILES', 'ROLES', 'NONE', 'DEFAULT_SECTION', 'ConventionError', 'Convention',
-           'parse_convention', 'load_convention', 'request_section', 'convention_in_use', 'convention_toml']
+           'parse_convention', 'load_convention', 'request_section', 'convention_in_use', 'convention_toml',
+           'rule_lines', 'rules_prompt']
 
 CONVENTION_FILE = 'coding_convention.toml'
 LANGUAGES = ('python', 'java')
@@ -211,3 +212,30 @@ def convention_toml(section: Mapping[str, Any]) -> str:
         if table:
             lines += ['', f'[{header}]'] + [f'{role} = {_toml(pattern)}' for role, pattern in table.items()]
     return '\n'.join(lines) + '\n'
+
+
+def rule_lines(convention: Convention, language: str) -> list:
+    """The rules of the standard with this project's names, as AGENTS.md and the model prompts state them.
+    A fixed text: of the request only the parsed limit and names reach it, and each name is an identifier."""
+    def name(role: str, noun: str = 'order', key: str = '') -> str:
+        return f'`{convention.render(role, noun, key, language)}`'
+    return ['- Pass request data through parameters: `ctx` (read-only) and a typed state. Never store it on `self`.',
+            '- `self` holds only what belongs to the class for its whole life: clients, stores, limits, settings, locks.',
+            '- Return one result. If a method handles several items, return `data`, `failed_keys` and `messages`.',
+            f'- At most {convention.max_parameters} parameters besides `self` and `ctx`. Above that, use a typed state '
+            'or a frozen dataclass.',
+            '- Never rename an E2A hook parameter, a state field, or a stored or public name.',
+            f"- Names: keys {name('keys', key='order')}, table {name('table')}, table by key "
+            f"{name('table_by_key', key='key')}, structure {name('structure')}, changed by the method "
+            f"{name('changing')}, class-wide {name('class_attribute', 'limits')}, constant "
+            f"{name('constant', 'max_items')}."]
+
+
+def rules_prompt(section: Optional[Mapping[str, Any]], language: str = 'python') -> str:
+    """What a model is told before it writes code: nothing without a convention, and nothing for a language
+    the standard does not cover."""
+    if not section or section.get('profile') == NONE or language not in LANGUAGES:
+        return ''
+    lines = rule_lines(parse_convention(section), language)
+    types = '\n- Give every parameter and result of a function a type.' if language == 'python' else ''
+    return 'How code is written here:\n' + '\n'.join(lines) + types

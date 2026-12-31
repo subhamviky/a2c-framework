@@ -18,7 +18,7 @@ the service folder, and the closest file applies there.
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from a2c_convention import LANGUAGES, parse_convention
+from a2c_convention import LANGUAGES, parse_convention, rule_lines
 
 __all__ = ['write_standing_context', 'move_instructions', 'agents_md', 'RULES', 'JAVA_RULES', 'rules_for']
 
@@ -84,24 +84,12 @@ def _convention_lines(request: Dict[str, Any], convention: Optional[Dict[str, An
     runtime = _facts(request)['runtime']
     if not convention or runtime not in LANGUAGES:
         return []
-    rules = parse_convention(convention)
-    def name(role: str, noun: str = 'order', key: str = '') -> str:
-        return f'`{rules.render(role, noun, key, runtime)}`'
     checked = ('aidlc-verify reports code that breaks these rules in what a pull request changes.'
                if runtime == 'python' else 'No tool checks these rules for Java.')
     return ['', '## How code is written here', '',
             'Full standard: https://github.com/subhamviky/e2a-framework/blob/main/docs/coding-standard.md. '
             f'Names for this project: `coding_convention.toml`. {checked}', '',
-            '- Pass request data through parameters: `ctx` (read-only) and a typed state. Never store it on `self`.',
-            '- `self` holds only what belongs to the class for its whole life: clients, stores, limits, settings, locks.',
-            '- Return one result. If a method handles several items, return `data`, `failed_keys` and `messages`.',
-            f'- At most {rules.max_parameters} parameters besides `self` and `ctx`. Above that, use a typed state '
-            'or a frozen dataclass.',
-            '- Never rename an E2A hook parameter, a state field, or a stored or public name.',
-            f"- Names: keys {name('keys', key='order')}, table {name('table')}, table by key "
-            f"{name('table_by_key', key='key')}, structure {name('structure')}, changed by the method "
-            f"{name('changing')}, class-wide {name('class_attribute', 'limits')}, constant "
-            f"{name('constant', 'max_items')}."]
+            *rule_lines(parse_convention(convention), runtime)]
 
 
 def agents_md(request: Dict[str, Any], version: str, monorepo: bool = False,
