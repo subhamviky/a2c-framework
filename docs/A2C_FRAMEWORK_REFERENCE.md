@@ -704,6 +704,13 @@ Python projects since v1.5.0. Java projects (Maven, e2a-java) since v1.5.1: a re
 | secret_scan | E2A's `SECRET_PATTERNS` match a changed file |
 | critic_concurrency | the A2C critic's rules match a changed Python file |
 | tests | only with `--test-command`; otherwise reported as not run |
+| convention (v1.22.0) | only for a project with `coding_convention.toml`: the file is wrong, or a changed Python function breaks it while it says `block`. With `warn` the findings are listed and the check passes. Java is not checked yet |
+
+**The coding convention (v1.22.0).** `coding_convention.toml` in the project folder turns the check on; the [coding standard](https://github.com/subhamviky/e2a-framework/blob/main/docs/coding-standard.md) has the file format, the profiles and what is reported, and the [design](design/a2c/A2C_FRAMEWORK_DESIGN.md), section 5.12, its limits. The smallest file is one line, `profile = "e2a-default"`. The same check runs alone, before a commit too:
+
+```bash
+aidlc-convention --project reconciliation-service --base origin/main      # exit 0 passed, 1 blocked, 2 cannot run
+```
 
 **The gate checks commits.** When the project has changes that are not committed, it stops with a message and exit status 2. Untracked build output (`build/`, `dist/`, `target/`, `__pycache__/`, `*.egg-info/`) is left out.
 
@@ -729,10 +736,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@v1.21.0
+    uses: subhamviky/a2c-framework/.github/workflows/aidlc-verify.yml@v1.22.0
     with:
       project: reconciliation-service
-      a2c_ref: v1.21.0
+      a2c_ref: v1.22.0
       allow_infra: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-infra') }}
       allow_regeneration: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:regeneration') }}
       allow_fewer_tests: ${{ contains(github.event.pull_request.labels.*.name, 'aidlc:allow-fewer-tests') }}

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.22.0 · A coding convention a project can choose, checked on what a change touches
+
+A project without `coding_convention.toml` sees no difference in generation or in the gate. No generator changed. Verified against E2A v1.28.0.
+
+### Added
+- **`coding_convention.toml`** (`a2c_convention`): the profiles `e2a-default`, `abap-style` and `custom`, names for Python and Java, a parameter limit, and `warn` or `block` with an optional date. A wrong file is refused.
+- **The convention check** (`a2c_convention_check`, command `aidlc-convention`, and part of `aidlc-verify`): in changed Python functions it reports request data stored on `self`, too many parameters, missing types and names. Java is not checked yet. See the [design](docs/design/a2c/A2C_FRAMEWORK_DESIGN.md), section 5.12.
+- Root `AGENTS.md` and `CLAUDE.md` for this repository.
+
+### Fixed
+- **`DeveloperPlatformWorkflow.compensate()` without a config used the one of the last `generate()`.** With two orders on one object it freed claims in the wrong store, and the undone order was then replayed without its files. It now uses the configuration of the order it undoes. Calls that pass a config are unchanged.
+
+### Also
 - **The critic knows the SDK of Grok.** `import xai_sdk` in a generated class is vendor access, like `openai` or `anthropic`: the class must go through E2A's model service.
 
 ## v1.21.0 · No public address on Azure, a gate that runs no code of the pull request, and E2A v1.28.0

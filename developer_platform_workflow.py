@@ -36,15 +36,18 @@ class DeveloperPlatformWorkflow:
         self.config = config or {}
         self.artifact_registry = (artifact_registry or self.config.get('artifact_registry')
                                   or InMemoryArtifactRegistry())
-        self._used_config = self.config         # of the last generate(): compensate() needs its claim store
+        # by the request's own result, not "the last one": two requests on one object must not share a claim
+        # store. The key has the base class file too: one order into two folders has one generator_key
+        self._configs_by_result = {}
 
     def generate(self, request: dict, config: dict = None) -> dict:
         config = config if config is not None else self.config
-        self._used_config = config
         request = dict(request or {})
         if request.get("generator_type") in INHERITED:
             request.setdefault("abstract_class_source", "generate")
         result = GeneratorFactory.create(request, config).generate(request, config)
+        if result.get("generator_key"):
+            self._configs_by_result[self._result_key(result)] = config
         if result.get("success") and request.get("generator_type") in INHERITED:
             fresh = bool(result.get("abstract_class_generated_fresh"))
             for key in ("e2a_abstract_class_path", "abstract_class_path"):
@@ -58,7 +61,8 @@ class DeveloperPlatformWorkflow:
         """Saga compensation for one request: release this request's
         references and delete an abstract class only where the registry says
         this caller may (creator, last reference, not already deleted).
-        config (default: the one of the last generate()) names the claim store.
+        config (default: the one generate() got for this result,
+        else the constructor's) names the claim store.
         The claims of the deleted files, and this request's own, are freed.
         'kept' says why a file that could be deleted was not: {path: reason}."""
         output = result.get("output", result)       # accepts the older wrapped shape
@@ -67,7 +71,7 @@ class DeveloperPlatformWorkflow:
                              output.get("e2a_abstract_class_path")) if p]
         if not key or not paths:
             return {"released": False, "removed": False, "path": paths[0] if paths else None}
-        config = config if config is not None else self._used_config
+        config = config if config is not None else self._configs_by_result.get(self._result_key(output), self.config)
         store = config.get("idempotency_store")
         tenant_id = request.get("tenant_id") or config.get("tenant_id")
         free = getattr(store, "release", None)
@@ -92,6 +96,10 @@ class DeveloperPlatformWorkflow:
                 free(claim, tenant_id=tenant_id)
         return {"released": True, "removed": bool(removed), "removed_paths": removed,
                 "may_delete": any(may), "path": paths[0], "kept": kept}
+
+    @staticmethod
+    def _result_key(result):
+        return result["generator_key"], result.get("abstract_class_path"), result.get("e2a_abstract_class_path")
 
     @staticmethod
     def _claims(request, config):

@@ -32,6 +32,9 @@ repository as a pull request instead. This gate runs the same checks on that pul
   6. Critic    the A2C critic's rules over every changed Python file (no provider SDK, own
                semaphore or rate limiter; the model is called through `_infer()`)
   7. Tests     only with --test-command; otherwise the project's own CI runs them
+  8. Convention  only for a project with coding_convention.toml: the changed Python functions against it
+               (a2c_convention_check). With enforcement "warn" findings are reported and do not fail. Java is
+               not checked yet
 
 Maven and the test command run code of the pull request, and that code could change the gate beside it. With
 --no-project-code the gate only reads files: Java is not compiled here, and --test-command is refused. The GitHub
@@ -61,6 +64,7 @@ from typing import Any, Collection, Dict, List, Optional, Set, Tuple
 
 import a2c_change as C
 import a2c_change_java as J
+from a2c_convention_check import CheckError, check_branch
 from a2c_generated import _shas
 
 __all__ = ['path_findings', 'changed_files', 'fewer_findings', 'gate', 'main']
@@ -399,6 +403,12 @@ def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration
     else:
         result = C.verify(project, present, _baseline_conformance(repo, project_rel, merge_base),
                           ['bash', '-c', test_command] if test_command else None, run_code=run_code)
+    convention = None
+    if not unread:
+        try:
+            convention = check_branch(project, merge_base, untracked=False)
+        except CheckError as error:
+            raise VerifyError(f'convention check: {error}') from None
     checks = {'paths': 'passed' if not paths else paths,
               'fewer_tests': f"allowed by a maintainer: {'; '.join(fewer)}" if fewer and allow_fewer_tests
               else fewer or 'passed', **result['checks']}
@@ -406,6 +416,14 @@ def gate(project: Path, base: str, allow_infra: bool = False, allow_regeneration
         checks['tests'] = ("not run here: the project's own CI runs them" + (' (pass --test-command to run them)' if run_code else
                            ', or another job of this workflow'))
     failures = [f'paths: {p}' for p in paths] + ([] if allow_fewer_tests else fewer) + result['failures']
+    if convention:                                  # no coding_convention.toml: the report is as before
+        found = convention['findings']
+        checks['convention'] = ('passed' if not found else found if not convention['passed']
+                                else f"warning only, {len(found)} finding(s): {'; '.join(found)}")
+        if not convention['passed']:
+            failures += [f'convention: {finding}' for finding in found]
+        if convention['exemptions']:
+            report['convention_exemptions'] = convention['exemptions']
     report.update(passed=not failures, checks=checks, failures=failures)
     return report
 

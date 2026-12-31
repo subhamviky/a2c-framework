@@ -493,9 +493,19 @@ A team can use a managed coding agent (Claude Code, OpenAI Codex, the GitHub Cop
 aidlc-verify --project reconciliation-service --base origin/main      # exit 0 passed, 1 failed, 2 usage or not committed
 ```
 
+**Coding convention (v1.22.0).** A project with `coding_convention.toml` also has its changed Python functions checked for request data on `self`, parameter count, types and names; with `warn` the findings are reported and the gate passes. Java is not checked yet. The same check runs alone:
+
+```bash
+aidlc-convention --project reconciliation-service --base origin/main
+```
+
 In CI: the reusable workflow [`.github/workflows/aidlc-verify.yml`](.github/workflows/aidlc-verify.yml) for GitHub, and [`ci-templates/aidlc-verify.gitlab-ci.yml`](ci-templates/aidlc-verify.gitlab-ci.yml) for GitLab merge requests. Make `aidlc-verify / verify` a required check; code of the pull request (Maven, your install and test commands) runs in another job, `project-code`. The three allowances (infrastructure, regeneration, fewer tests) come from labels. On GitHub a label counts only when a maintainer who did not open the pull request set it after the last push. The gate cannot protect the workflow that calls it: use `CODEOWNERS` and a ruleset. So let agents open pull requests from an account of their own. A complete caller workflow and these rules are in the [reference, section 12](docs/A2C_FRAMEWORK_REFERENCE.md#12-managed-coding-agents-standing-context-and-the-gate-v1100). A pull request that an A2C run made (`aidlc-build --upgrade`, `aidlc-change`) writes `.a2c/` records, so it needs the regeneration label too: the maintainer confirms the records come from that run.
 
 **What this proves, and what it does not.** `smoke_test_verify.py` builds a service and runs the gate on a passing change and on each kind of failing change, offline. The files tell a coding agent the rules; they enforce nothing. The gate enforces what it checks and nothing more: a change that passes it can still be wrong, which is why review and the project's own tests stay.
+
+## How code is written here
+
+Work starts from the requirement, request data is passed as state rather than kept on `self`, and names show the role of a value: see the [coding standard](https://github.com/subhamviky/e2a-framework/blob/main/docs/coding-standard.md) and [AGENTS.md](AGENTS.md).
 
 ## The request schema (v1.11.0)
 
@@ -513,6 +523,7 @@ What each entry point takes is one machine-readable document: [`schema/a2c-reque
 
 | a2c-framework | e2a-framework | capability-oriented-dsa (used by generated services) |
 |---|---|---|
+| `v1.22.0` | `v1.28.0` for A2C and Python services, e2a-java `1.28.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.21.0` | `v1.28.0` for A2C and Python services, e2a-java `1.28.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.20.1` | `v1.27.0` for A2C and Python services, e2a-java `1.24.0` for Java services | `v0.2.x`, `v0.3.x` |
 | `v1.20.0` | `v1.25.0` for A2C and Python services, e2a-java `1.24.0` for Java services | `v0.2.x`, `v0.3.x` |
