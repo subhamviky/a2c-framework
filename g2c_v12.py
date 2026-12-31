@@ -355,6 +355,34 @@ def typed_state(harness: Dict[str, Any]) -> Optional[str]:
     return state_name(spec) if spec['workflow'] else None
 
 
+def _with_import(source: str, module: str, name: str) -> str:
+    """`source` with a relative import where ruff's import order expects it: in the block of relative imports,
+    more dots first and then by name; without one, a new block after the last import."""
+    def order(dotted: str) -> Any:
+        rest = dotted.lstrip('.')
+        return len(rest) - len(dotted), rest
+
+    lines, imports, open_bracket = source.split('\n'), [], False
+    for at, text in enumerate(lines):          # [first line, last line, module] of each import at the top level
+        if open_bracket:
+            imports[-1][1], open_bracket = at, ')' not in text
+        elif text.startswith(('from ', 'import ')):
+            imports.append([at, at, text.split()[1]])
+            open_bracket = text.endswith('(')
+        elif text.startswith(('def ', 'class ', '@')):
+            break
+    new = f'from {module} import {name}'
+    relative = [entry for entry in imports if entry[2].startswith('.')]
+    later = [entry for entry in relative if order(entry[2]) > order(module)]
+    if later:
+        lines.insert(later[0][0], new)
+    elif relative:
+        lines.insert(relative[-1][1] + 1, new)
+    else:
+        lines[imports[-1][1] + 1:imports[-1][1] + 1] = ['', new]
+    return '\n'.join(lines)
+
+
 def with_state_type(source: str, package_module: str, name: str) -> str:
     """The generated module with its `state` parameters typed; unchanged when it has no such parameter or no
     place for the import (a module a model wrote in another shape)."""
@@ -367,7 +395,7 @@ def with_state_type(source: str, package_module: str, name: str) -> str:
         source = re.sub(r'state\.update\((\w+\.model_validate\(data\)\.model_dump\(mode="json"\))\)',
                         rf'{answer}cast({name}, \1))', source)
         source = source.replace('from typing import Any\n', 'from typing import Any, cast\n', 1)
-    return source.replace(anchor, f'from {package_module} import {name}\n\n{anchor}', 1)
+    return _with_import(source, package_module, name)
 
 
 def agent_source(agent: Dict[str, Any], package: str) -> str:
@@ -821,8 +849,7 @@ def files(harness: Dict[str, Any], package: str) -> Dict[str, str]:
         out[path] = with_state_type(out[path], '.state', name)
         path = f'{base}/services/validation.py'
         if 'state: dict[str, Any]' in out[path]:
-            out[path] = out[path].replace('state: dict[str, Any]', f'state: {name}')
-            out[path] = out[path].replace('\n\n\nclass ServiceValidation', f'\nfrom ..workflow.state import {name}\n'
-                                          '\n\nclass ServiceValidation')
+            out[path] = _with_import(out[path].replace('state: dict[str, Any]', f'state: {name}'),
+                                     '..workflow.state', name)
     out.update(tests(spec, package))
     return out
