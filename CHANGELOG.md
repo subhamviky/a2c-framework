@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.25.0 · Names follow Python and Java style, and src/ files are judged by the critic rules
+
+Verified against E2A v1.29.0, orchestration v0.6.2 and managed providers v0.8.1.
 
 ### Removed
 - **The `prefix-style` convention profile and its extra roles** (`changing_table`, `output_table`, `output_structure`, `local`, `local_table`, `local_structure`, `class_table`, `class_structure`). The names follow Python and Java style only ([ADR 0014](docs/engineering/adr/0014-names-follow-python-and-java-style.md)). `e2a-default` is unchanged.
