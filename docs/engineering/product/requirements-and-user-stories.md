@@ -9,6 +9,8 @@
 | A5 | developer | the model to be a configuration | I can use any supported model | profile-bound services |
 | A6 | maintainer | upgrades of generated projects | they follow the frameworks | `--upgrade` with provenance |
 | A7 | tech lead | a project to say which names and limits its code follows, and changes checked against them | code reads alike whoever wrote it, and existing code is left alone | `coding_convention.toml`; `aidlc-verify` and `aidlc-convention` (`smoke_test_convention.py`) |
+| A8 | tech lead | new projects generated in my naming convention | generated code and pull requests are judged alike | `coding_convention` in the request; `smoke_test_generated_convention.py` |
+| A9 | maintainer | existing projects and requests to behave as before | upgrading A2C renames nothing | `profile = "none"`, records, fingerprints; `smoke_test_generated_convention.py` |
 
 ## The convention check (A7)
 
@@ -23,6 +25,28 @@ The rules are the family's [coding standard](https://github.com/subhamviky/e2a-f
 | AC-C5 | A missing merge base is an error, never a pass | `smoke_test_convention.py` |
 | AC-C6 | With `warn` findings are reported and the check passes; with `block`, from `block_from` on, it fails | `smoke_test_convention.py` |
 | AC-C7 | Java is not checked, and the documents say so | review |
+
+## Generating in the convention (A8, A9)
+
+The request section `coding_convention` has the keys of `coding_convention.toml`: `profile` (`e2a-default`, `prefix-style`, `custom`, `none`), `max_parameters`, `enforcement`, `block_from`, `names`. It is `context.coding_convention` in a build request, `scaffold.coding_convention` or `coding_convention` in a generator request. Two places with different content are refused.
+
+| # | Acceptance criterion |
+|---|---|
+| AC-G1 | A new project from a request without the section gets `e2a-default`, `warn` |
+| AC-G2 | With `profile = "none"` the files are byte for byte those of v1.22.1 |
+| AC-G3 | A project whose record has no convention stays as it is on regeneration |
+| AC-G4 | The project record stores the convention in use; only the tools write it |
+| AC-G5 | A request without the section has the same fingerprint as under v1.22.1; a set section is part of it |
+| AC-G6 | An invalid section is refused before any file is written |
+| AC-G7 | A project with a convention has `coding_convention.toml`, the rules in `AGENTS.md`, `specs/` with its validator and CI job, and a typed state module |
+| AC-G8 | Hooks use the typed state. E2A hook names and parameters, and state field names, do not change |
+| AC-G9 | `aidlc-convention` over every generated Python file gives no finding, for `e2a-default`, `prefix-style` and a `custom` example |
+| AC-G10 | Template mode and model mode both follow the convention |
+| AC-G11 | A workflow step with `per_item` returns `data`, `failed_keys` and `messages` |
+| AC-G12 | Node and Go output does not change; a set section gives a warning |
+| AC-G19 | The semaphore, rate limiter and provider rules of `aidlc-verify` do not judge test files |
+
+Java follows the names and the typed result. Nothing checks Java.
 
 ## Compensation uses its own request's configuration
 
