@@ -39,6 +39,7 @@
         "docs/engineering/adr/0011-check-the-coding-convention-on-changed-code-only.md",
         "docs/engineering/adr/0012-generators-follow-the-convention.md",
         "docs/engineering/adr/0013-convention-findings-go-back-to-the-model.md",
+        "docs/engineering/adr/0014-names-follow-python-and-java-style.md",
         "docs/engineering/security/data-handling.md",
         "docs/engineering/security/threat-model.md",
         "docs/engineering/operations/release-process.md",

@@ -27,16 +27,9 @@ DEFAULT_SECTION = {'profile': 'e2a-default'}                 # what a new projec
 _SECTION = 'coding_convention'
 _RECORDS = ('.a2c/manifest.json', '.a2c/scaffold.json')
 ROLES = ('keys', 'table', 'table_by_key', 'structure', 'changing', 'class_attribute', 'constant')
-# prefix-style names more roles than the seven; a project may set them too
-EXTRA_ROLES = ('changing_table', 'output_table', 'output_structure', 'local', 'local_table', 'local_structure',
-               'class_table', 'class_structure')
 _DEFAULT = {'keys': '{key}_keys', 'table': '{name}_list', 'table_by_key': '{name}s_by_{key}', 'structure': '{name}',
             'changing': '{name}_draft', 'class_attribute': '_{name}', 'constant': '{NAME}'}
-_PREFIX = {'keys': 'it_{key}_keys', 'table': 'it_{name}', 'table_by_key': 'it_{name}_by_{key}', 'structure': 'is_{name}',
-         'changing': 'cs_{name}', 'class_attribute': 'gv_{name}', 'constant': 'GC_{NAME}', 'changing_table': 'ct_{name}',
-         'output_table': 'et_{name}', 'output_structure': 'es_{name}', 'local': 'lv_{name}', 'local_table': 'lt_{name}',
-         'local_structure': 'ls_{name}', 'class_table': 'gt_{name}', 'class_structure': 'gs_{name}'}
-PROFILES = {'e2a-default': _DEFAULT, 'prefix-style': _PREFIX, 'custom': _DEFAULT}
+PROFILES = {'e2a-default': _DEFAULT, 'custom': _DEFAULT}
 _PLACEHOLDER = re.compile(r'\{([^{}]*)\}')
 _PLACEHOLDERS = {'name', 'key', 'NAME'}
 
@@ -46,7 +39,7 @@ class ConventionError(ValueError):
 
 
 def _camel(identifier: str) -> str:
-    """it_order_keys -> itOrderKeys; _limits -> limits; MAX_ITEMS stays."""
+    """order_keys -> orderKeys; _limits -> limits; MAX_ITEMS stays."""
     if identifier.isupper():
         return identifier
     words = [w for w in identifier.split('_') if w]
@@ -82,8 +75,8 @@ def _table(value: Any, where: str) -> Mapping[str, Any]:
 def _patterns(table: Mapping[str, Any], where: str) -> dict:
     out = {}
     for role, pattern in table.items():
-        if role not in ROLES + EXTRA_ROLES:
-            raise ConventionError(f'{where}: unknown role {role!r} (roles: {", ".join(ROLES + EXTRA_ROLES)})')
+        if role not in ROLES:
+            raise ConventionError(f'{where}: unknown role {role!r} (roles: {", ".join(ROLES)})')
         if not isinstance(pattern, str):
             raise ConventionError(f'{where}.{role} must be a text')
         unknown = sorted(set(_PLACEHOLDER.findall(pattern)) - _PLACEHOLDERS)

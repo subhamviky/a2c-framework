@@ -42,7 +42,6 @@
               "title": "Profile",
               "enum": [
                 "e2a-default",
-                "prefix-style",
                 "custom",
                 "none"
               ],
@@ -292,7 +291,6 @@
               "title": "Profile",
               "enum": [
                 "e2a-default",
-                "prefix-style",
                 "custom",
                 "none"
               ],
