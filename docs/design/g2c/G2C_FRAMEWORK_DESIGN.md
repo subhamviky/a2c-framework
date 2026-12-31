@@ -511,7 +511,7 @@ Resolution order is config › environment › default.
 |---|---|---|
 | `__init__` | `(config=None, artifact_registry=None)` | Registry from the argument, `config['artifact_registry']`, or in-memory. |
 | `generate` | `(request, config=None) → GeneratorResult` | Copy the request; default `abstract_class_source='generate'` for inherited types; `GeneratorFactory.create(request, config).generate(request, config)`; on success register this key's reference on each base (creator only when fresh). Returns the flat result. |
-| `compensate` | `(request, result, config=None) → {released, removed, removed_paths, may_delete, path, kept}` | Release this key's references; delete a base only where the registry allows (creator, last reference, not deleted) and nobody changed it, and free the claims of the removed files. Accepts the flat result or a wrapped `{output: ...}`. |
+| `compensate` | `(request, result, config=None) → {released, removed, removed_paths, may_delete, path, kept}` | Release this key's references; delete a base only where the registry allows (creator, last reference, not deleted) and nobody changed it, and free the claims of the removed files. Accepts the flat result or a wrapped `{output: ...}`. Without `config` it uses the one `generate()` got for that result (v1.22.0; before, the one of the last `generate()`, whichever order that was). |
 
 ## 9. Dynamic Behaviour
 

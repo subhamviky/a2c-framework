@@ -26,7 +26,7 @@ python tools/build_docs.py ../a2c-framework          # --check says whether a PD
 
 ## Current developer consumption
 
-The P0, G2C and A2C HLD/LLD documents describe v1.21.0. For the commands and
+The P0, G2C and A2C HLD/LLD documents describe v1.21.0; the A2C document also describes the v1.22.0 convention check. For the commands and
 their options, use the [framework reference](../A2C_FRAMEWORK_REFERENCE.md); for
 the versions of the dependencies, the [package manifest](../../pyproject.toml).
 

@@ -640,11 +640,12 @@ def a2c_035_compensate():
             self.claim, self.complete, self.fail = store.claim, store.complete, store.fail
     out = folder()
     wf = DeveloperPlatformWorkflow(artifact_registry=InMemoryArtifactRegistry())
-    r = wf.generate(one | {'output_path': str(out)}, {'idempotency_store': Bare()})
+    bare = {'idempotency_store': Bare()}
+    r = wf.generate(one | {'output_path': str(out)}, bare)
     done = wf.compensate(one | {'output_path': str(out)}, r)
     check('A2C-035: a store that cannot free a claim keeps the files, and later orders work',
           done['removed'] is False and len(done['kept']) == 2 and wf.generate(
-              two | {'output_path': str(out)}, wf._used_config)['success'], done)
+              two | {'output_path': str(out)}, bare)['success'], done)
 
 
 # ------------------------------------------------------------------ A2C-100 to A2C-109

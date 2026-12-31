@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "a2c-framework"
-version = "1.21.0"
+version = "1.22.0"
 description = "A2C, G2C and P0 - governed generation of classes, scaffolds, IaC and CI/CD (reference implementation)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -24,6 +24,7 @@ aidlc-session = "a2c_interactive:main"
 aidlc-change = "a2c_change:main"
 aidlc-provenance = "a2c_dispositions:main"
 aidlc-verify = "a2c_verify:main"
+aidlc-convention = "a2c_convention_check:main"
 
 [project.urls]
 Repository = "https://github.com/subhamviky/a2c-framework"
@@ -39,6 +40,8 @@ py-modules = [
     "a2c_cli",
     "a2c_concurrency",
     "a2c_contracts",
+    "a2c_convention",
+    "a2c_convention_check",
     "a2c_dispositions",
     "a2c_evaluation",
     "a2c_generated",

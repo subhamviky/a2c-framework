@@ -963,7 +963,7 @@ The abstract class that `DeveloperPlatformWorkflow` places in `common/` can be s
 
 An artifact that was loaded from `'path'` or `'package'` is never removed by G2C.
 
-When `compensate()` removes the files, it also frees their claims and the claim of the compensated order, so the next order generates them again. A file that somebody changed is kept and named in the result under `kept`. Freeing a settled claim needs a `release(key, tenant_id=...)` method on the claim store, which `InMemoryClaimStore` has and E2A's store contract does not. With a store that lacks it, the files are kept, because without them their claims would block every later order.
+When `compensate()` removes the files, it also frees their claims and the claim of the compensated order, so the next order generates them again. A file that somebody changed is kept and named in the result under `kept`. Called without `config`, it uses the configuration of the order it undoes (v1.22.0), not that of the last order. Freeing a settled claim needs a `release(key, tenant_id=...)` method on the claim store, which `InMemoryClaimStore` has and E2A's store contract does not. With a store that lacks it, the files are kept, because without them their claims would block every later order.
 
 ### 17.3 Capacity and cancellation
 

@@ -13,9 +13,9 @@
 | Framework | A2C — Architecture-to-Code (developer-platform framework built on E2A) |
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
-| Source baseline | `subhamviky/a2c-framework` `v1.21.0` — `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`, `a2c_verify.py`, `a2c_allowance.py`, `a2c_handoff.py`; on `subhamviky/e2a-framework` `v1.28.0` (the `e2a` package) |
-| Date | 29 December 2026 (v1.21.0); 22 December 2026 (v1.12.0: the continuing commands, Section 5.11; v1.11.1: aidlc-build with A2C off; v1.11.0: the request schema, Section 5.11; Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
-| Status | Aligned to A2C v1.21.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
+| Source baseline | `subhamviky/a2c-framework` `v1.22.0` — `a2c_convention.py`, `a2c_convention_check.py`, `a2c_base.py`, `a2c_settings.py`, `a2c_contracts.py`, `a2c_layout.py`, `a2c_upgrade.py`, `a2c_cli.py`, and since v1.5 `a2c_provenance.py`, `a2c_change.py`, `a2c_change_java.py`, `a2c_signed_push.py`, `a2c_verify.py`, `a2c_allowance.py`, `a2c_handoff.py`; on `subhamviky/e2a-framework` `v1.28.0` (the `e2a` package) |
+| Date | 31 December 2026 (v1.22.0: the convention check, Section 5.12); 29 December 2026 (v1.21.0); 22 December 2026 (v1.12.0: the continuing commands, Section 5.11; v1.11.1: aidlc-build with A2C off; v1.11.0: the request schema, Section 5.11; Appendix C, challenges handled; v1.10.1: upgrade moves and Java standing context, Sections 5.10 and the upgrade section; v1.10.0: Sections 5.10 and 8.11, released); 21 November 2026 (v1.6.0, Section 8.10; v1.5.0 and v1.5.1, Sections 5.9 and 8.9; v1.2.1 on 13 November 2026; baseline 7 November 2026) |
+| Status | Aligned to A2C v1.22.0 and its smoke tests (wave C notes C-01, C-02 and C-04; wave D note D-01; hub note AD-01 for v1.5; hub note EV-01 for v1.6) |
 
 ## Current implementation and release context
 
@@ -349,6 +349,7 @@ The model is bound through E2A: `--llm profile:<name>` takes any provider profil
 | Secret scan | E2A's secret patterns match a changed file |
 | Critic | The A2C critic's rules match a changed Python file: a provider SDK import or direct call, an own semaphore or rate limiter, an agent-level `_validate_state` |
 | Tests | Only with `--test-command`; otherwise reported as not run, because the project's own CI runs them. In the GitHub workflow, `test_command` runs in the job `project-code` (v1.21.0) |
+| Convention (v1.22.0) | Only for a project with `coding_convention.toml`: a changed Python function breaks it and the convention blocks, or the file is wrong. With `warn` the findings are reported and the check passes (Section 5.12) |
 
 The gate checks commits: with changes in the project that are not committed, it stops with a message (exit status 2).
 
@@ -384,6 +385,16 @@ The requests of `aidlc-build`, G2C's generators and P0's bootstrapper are descri
 **Two facts the work surfaced:**
 - `aidlc-build` with A2C off failed in v1.11.0, because Phase C always required A2C's artifacts. Since v1.11.1 Phase C requires them only when Phase B ran.
 - An E2A v1.2 agent's base class always comes from the installed package.
+
+### 5.12 The coding convention check (v1.22.0)
+
+A project can say which names and limits its code follows in `coding_convention.toml`, in the service folder. The rules and the file format are the family's [coding standard](https://github.com/subhamviky/e2a-framework/blob/main/docs/coding-standard.md); `a2c_convention` reads the file and `a2c_convention_check` judges a change. `aidlc-convention --project <dir> --base <branch>` runs the check alone, and `aidlc-verify` runs the same code.
+
+- **Only what changed.** A function is judged when its syntax tree differs from the one in the merge base, so moved lines and untouched functions are never reported. Test files are left out.
+- **What is reported.** Request data stored on `self` outside a constructor; more parameters than `max_parameters`, not counting `self` and `ctx`; missing types; names (a single letter or generic name, a prefix or ending of another role, and in `abap-style` and `custom` a list, dict or record that does not match its pattern); an exemption without a reason.
+- **What keeps its signature.** A method that an E2A base class names, a dunder method and a route handler are not judged for names or parameter count. Helpers with one or two parameters are not judged for names. Anything else set by a library needs `# convention: allow <reason>`.
+- **Severity.** `warn` reports; `block` fails, from `block_from` on when it is set. A missing merge base is an error (exit status 2).
+- **Limits.** Python only; Java is not checked yet. Function bodies are not checked for names. The request-data rule follows assignments inside one method, so a value passed on through another method is not seen, and an object made for one request that keeps a value of it is reported although it is harmless. The check reads the convention of the pull request, so a change that loosens or removes the file is judged by the looser one: protect the file with `CODEOWNERS` if it must not change unnoticed.
 
 ## 6. Data Contracts
 
@@ -614,6 +625,8 @@ On the `simulated` profile a case's `simulated` answers, keyed by agent, stand i
 | `a2c_cli.build` | After a successful pipeline and before the manifest, writes the standing context, reported as `standing_context` |
 | `a2c_upgrade.generated_files` | Also records `.github/instructions/<project>.instructions.md` at the repository root |
 | `a2c_verify` | `path_findings(changed, allow_infra, allow_regeneration, as_generated) → [str]`; `changed_files(repo, project_rel, base) → (merge_base, [(status, path)])`; `protected_elsewhere(repo, project_rel, merge_base)` and `as_generated(repo, project_rel, merge_base, paths, allow_regeneration)` (v1.20.0); `fewer_findings(before, after) → [str]` (v1.19.0); `gate(project, base, allow_infra, allow_regeneration, test_command, report_file, allow_fewer_tests, run_code) → report`, with the baseline conformance taken from a temporary `git worktree` of the merge base; `main()` is the `aidlc-verify` command. It exits 0 when every check passes, 1 on a failure and 2 on a usage error, and writes a job summary under GitHub Actions |
+| `a2c_convention` (v1.22.0) | `parse_convention(data)` and `load_convention(project) → Convention | None`; `Convention.render(role, name, key, language)`; `ConventionError` |
+| `a2c_convention_check` (v1.22.0) | `check_branch(project, base, today, untracked) → {passed, enforcement, findings, exemptions} | None`; `check_sources(path, source, base_source, convention, classes) → (findings, exemptions)`; `CheckError` |
 | `a2c_allowance` (v1.20.0) | `PullRequest(http, repository, number, head).allows(label, maintainers, sole) → (bool, why)`, from GitHub's REST API with a token that only reads; raises `AllowanceError` when an answer is missing. The command writes the allowances for the next step |
 | `a2c_handoff` (v1.20.0) | `pack`, `rebuild` and the steps `pack`, `apply`, `test`, `commit` of `aidlc-change.yml`: the commit of the job `propose` is made again from its patch, and must have the same SHA-256, tree, base and author. `commit --scaffold` does the same for `aidlc-scaffold.yml`, whose job `generate` cannot write and whose job `push` runs nothing of the service (v1.21.0) |
 | `a2c_change.verify` | `run_code=False` starts nothing of the project, so Maven neither (v1.21.0). Conformance findings are compared through `_finding_key` (without line numbers) |
@@ -712,6 +725,8 @@ workflow = SDLCWorkflow(config=config, agents=agents)
 | `smoke_test_change_java.py` (needs Maven and e2a-java, as in CI) | On a generated Java service with real Maven builds: the Java reader (Javadoc, braces in comments and strings); the Java index and `javap` ownership (`run()` final on `BaseAgent`); refusals (redefining `run()`, a module-level region, `pom.xml`); a first attempt that does not compile, the second committed; only the member replaced, in the class's indentation; trailers; `0.1.0-SNAPSHOT` → `0.2.0-SNAPSHOT` after release `0.1.0`; changelog, record and new test committed, `target/` not. |
 | `smoke_test_verify.py` (131 checks) | The standing context: written from the request, every rule and the command named, `CLAUDE.md` importing `AGENTS.md`, the Copilot file scoped and moved in a monorepo, all three in the manifest. The gate on a generated service, with commits made as a person or an agent would make them: a hook-level change passes; code that only moved is not a new finding; the manifest, the declarations and infrastructure fail without their allowance and pass with it; an override of `run` fails conformance; a key fails the secret scan; a provider SDK import fails the critic; a committed `.env` fails even with both allowances; exit codes 0, 1 and 2; no worktree left behind. |
 | `smoke_test_change_fixes.py` (v1.18.0) | Change mode, the gate, upgrades and the signed push: edits stay in the plan; a failed or interrupted run leaves no trace and touches no work of the developer; files without regions, protected names, links, Maven, secrets, trailers; a patch that waits. |
+| `smoke_test_convention.py` (v1.22.0) | The convention file (profiles, Java names, each refused file) and the check on a temporary repository, alone and inside `aidlc-verify`: each finding, the exemptions, `warn` and `block`, no merge base |
+| `smoke_test_compensate_mixup.py` (v1.22.0) | Two orders on one workflow object: compensation frees the claims in its own order's store |
 | `smoke_test_allowance.py` (v1.20.0) | With recorded answers of GitHub: a label set by a bot, an app, the author or a reader, before a push, a force-push or a change of the base gives no allowance; set again it does; everything that cannot be read is a no; the settings for maintainers; the steps of `aidlc-verify.yml`. |
 | `smoke_test_change_workflow.py` (v1.20.0) | The three jobs of `aidlc-change.yml`: the shell steps run from the workflow file, each job in its own clone; a test that reads the environment finds no token; the pushed commit is the proposed one; changed files are refused; the provider's key reaches one step. |
 | `smoke_test_workflow_jobs.py` (v1.21.0) | The two jobs of `aidlc-verify.yml` and of `aidlc-scaffold.yml`, each in its own clone: code of a pull request that replaces the gate, or has the name of one of its modules, changes nothing; `verify` fails when the other job failed or did not run; Java; the pushed scaffold is the generated one. |
