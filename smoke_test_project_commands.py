@@ -50,7 +50,7 @@ for kind in [*PYTHON_PROJECT_TYPES, 'langgraph_agent']:
     root = Path(result['project_root'])
     workflow = (root / '.github/workflows/ci.yml').read_text(encoding='utf-8')
     commands = [c for c in re.findall(r'(?m)^      - run: (.+)$', workflow) if not c.startswith('pipx')]
-    check(f'{kind}: the CI workflow installs and tests', len(commands) == 2, commands)
+    check(f'{kind}: the CI workflow installs, tests and checks the specs', len(commands) == 3, commands)
     for command in [*commands, 'make test', 'make lint']:
         check(f'{kind}: {command}', *run(command, root))
     if (root / 'Dockerfile').is_file():

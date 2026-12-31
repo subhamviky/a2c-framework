@@ -36,6 +36,8 @@
         "docs/engineering/adr/0008-generated-delivery-workflows-resolve-their-own.md",
         "docs/engineering/adr/0009-nfr-presence-check-is-structural-behaviour.md",
         "docs/engineering/adr/0010-standing-context-and-a-gate-for-any-pull-request.md",
+        "docs/engineering/adr/0011-check-the-coding-convention-on-changed-code-only.md",
+        "docs/engineering/adr/0012-generators-follow-the-convention.md",
         "docs/engineering/security/data-handling.md",
         "docs/engineering/security/threat-model.md",
         "docs/engineering/operations/release-process.md",

@@ -33,6 +33,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from a2c_contracts import Contract, import_modules, import_names, python as contract_python
+from a2c_convention import NONE, request_section
 
 KINDS = ('model', 'deterministic')
 STAGES = {        # name -> (expression, TODO comment)
@@ -181,6 +182,8 @@ def normalize(harness: Dict[str, Any], as_key: Callable[[Any], Any] = lambda val
             if 'route_by' in st:
                 _check_route(st, before, as_key)
             before.append([a for a in out if a['name'] in used])
+            if 'per_item' in st:
+                _check_per_item(st, before[-1], steps)
             steps.append(st)
         if not steps:
             raise HarnessError('workflow: at least one step')
@@ -276,12 +279,123 @@ def example(schema: Dict[str, Any]) -> Any:
 
 
 # ------------------------------------------------------------------ the agents
+def _check_per_item(step: Dict[str, Any], agents: List[Dict[str, Any]], earlier: List[Dict[str, Any]]) -> None:
+    """A step over several items calls its tools once per item, so it is one agent that writes, used once."""
+    where, field = f"workflow step {step['step']}", step['per_item']
+    if not isinstance(field, str) or not field.isidentifier() or field in CONTROL_FIELDS:
+        raise HarnessError(f'{where}: per_item names a list field of the request or of an earlier answer, not {field!r}')
+    if 'route_by' in step or not agents[0]['writes']:
+        raise HarnessError(f'{where}: per_item needs one agent that writes (no route_by)')
+    if any(s.get('agent') == step['agent'] or step['agent'] in (s.get('agents') or {}).values() for s in earlier):
+        raise HarnessError(f"{where}: agent {step['agent']} takes per_item, so no other step may use it")
+    agents[0]['per_item'] = field
+
+
 def output_model(agent: Dict[str, Any]) -> Optional[str]:
     schema = agent.get('output_schema')
     if not schema:
         return None
     return contract_python(Contract(f"{snake(agent['name'])}_output.json",
                                     dict(schema, **{'x-a2c-name': agent['name'] + 'Output'})))
+
+
+_JSON_TYPES = {'string': 'str', 'integer': 'int', 'number': 'float', 'boolean': 'bool', 'array': 'list[Any]',
+               'object': 'dict[str, Any]'}
+
+
+def state_fields(spec: Dict[str, Any]) -> Dict[str, str]:
+    """{field of the workflow's state: its type}: what a request brings, what E2A records and what the agents add."""
+    fields = {name: 'str' for name in ('query', 'tenant_id', 'user_id', 'role', 'correlation_id',
+                                       'idempotency_key', 'status')}
+    fields.update({'errors': 'list[str]', 'steps': 'list[dict[str, Any]]', 'trajectory': 'list[Any]'})
+    for agent in spec['agents']:
+        fields.update({tool: 'Any' for tool in agent['reads']})
+        properties = (agent.get('output_schema') or {}).get('properties') or {}
+        for name, schema in properties.items():
+            kind = schema.get('type') if isinstance(schema, dict) else None
+            fields[name] = _JSON_TYPES.get(kind, 'Any') if isinstance(kind, str) else 'Any'
+        if agent['kind'] == 'model' and not agent.get('output_schema'):
+            fields[snake(agent['name'])] = 'Any'
+        if agent.get('per_item'):
+            fields.setdefault(agent['per_item'], 'list[str]')
+            fields[f"{snake(agent['name'])}_result"] = 'dict[str, Any]'
+    return fields
+
+
+def state_name(spec: Dict[str, Any]) -> str:
+    return spec['workflow']['name'] + 'State'
+
+
+def state_source(spec: Dict[str, Any]) -> str:
+    """workflow/state.py. The functional form: a tool may be named with "." or "-", which is no identifier."""
+    lines = '\n'.join(f'    {name!r}: {kind},' for name, kind in state_fields(spec).items())
+    return f'''"""The state one request carries through {spec['workflow']['name']}. It is a plain dict at run time."""
+from typing import Any, TypedDict
+
+{state_name(spec)} = TypedDict('{state_name(spec)}', {{
+{lines}
+}}, total=False)
+'''
+
+
+def chosen_convention(harness: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The convention section this generation follows, or None: what the build resolved wins; else the request's."""
+    scaffold = harness.get('scaffold_resolved') or harness.get('scaffold') or {}
+    chosen = scaffold.get('convention_in_use') or (harness.get('scaffold') or {}).get('convention_in_use')
+    if chosen is None:
+        chosen = request_section(harness, harness.get('scaffold'), scaffold)
+    return None if chosen is None or chosen == NONE or chosen.get('profile') == NONE else dict(chosen)
+
+
+def typed_state(harness: Dict[str, Any]) -> Optional[str]:
+    """The name of the state type G2C writes: only for a workflow in a project with a coding convention (ADR 0012)."""
+    if not chosen_convention(harness):
+        return None
+    spec = normalize(harness)
+    return state_name(spec) if spec['workflow'] else None
+
+
+def _with_import(source: str, module: str, name: str) -> str:
+    """`source` with a relative import where ruff's import order expects it: in the block of relative imports,
+    more dots first and then by name; without one, a new block after the last import."""
+    def order(dotted: str) -> Any:
+        rest = dotted.lstrip('.')
+        return len(rest) - len(dotted), rest
+
+    lines, imports, open_bracket = source.split('\n'), [], False
+    for at, text in enumerate(lines):          # [first line, last line, module] of each import at the top level
+        if open_bracket:
+            imports[-1][1], open_bracket = at, ')' not in text
+        elif text.startswith(('from ', 'import ')):
+            imports.append([at, at, text.split()[1]])
+            open_bracket = text.endswith('(')
+        elif text.startswith(('def ', 'class ', '@')):
+            break
+    new = f'from {module} import {name}'
+    relative = [entry for entry in imports if entry[2].startswith('.')]
+    later = [entry for entry in relative if order(entry[2]) > order(module)]
+    if later:
+        lines.insert(later[0][0], new)
+    elif relative:
+        lines.insert(relative[-1][1] + 1, new)
+    else:
+        lines[imports[-1][1] + 1:imports[-1][1] + 1] = ['', new]
+    return '\n'.join(lines)
+
+
+def with_state_type(source: str, package_module: str, name: str) -> str:
+    """The generated module with its `state` parameters typed; unchanged when it has no such parameter or no
+    place for the import (a module a model wrote in another shape)."""
+    anchor = 'logger = logging.getLogger(__name__)'
+    if 'state: dict[str, Any]' not in source or anchor not in source:
+        return source
+    source = source.replace('state: dict[str, Any]', f'state: {name}')
+    answer = 'state.update('                    # a validated answer is a plain dict: mypy needs to be told its shape
+    if re.search(r'state\.update\(\w+\.model_validate\(data\)\.model_dump\(mode="json"\)\)', source):
+        source = re.sub(r'state\.update\((\w+\.model_validate\(data\)\.model_dump\(mode="json"\))\)',
+                        rf'{answer}cast({name}, \1))', source)
+        source = source.replace('from typing import Any\n', 'from typing import Any, cast\n', 1)
+    return _with_import(source, package_module, name)
 
 
 def agent_source(agent: Dict[str, Any], package: str) -> str:
@@ -295,6 +409,9 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
         head += ['from pydantic import ValidationError', '', f'from .{snake(name)}_output import {model}']
     head += ['', 'logger = logging.getLogger(__name__)']
     lines = head
+    if agent.get('per_item'):
+        head[head.index('import logging') + 1:head.index('import logging') + 1] = [
+            'from dataclasses import asdict, dataclass']
     lines += ['', '', f'class {name}(BaseAgent):', f"    agent_name = '{name}'", '']
     if agent['reads']:
         lines[-5:-5] = ['', '', 'def _facts(result: Any, tool: str) -> Any:',
@@ -332,7 +449,33 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
     else:
         lines += ['    def _build_messages(self, state: dict[str, Any], ctx: Any) -> None:',
                   '        return None                      # deterministic: no model step', '']
-    if agent['writes']:
+    if agent.get('per_item'):
+        at = lines.index(f'class {name}(BaseAgent):')
+        lines[at:at] = ['@dataclass(frozen=True)', 'class ItemsResult:',
+                        '    data: dict[str, list[str]]     # item -> the outcome of each call',
+                        '    failed_keys: list[str]', '    messages: list[str]', '', '']
+        calls = [f"                io_modify.call('{t}', {{'item': key}},  # TODO: the payload\n"
+                 "                               idempotency_key=f'{ctx.idempotency_key}:{key}')," for t in agent['writes']]
+        lines += ['    def _act(self, state: dict[str, Any], ctx: Any, io_modify: Any) -> list[Any]:',
+                  '        """One item at a time, each under its own idempotency key: an item that is not committed',
+                  '        is reported and the others still run."""',
+                  '        result = ItemsResult({}, [], [])',
+                  '        outcomes: list[Any] = []',
+                  f"        items = state.get('{agent['per_item']}') or []",
+                  '        if not ctx.idempotency_key or not isinstance(items, list):',
+                  "            raise ValueError('a step over several items needs the request\\'s idempotency key and a list')",
+                  '        for key in map(str, items):',
+                  '            done = [', *calls, '            ]',
+                  '            outcomes += done',
+                  "            result.data[key] = [str(o.get('outcome').value) for o in done]",
+                  "            errors = [str(o.get('error') or o.get('outcome').value) for o in done",
+                  "                      if o.get('outcome').value != 'COMMITTED']",
+                  '            if errors:',
+                  '                result.failed_keys.append(key)',
+                  "                result.messages.append(f'{key}: {\"; \".join(errors)}')",
+                  f"        state['{snake(name)}_result'] = asdict(result)",
+                  '        return outcomes', '']
+    elif agent['writes']:
         lines += ['    def _act(self, state: dict[str, Any], ctx: Any, io_modify: Any) -> list[Any]:',
                   '        """Material effects, only after an accepted evaluation: every call carries the',
                   '        idempotency key and returns a typed outcome (COMMITTED / NOT_COMMITTED / UNKNOWN)."""',
@@ -696,5 +839,17 @@ def files(harness: Dict[str, Any], package: str) -> Dict[str, str]:
     out[f'{base}/services/validation.py'] = validation_source(spec)
     out[f'{base}/tools/catalog.py'] = tools_source(spec)
     out[f'{base}/services/bindings.py'] = bindings_source(spec, package)      # v1.4 (P27)
+    name = typed_state(harness)
+    if name:
+        out[f'{base}/workflow/state.py'] = state_source(spec)
+        for a in spec['agents']:
+            path = f"{base}/agents/{snake(a['name'])}.py"
+            out[path] = with_state_type(out[path], '..workflow.state', name)
+        path = f"{base}/workflow/{snake(spec['workflow']['name'])}.py"
+        out[path] = with_state_type(out[path], '.state', name)
+        path = f'{base}/services/validation.py'
+        if 'state: dict[str, Any]' in out[path]:
+            out[path] = _with_import(out[path].replace('state: dict[str, Any]', f'state: {name}'),
+                                     '..workflow.state', name)
     out.update(tests(spec, package))
     return out

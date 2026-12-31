@@ -587,6 +587,22 @@ Follow this checklist when adding a new runtime or build tool. All items are man
 | 18 | DO NOT call any private method (`__write_file` etc.) from outside the class | Never |
 | 19 | Keep the claim on `scaffold_key` and its settlement on every exit path in the base class; a subclass must not bypass it (Section 4.1) | Never |
 
+### Coding convention (v1.23.0)
+
+`coding_convention` takes the keys of `coding_convention.toml` (`profile`: `e2a-default`, `prefix-style`, `custom` or `none`; `max_parameters`, `enforcement`, `block_from`, `names`). It is `context.coding_convention` in a build request and `scaffold.coding_convention` or `coding_convention` in a generator request. Two places that disagree are refused, and an invalid section writes nothing. The [coding standard](https://github.com/subhamviky/e2a-framework/blob/main/docs/coding-standard.md) describes the profiles.
+
+Which one applies: the request's; else the project's record; else `e2a-default` for a new project and none for an existing one. The default is not written into the request, so fingerprints do not move.
+
+With a convention, a Python or Java project gets:
+
+| File | What it holds |
+|:---|:---|
+| `coding_convention.toml` | The section. `aidlc-verify` reads it (Python) |
+| `docs/requirements/REQUIREMENTS.md`, `specs/` | Empty requirement, invariant and traceability tables |
+| `tools/validate_specs.py` | Checks the links; a step in the generated CI runs it |
+
+With `profile = "none"` none of these is written. Node and Go have no scaffold, checker or convention output; G2C warns when the section is set.
+
 ## 12. Environment Variable Reference
 
 Central configuration: every key in this document is defined once, in the `E2A_CONFIG` registry at the top of `e2a_base.py` (Implementation Playbook Section 5). Resolution order is call-time kwargs > config dict > environment variable > registered default, performed only by `resolve_config()`. Projects add their own keys with `register_config_key()` in `src/settings.py`. `.env.example` and the Playbook configuration table are generated from the registry (`env_example()`, `config_reference_markdown()`), so they cannot drift from the code. P0 does not import E2A: it reads the two `BOOTSTRAP_` variables below itself, in the same order (kwargs or request, config, environment, default). The claim in Section 4.1 takes its store from `config['scaffold_idempotency_store']` or `config['idempotency_store']` and its lease from `config['claim_lease_seconds']` (300). For a prompt, the model is `config['model_id']`. A generated project gets the registry from the installed `e2a` package.

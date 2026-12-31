@@ -161,7 +161,43 @@ def agent_source(agent: Dict[str, Any], package: str) -> str:
         return null;
     }
 ''')
-    if agent['writes']:
+    if agent.get('per_item'):
+        imports.update({'com.subhamviky.e2a.tool.ModifyAccess', 'com.subhamviky.e2a.tool.ToolResult',
+                        'com.subhamviky.e2a.core.PhysicalOutcome', 'java.util.ArrayList', 'java.util.LinkedHashMap',
+                        'java.util.List', 'java.util.Map'})
+        calls = '\n'.join(f'            done.add(io.call("{w}", Map.of("item", key),   // TODO: the payload\n'
+                          '                    ctx.idempotencyKey() + ":" + key));' for w in agent['writes'])
+        body.append(f'''    /** What one step over several items reports: outcomes per item, the items that failed and why. */
+    public record ItemsResult(Map<String, List<String>> data, List<String> failedKeys, List<String> messages) {{}}
+
+    /** One item at a time, each under its own idempotency key; an item that is not committed is reported. */
+    @Override
+    protected List<ToolResult> act(Map<String, Object> state, RequestContext ctx, ModifyAccess io) {{
+        ItemsResult result = new ItemsResult(new LinkedHashMap<>(), new ArrayList<>(), new ArrayList<>());
+        List<ToolResult> outcomes = new ArrayList<>();
+        Object value = state.getOrDefault("{agent['per_item']}", List.of());
+        if (ctx.idempotencyKey() == null || ctx.idempotencyKey().isBlank() || !(value instanceof List<?> items)) {{
+            throw new IllegalArgumentException("a step over several items needs the request's idempotency key and a list");
+        }}
+        for (Object item : items) {{
+            String key = String.valueOf(item);
+            List<ToolResult> done = new ArrayList<>();
+{calls}
+            outcomes.addAll(done);
+            result.data().put(key, done.stream().map(o -> o.outcome().name()).toList());
+            List<String> errors = done.stream().filter(o -> o.outcome() != PhysicalOutcome.COMMITTED)
+                    .map(o -> o.outcome().name()).toList();
+            if (!errors.isEmpty()) {{
+                result.failedKeys().add(key);
+                result.messages().add(key + ": " + String.join("; ", errors));
+            }}
+        }}
+        state.put("{g2c_v12.snake(name)}_result", Map.of("data", result.data(), "failed_keys", result.failedKeys(),
+                "messages", result.messages()));
+        return outcomes;
+    }}
+''')
+    elif agent['writes']:
         imports.update({'com.subhamviky.e2a.tool.ModifyAccess', 'com.subhamviky.e2a.tool.ToolResult'})
         calls = ',\n'.join(f'                io.call("{w}", Map.of())' for w in agent['writes'])
         body.append(f'''    /** Material effects, through io_modify only (always with an idempotency key). */

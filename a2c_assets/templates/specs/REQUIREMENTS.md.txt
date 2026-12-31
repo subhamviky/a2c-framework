@@ -1,0 +1,18 @@
+# Requirements
+
+Write the rule and its acceptance criteria here before the code. Then link it in `specs/`.
+
+## Invariants
+
+| ID | What always holds |
+|---|---|
+
+## Use cases and business rules
+
+| ID | Statement |
+|---|---|
+
+## Acceptance criteria
+
+| ID | Criterion | Test |
+|---|---|---|

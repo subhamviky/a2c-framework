@@ -9,6 +9,7 @@
 | Output validity | generated YAML and Node code parse (`tsc`, YAML tests added after findings) |
 | Workflows (v1.20.0, v1.21.0) | the shell steps of `aidlc-verify.yml`, `aidlc-change.yml` and `aidlc-scaffold.yml` run offline from the workflow files, each job in its own clone; what GitHub itself does with permissions and artifacts needs a real run |
 | Coding convention (v1.22.0) | `smoke_test_convention.py`: the file and the check on a temporary git repository; `smoke_test_compensate_mixup.py` |
+| Generation in the convention (v1.23.0) | `smoke_test_generated_convention.py`: new, existing and opted-out projects, the profiles, a step over several items, and the generated projects' own tests; `smoke_test_project_commands.py` installs and lints each new Python project type |
 | Gate on pull requests (v1.10.0) | `smoke_test_verify.py` builds a service and runs `aidlc-verify` on a passing change and on each kind of failing change, offline; a field trial ran it in GitHub CI on payment-reconciliation-engine (ADR 0010) |
 | Real runs | consuming projects (settlement, reconciliation, O2C, the assistant) were scaffolded with it; the first live run of each feature fed the CHANGELOG |
 

@@ -32,6 +32,50 @@
       "x-section": "context",
       "additionalProperties": false,
       "properties": {
+        "coding_convention": {
+          "type": "object",
+          "title": "Coding convention (Python and Java)",
+          "additionalProperties": false,
+          "properties": {
+            "profile": {
+              "type": "string",
+              "title": "Profile",
+              "enum": [
+                "e2a-default",
+                "prefix-style",
+                "custom",
+                "none"
+              ],
+              "default": "e2a-default",
+              "description": "none: generate without a convention"
+            },
+            "max_parameters": {
+              "type": "integer",
+              "title": "Most parameters",
+              "minimum": 1,
+              "default": 5
+            },
+            "enforcement": {
+              "type": "string",
+              "title": "Enforcement",
+              "enum": [
+                "warn",
+                "block"
+              ],
+              "default": "warn"
+            },
+            "block_from": {
+              "type": "string",
+              "title": "Block from (date)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "names": {
+              "type": "object",
+              "title": "Name patterns",
+              "x-free": true
+            }
+          }
+        },
         "source": {
           "type": "string",
           "title": "Source",
@@ -238,6 +282,50 @@
       "x-section": "harness",
       "additionalProperties": false,
       "properties": {
+        "coding_convention": {
+          "type": "object",
+          "title": "Coding convention (Python and Java)",
+          "additionalProperties": false,
+          "properties": {
+            "profile": {
+              "type": "string",
+              "title": "Profile",
+              "enum": [
+                "e2a-default",
+                "prefix-style",
+                "custom",
+                "none"
+              ],
+              "default": "e2a-default",
+              "description": "none: generate without a convention"
+            },
+            "max_parameters": {
+              "type": "integer",
+              "title": "Most parameters",
+              "minimum": 1,
+              "default": 5
+            },
+            "enforcement": {
+              "type": "string",
+              "title": "Enforcement",
+              "enum": [
+                "warn",
+                "block"
+              ],
+              "default": "warn"
+            },
+            "block_from": {
+              "type": "string",
+              "title": "Block from (date)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "names": {
+              "type": "object",
+              "title": "Name patterns",
+              "x-free": true
+            }
+          }
+        },
         "generator_type": {
           "type": "string",
           "title": "Generator",
@@ -839,6 +927,10 @@
           "type": "boolean",
           "title": "Material (needs approval)",
           "default": false
+        },
+        "per_item": {
+          "type": "string",
+          "title": "List field whose items the step's agent writes one at a time"
         }
       }
     },

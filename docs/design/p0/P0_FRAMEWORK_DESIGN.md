@@ -13,9 +13,9 @@
 | Framework | P0 — Phase Zero Project Bootstrap (composable sibling of A2C within the E2A family) |
 | Document type | Design Document (HLD + LLD) |
 | Author | Subham Gupta, Principal Platform Architect |
-| Source baseline | `subhamviky/a2c-framework` `v1.21.0` — `base_project_bootstrapper.py`, `a2c_concurrency.py`, `a2c_settings.py`, `a2c_contracts.py` |
-| Date | 29 December 2026 (v1.21.0; v1.2.1 on 13 November 2026; v1.2.0 the same day; baseline 7 November 2026) |
-| Status | Aligned to A2C v1.21.0 and its smoke tests |
+| Source baseline | `subhamviky/a2c-framework` `v1.21.0` (convention sections: `v1.23.0`, `a2c_convention.py`) — `base_project_bootstrapper.py`, `a2c_concurrency.py`, `a2c_settings.py`, `a2c_contracts.py` |
+| Date | 31 December 2026 (v1.23.0: the coding convention); 29 December 2026 (v1.21.0; v1.2.1 on 13 November 2026; v1.2.0 the same day; baseline 7 November 2026) |
+| Status | Coding convention sections aligned to A2C v1.23.0; the rest to v1.21.0 and its smoke tests |
 
 ## Current implementation and release context
 
@@ -250,6 +250,7 @@ P0 is a library, not a service. It runs in-process on a workstation, a CI runner
 | `evaluation_harness` | dict | v1.6.0: the declared agents and workflow (set by `aidlc-build`). With it the generated gate implements `_run_case` and the sets hold one runnable case per agent with an `expect` block (A2C design document, Section 8.10); without it the gate keeps the stubs that fail until written. |
 | `release_gate` | bool | Set by `aidlc-build` for an E2A v1.2 Python service: the CI runs E2A's generic release gate (v1.2.1). |
 | `e2a_java` | str | The e2a-java version (v1.2.1, set by `aidlc-build` for a Java v1.2 request): the generated CI and Dockerfile install e2a-java from E2A's tag before the build. |
+| `coding_convention` | dict | v1.23.0: the keys of `coding_convention.toml`. Absent: the project's record, else `e2a-default` for a new project (Section 6.6). |
 | `output_path` | str | Parent directory of the project root (request › config › env › `./`). |
 | `license` | str | `Apache-2.0` (default), `MIT`, `PROPRIETARY` (no file). Another one is refused in Step 2, before anything is written (v1.21.0). |
 | `git_init`, `include_docker`, `include_makefile`, `include_starter` | bool | Optional artifacts (default true). |
@@ -319,6 +320,10 @@ A combined file carries a required `scaffold` section (the `ScaffoldRequest`) an
 | `a2c_dev_request` | `BootstrapAndGenerateWorkflow` (generate-only) | — |
 | `validation_service` | `BootstrapAndGenerateWorkflow` | `DevPlatformValidationService()` |
 | `llm_service`, `model_id` | Prompt resolution | — |
+
+### 6.6 The coding convention (v1.23.0)
+
+One resolver, `a2c_convention.convention_in_use`, answers which convention applies: the request section; else the project's record (`.a2c/manifest.json`, then the scaffold marker, then `coding_convention.toml`); else `e2a-default` for an empty or missing folder, and none for any other. The default is applied at generation and recorded, never written into the request, so fingerprints do not move. The section is validated before the claim. After Step 13, with a convention and a Python or Java runtime, P0 writes the file, an empty specification layer with its validator, and a CI step that runs it ([ADR 0012](../../engineering/adr/0012-generators-follow-the-convention.md), [P0 reference](../../P0_FRAMEWORK_REFERENCE.md#coding-convention-v1230)).
 
 ## 7. Low-Level Design — Class Model
 

@@ -35,6 +35,7 @@ E2A_REF = 'v1.28.0'         # the E2A version a generated Python project install
 from a2c_contracts import check as check_contracts, contracts_from
 from a2c_generated import changed_since_build, record_outputs, refusal
 from a2c_layout import GENERATED, LAYOUTS, foreign_root_files, move_workflows
+from a2c_convention import NONE, convention_in_use, request_section
 from a2c_upgrade import MANIFEST, UpgradeError, built_files, clean_request, upgrade, write_manifest
 from a2c_provenance import ProvenanceError, abandon_run, file_hash, finish_run, start_run
 from a2c_settings import normalize as normalize_settings, terraform as settings_terraform
@@ -273,7 +274,10 @@ def _prepare(request: Dict[str, Any], output: Path) -> Dict[str, Any]:
 
 
 def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dict[str, Any]:
+    record = request.pop('_convention_record', None)  # an upgrade builds in a temporary folder
     original = clean_request(request)                 # v1.2 (A-6): what the manifest records
+    harness_part = request.get('harness') or {}
+    section = request_section(request.get('context'), harness_part, harness_part.get('scaffold'))
     facts = _prepare(request, output)
     root, runtime, cloud = facts['project_root'], facts['runtime'], facts['cloud']
     ctx = request['context']
@@ -285,6 +289,8 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
                               if (root / MANIFEST).is_file() else          # A2C-018: no build has finished here
                               'no build of this project has finished yet: keep a copy of your changes, delete the '
                               'named files, run aidlc-build again, and then put your changes back')}
+    convention = convention_in_use(section, root, record)
+    ctx['convention_in_use'] = convention or NONE
     monorepo = ctx.get('repository_layout', 'single') == 'monorepo'
     a2c_enabled = bool((request.get('a2c_sdlc') or {}).get('enabled'))
     foreign = foreign_root_files(Path(output), ctx['project_name'], a2c_enabled) if monorepo else []
@@ -293,7 +299,7 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
                 'errors': [f'nothing was written, because this build would replace files that it did not write: '
                            f'{", ".join(foreign)}'], 'retryable': False,
                 'next_step': 'rename or delete these files, then run aidlc-build again'}
-    llm = build_template_llm()
+    llm = build_template_llm(convention=convention)
     pipeline = ProjectStaticPipeline(root, runtime, cloud, run_tests, request['context'].get('settings', []),
                                      request['harness'].get('e2a_contract', '1.1'), ctx.get('evaluation'),
                                      adaptive=ctx.get('adaptive', False),
@@ -354,14 +360,15 @@ def build(request: Dict[str, Any], output: Path, run_tests: bool = False) -> Dic
         from a2c_standing_context import move_instructions, write_standing_context
         from a2c_upgrade import a2c_version
         report['standing_context'] = write_standing_context(root, original, a2c_version(),
-                                                            monorepo=monorepo)
+                                                            monorepo=monorepo, convention=convention)
         record_outputs(root, report['standing_context'])
         if monorepo:
             instructions = move_instructions(Path(output), request['context']['project_name'])
             report['standing_context'] += instructions
             record_outputs(root, [f'../{rel}' for rel in instructions])
     if root.is_dir() and report['success']:              # v1.2 (A-6): the manifest --upgrade works from
-        report['manifest'] = str(write_manifest(Path(output), request['context']['project_name'], original))
+        report['manifest'] = str(write_manifest(Path(output), request['context']['project_name'], original,
+                                                convention))
     if root.is_dir():
         out = root / 'docs' / 'aidlc' / 'build-report.json'
         out.parent.mkdir(parents=True, exist_ok=True)
