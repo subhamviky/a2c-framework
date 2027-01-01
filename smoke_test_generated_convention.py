@@ -21,8 +21,8 @@ from a2c_upgrade import upgrade
 
 # The fingerprint of examples/requests/agents-python.json without a section (AC-G5). It moves when the E2A pin or
 # the P0 request of that example changes: take the new value from the release before the change with only that
-# change made. This one is v1.23.0 with the E2A pin moved to v1.29.0 (v1.22.1 gave 109ac6ef... with v1.28.0)
-RELEASED_FINGERPRINT = '09f085008e80a1d8d6272a05fba71a16bd7fb8341fb3db96edd37ff1f559e478'
+# change made. This one is v1.25.1 with the E2A pin moved to v1.30.0 (v1.23.0 gave 09f08500... with v1.29.0)
+RELEASED_FINGERPRINT = '49ebc68b2da74b00cd8a48ad9237e35248f036aa0fba9b527ad085076095907f'
 FAILED = []
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.25.1 · Pin E2A v1.30.0 and orchestration v0.6.3
+
+Verified against E2A v1.30.0, orchestration v0.6.3 and managed providers v0.8.2.
+
+### Changed
+- **Pins:** E2A v1.30.0 (which removes the deprecated `messages` hook log alias; hooks declare `agent_log`), orchestration v0.6.3. No code change here.
+
 ## v1.25.0 · Names follow Python and Java style, and src/ files are judged by the critic rules
 
 Verified against E2A v1.29.0, orchestration v0.6.2 and managed providers v0.8.1.
