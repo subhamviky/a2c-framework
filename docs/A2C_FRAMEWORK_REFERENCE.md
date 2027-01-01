@@ -210,7 +210,7 @@ A2C describes one generation request. In a shared environment, several requests 
 
 ### 3.6 Input Validation (BaseValidationService)
 
-Input validation is not an agent responsibility, so agents carry no `_validate_state` hook. Validation sits in a `BaseValidationService` subclass (Implementation Playbook §2.2) that runs **before** `BaseWorkflow` or `BaseAgent` is instantiated, typically in a small separate compute tier. `BaseAgent.run()` therefore assumes state that has already passed validation.
+Input validation is not an agent responsibility, so agents carry no `_validate_state` hook. Validation sits in a `BaseValidationService` subclass (Implementation Playbook Section 2.2) that runs **before** `BaseWorkflow` or `BaseAgent` is instantiated, typically in a small separate compute tier. `BaseAgent.run()` therefore assumes state that has already passed validation.
 
 How it works for A2C agents:
 
