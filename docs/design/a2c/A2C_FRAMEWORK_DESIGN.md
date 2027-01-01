@@ -814,38 +814,38 @@ This appendix lists the challenges A2C handles in AI-assisted delivery. Each row
 
 | # | Challenge | Mechanism | Specified in | Proof |
 |---|---|---|---|---|
-| A1 | Duplicate or concurrent generation requests | An E2A idempotency claim per tenant and `generator_key`: eight identical requests make one generation; a replay returns the stored result without a model call | G2C design document (generator claim); §10 | `smoke_test_generator_concurrency.py` |
-| A2 | Two runs overwriting each other's files | `LocalArtifactWriter`: each write is conditional on the version read at the start; a conflict is typed and nothing is committed | §8.6, §10 | `smoke_test_a2c.py` |
-| A3 | A failure part-way through writing | A failure after writing began is parked `UNKNOWN` for reconciliation; `DeveloperPlatformWorkflow.compensate` removes only what this request generated | §8.6, §10; G2C design document (`compensate`) | `smoke_test_generator_concurrency.py`, `smoke_test_g2c_contract.py` |
-| A4 | Retrying what should not be retried | A failed model call settles retryable; a critic failure or an unapproved cloud settles final and is never re-run | §9.3, §10 | `smoke_test_generator_concurrency.py`, `smoke_test_a2c.py` |
-| A5 | Invalid or unapproved requests | `DevPlatformValidationService` returns a `ValidationResult`; `_apply_policy` stops an unapproved cloud before any model call | §8.1, §8.7 | `smoke_test_a2c.py` |
-| A6 | An upgrade overwriting developer edits | `a2c_upgrade.upgrade` compares manifest hashes: edited files are kept, moved files reported, files that need a moved file held | §5.7, §8.8 | `smoke_test_upgrade_moves.py`, `smoke_test_manifest_order.py` |
-| A7 | Secrets in a project or a prompt | The E2A secret patterns in `aidlc-verify` and change mode; `a2c_provenance.redact` before a prompt is stored | §5.9, §5.10 | `smoke_test_verify.py`, `smoke_test_provenance.py` |
-| A8 | Not knowing who wrote the code | The developer is the author, the bot the committer; an `Assisted-by` trailer, the prompt hash and an audit event; no identity, no run | §5.9, §8.9 | `smoke_test_provenance.py`, `smoke_test_change.py` |
-| A9 | Generated services without runtime NFRs | Services subclass E2A; a template-rendered `test_nfr_contract.py` fails a module that retries every action | §6.2; CHANGELOG v1.7.0 (ADR 0009) | `smoke_test_nfr_contract.py` |
-| A10 | Infrastructure and delivery bolted on | `IaCAgent` output needs a dead-letter queue and no literal secret; `CICDAgent` output needs OIDC (`id-token: write`) and a deploy job; the CI template pins the Trivy scan | §8.3 | `smoke_test_template_mode.py`, `smoke_test_a2c.py` |
+| A1 | Duplicate or concurrent generation requests | An E2A idempotency claim per tenant and `generator_key`: eight identical requests make one generation; a replay returns the stored result without a model call | G2C design document (generator claim); Section 10 | `smoke_test_generator_concurrency.py` |
+| A2 | Two runs overwriting each other's files | `LocalArtifactWriter`: each write is conditional on the version read at the start; a conflict is typed and nothing is committed | Section 8.6, Section 10 | `smoke_test_a2c.py` |
+| A3 | A failure part-way through writing | A failure after writing began is parked `UNKNOWN` for reconciliation; `DeveloperPlatformWorkflow.compensate` removes only what this request generated | Section 8.6, Section 10; G2C design document (`compensate`) | `smoke_test_generator_concurrency.py`, `smoke_test_g2c_contract.py` |
+| A4 | Retrying what should not be retried | A failed model call settles retryable; a critic failure or an unapproved cloud settles final and is never re-run | Section 9.3, Section 10 | `smoke_test_generator_concurrency.py`, `smoke_test_a2c.py` |
+| A5 | Invalid or unapproved requests | `DevPlatformValidationService` returns a `ValidationResult`; `_apply_policy` stops an unapproved cloud before any model call | Section 8.1, Section 8.7 | `smoke_test_a2c.py` |
+| A6 | An upgrade overwriting developer edits | `a2c_upgrade.upgrade` compares manifest hashes: edited files are kept, moved files reported, files that need a moved file held | Section 5.7, Section 8.8 | `smoke_test_upgrade_moves.py`, `smoke_test_manifest_order.py` |
+| A7 | Secrets in a project or a prompt | The E2A secret patterns in `aidlc-verify` and change mode; `a2c_provenance.redact` before a prompt is stored | Section 5.9, Section 5.10 | `smoke_test_verify.py`, `smoke_test_provenance.py` |
+| A8 | Not knowing who wrote the code | The developer is the author, the bot the committer; an `Assisted-by` trailer, the prompt hash and an audit event; no identity, no run | Section 5.9, Section 8.9 | `smoke_test_provenance.py`, `smoke_test_change.py` |
+| A9 | Generated services without runtime NFRs | Services subclass E2A; a template-rendered `test_nfr_contract.py` fails a module that retries every action | Section 6.2; CHANGELOG v1.7.0 (ADR 0009) | `smoke_test_nfr_contract.py` |
+| A10 | Infrastructure and delivery bolted on | `IaCAgent` output needs a dead-letter queue and no literal secret; `CICDAgent` output needs OIDC (`id-token: write`) and a deploy job; the CI template pins the Trivy scan | Section 8.3 | `smoke_test_template_mode.py`, `smoke_test_a2c.py` |
 | A11 | Provider lock-in in generated services | A generated composition root binds the model from a profile; no generated source constructs a model service by name | CHANGELOG v1.4.0 (MP-03) | `smoke_test_profile_binding.py` |
 
 **Table C-2 — AI-specific challenges (probabilistic): the model writes code**
 
 | # | Challenge | Mechanism | Specified in | Proof |
 |---|---|---|---|---|
-| B1 | The model forgets non-functional requirements | `_apply_policy` injects the six `MANDATORY_NFRS` before any model call | §6.2, §9.2 | `smoke_test_a2c.py` |
-| B2 | An NFR named only in a comment | `nfr_pattern_report` reads the Python syntax tree; a comment, docstring or log line does not count | §6.2 | `smoke_test_a2c.py` |
-| B3 | Plausible but wrong code | `CodeCriticAgent`: the score is the lower of the structural check and a model review, at least 0.75; an unreadable review scores 0; nothing is written on failure | §8.2, §8.10, §9.3 | `smoke_test_critic_v160.py`, `smoke_test_a2c.py` |
-| B4 | Code that does not compile or pass its tests | The Java critic compiles (a failure scores 0.0); in change mode a failing test goes back to the model | §8.9, §8.10 | `smoke_test_template_mode.py`, `smoke_test_change.py` |
-| B5 | Run-to-run variation | Template mode generates P0, G2C and A2C output with no model; contract tests are rendered from templates, never by a model | §1.4, §5.9; G2C design document (template mode) | `smoke_test_template_mode.py`, `smoke_test_nfr_contract.py` |
+| B1 | The model forgets non-functional requirements | `_apply_policy` injects the six `MANDATORY_NFRS` before any model call | Section 6.2, Section 9.2 | `smoke_test_a2c.py` |
+| B2 | An NFR named only in a comment | `nfr_pattern_report` reads the Python syntax tree; a comment, docstring or log line does not count | Section 6.2 | `smoke_test_a2c.py` |
+| B3 | Plausible but wrong code | `CodeCriticAgent`: the score is the lower of the structural check and a model review, at least 0.75; an unreadable review scores 0; nothing is written on failure | Section 8.2, Section 8.10, Section 9.3 | `smoke_test_critic_v160.py`, `smoke_test_a2c.py` |
+| B4 | Code that does not compile or pass its tests | The Java critic compiles (a failure scores 0.0); in change mode a failing test goes back to the model | Section 8.9, Section 8.10 | `smoke_test_template_mode.py`, `smoke_test_change.py` |
+| B5 | Run-to-run variation | Template mode generates P0, G2C and A2C output with no model; contract tests are rendered from templates, never by a model | Section 1.4, Section 5.9; G2C design document (template mode) | `smoke_test_template_mode.py`, `smoke_test_nfr_contract.py` |
 | B6 | Invented interfaces | G2C generates typed contracts from the specification; a structural critic rejects bad output, also a class without its base class (v1.21.0), after three attempts and nothing is written | G2C design document | `smoke_test_g2c_contract.py` |
-| B7 | An AI edit beyond its brief | `check_edit`: an edit outside the plan, a framework-owned method, or infrastructure without `--allow-infra` is refused; a stale base commit is refused | §5.9, §8.9 | `smoke_test_change.py` |
-| B8 | Coding agents drifting from the architecture | `AGENTS.md`, `CLAUDE.md` and Copilot instructions from the request; `a2c_verify.gate` fails an override, a provider SDK import or an unallowed infrastructure edit | §5.10, §8.11 | `smoke_test_verify.py` |
-| B9 | AI services that regress | A declared evaluation set; the generated CI runs the E2A release gate at the declared threshold. It fails a wrong route and a case with no expectation; red-team cases check that an injection has no material effect | §5.8, §8.10 | `smoke_test_evaluation.py` |
+| B7 | An AI edit beyond its brief | `check_edit`: an edit outside the plan, a framework-owned method, or infrastructure without `--allow-infra` is refused; a stale base commit is refused | Section 5.9, Section 8.9 | `smoke_test_change.py` |
+| B8 | Coding agents drifting from the architecture | `AGENTS.md`, `CLAUDE.md` and Copilot instructions from the request; `a2c_verify.gate` fails an override, a provider SDK import or an unallowed infrastructure edit | Section 5.10, Section 8.11 | `smoke_test_verify.py` |
+| B9 | AI services that regress | A declared evaluation set; the generated CI runs the E2A release gate at the declared threshold. It fails a wrong route and a case with no expectation; red-team cases check that an injection has no material effect | Section 5.8, Section 8.10 | `smoke_test_evaluation.py` |
 
 **Table C-3 — Where they meet: the model proposes, deterministic gates decide**
 
 | # | Challenge | Mechanism | Specified in | Proof |
 |---|---|---|---|---|
-| C1 | The model writes, deterministic code decides what lands | Policy before the model; critic and conditional writes after it; the E2A claim around both | §4.2, §9 | `smoke_test_a2c.py`, `smoke_test_generator_concurrency.py` |
+| C1 | The model writes, deterministic code decides what lands | Policy before the model; critic and conditional writes after it; the E2A claim around both | Section 4.2, Section 9 | `smoke_test_a2c.py`, `smoke_test_generator_concurrency.py` |
 | C2 | Telling model-written from person-finished code | `a2c_dispositions`: unchanged, completed, corrected; `--require-disposition` fails CI while a modified file is unclassified | CHANGELOG v1.7.0 (`aidlc-provenance report`, `mark`) | `smoke_test_dispositions.py` |
-| C3 | Any pull request, whoever wrote it | `aidlc-verify`, a reusable workflow, runs the same gate on a person's, an agent's or A2C's change | §5.10 | `smoke_test_verify.py` |
+| C3 | Any pull request, whoever wrote it | `aidlc-verify`, a reusable workflow, runs the same gate on a person's, an agent's or A2C's change | Section 5.10 | `smoke_test_verify.py` |
 
 Evidence level: smoke tests on generated scaffolds with synthetic requests and a simulated model. They show what the generator and its gates enforce, not that a generated service is production-ready: its domain logic is completed afterwards.
